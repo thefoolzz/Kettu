@@ -3,6 +3,7 @@ import { Wifi01Icon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import { useHostContext, useHostHas } from '@renderer/lib/host-features'
 import { isHosted, isWeb } from '@renderer/lib/platform'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { shouldShowSyncRelayPushRow, useConfigSyncStore } from '@renderer/stores/config-sync'
 import { useRemoteDesktopRows } from '@renderer/features/remote-desktop/settings-rows'
 import { useHostScope } from '@renderer/stores/host-scope'
@@ -112,7 +113,7 @@ export function useRemoteSection(): SectionDef {
     (s) => isHosted && (s.relayNodes?.official.length ?? 0) > 0,
   )
   const webHasConfigSync = useWebHostStore((s) => s.info?.configSync !== false)
-  const showSync = !isWeb || webHasConfigSync
+  const showSync = !BUNDLED_CLAUDE && (!isWeb || webHasConfigSync)
   const syncState = useConfigSyncStore((s) => s.state)
   const showSyncPush =
     enabled && isLocalDesktop && showSync && shouldShowSyncRelayPushRow(syncState)

@@ -6,6 +6,7 @@ import { open, readFile, realpath, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { InstalledCli, InstalledCliProblem, ProgramFailureCause } from '@shared/agent-host'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import type { Platform } from '@shared/platform'
 import { programFailure, runProgram, type ProgramOptions, type ProgramRun } from './adapter-install'
 import { failureDetails } from './failure-output'
@@ -1071,6 +1072,12 @@ export async function findInstalledCli(
   ctx: FindCliContext,
   usable: (found: FoundCli) => boolean | Promise<boolean> = (found) => !found.installed.problem,
 ): Promise<FoundCli | null> {
+  if (BUNDLED_CLAUDE && cli === CLAUDE_CLI) {
+    // Treat it as a resolved program, not an environment override: the SDK needs its actual path.
+    const file = path.join(process.resourcesPath, 'claude-code', 'claude')
+    const { found } = await askCli(cli, file, ctx)
+    return { ...found, env: { ...found.env, DISABLE_AUTOUPDATER: '1' } }
+  }
   const named = cli.variable ? getEnv(ctx.env, cli.variable, ctx.platform)?.trim() : undefined
   if (cli.variable && named) {
     const checkDesktopApp =

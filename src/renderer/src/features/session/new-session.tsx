@@ -81,6 +81,7 @@ import { showToast, toast } from '@renderer/components/ui/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
 import { FIX_URLS, reasonLabel } from '@renderer/features/agents/harness-problem'
 import { FixButton } from '@renderer/features/agents/fix-button'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { openInstall } from '@renderer/features/settings/harness-install'
 import { FoldedOptions, OptionMenus } from '@renderer/features/session/composer/control-row'
 import { HostChip } from '@renderer/features/session/composer/host-chip'
@@ -135,7 +136,7 @@ import {
   preparedFor,
   useAgentOptionsStore,
 } from '@renderer/stores/agent-options'
-import { useAgentProviderConfig } from '@renderer/stores/agent-providers'
+import { isWithdrawnModel, useAgentProviderConfig } from '@renderer/stores/agent-providers'
 import { agentName, agentsOn, usableAgents, useAgentsStore } from '@renderer/stores/agents'
 import { loadProjectRepositories, receiveGitStatus, useGitStore } from '@renderer/stores/git'
 import {
@@ -1073,31 +1074,6 @@ function DraftComposer({
     selection?.kind === 'library' &&
     selectedLibraryEntry?.workflow != null &&
     !usableWorkflow(selectedLibraryEntry)
-  // Read by the Send button (BoxReads) and as a key comes, so the first character renders no more.
-  const canSend = (text: string): boolean =>
-    !submitting &&
-    !(workflowMode && aiPlanning && (aiGenerateMode || selection?.kind === 'ai')) &&
-    (inBotMode
-      ? !selectedBotAway && !selectedBot.paused && holdsMessage(text) && !held
-      : workflowMode
-        ? aiGenerateMode
-          ? !!agentId &&
-            !!taskProject &&
-            text.trim().length > 0 &&
-            !held &&
-            attachments.length === 0
-          : !!agentId &&
-            !!taskProject &&
-            (!!workflow || aiDraftReady) &&
-            !workflowUnreadable &&
-            !workflowNeedsApproval &&
-            holdsMessage(text) &&
-            !held &&
-            attachments.length === 0 &&
-            !firstOff &&
-            !taskBranchHeld &&
-            !taskNoWorktreeRepos
-        : !!agentId && ready && holdsMessage(text) && !held && !branchHeld && !noWorktreeRepos)
   const parentConfig = useSessionView(parent?.id ?? '')?.config
   const cachedEntry = useAgentOptionsStore((s) =>
     agentId ? optionsOn(s, hostId)[agentId] : undefined,
@@ -1144,13 +1120,39 @@ function DraftComposer({
     [agentId, agentProviderConfig, hostProviders, agentMissingNativeSignIn],
   )
   // Display the active source; pass undefined (not null) to backend unless user explicitly chose official.
-  const draftCleared = hostProviders.some(
-    (p) => p.id === draftProvider?.providerId && providerModelsCleared(p),
-  )
+  const draftCleared =
+    isWithdrawnModel(hostId, hostProviders, draftProvider) ||
+    hostProviders.some((p) => p.id === draftProvider?.providerId && providerModelsCleared(p))
   const effectiveDraftProvider =
     draftCleared || (agentOfficialDisabled && draftProvider === null) ? undefined : draftProvider
   const displayProvider =
     effectiveDraftProvider !== undefined ? effectiveDraftProvider : defaultProviderView
+  // Read by the Send button (BoxReads) and as a key comes, so the first character renders no more.
+  const canSend = (text: string): boolean =>
+    !submitting &&
+    (!BUNDLED_CLAUDE || hostId !== null || inBotMode || !!displayProvider) &&
+    !(workflowMode && aiPlanning && (aiGenerateMode || selection?.kind === 'ai')) &&
+    (inBotMode
+      ? !selectedBotAway && !selectedBot.paused && holdsMessage(text) && !held
+      : workflowMode
+        ? aiGenerateMode
+          ? !!agentId &&
+            !!taskProject &&
+            text.trim().length > 0 &&
+            !held &&
+            attachments.length === 0
+          : !!agentId &&
+            !!taskProject &&
+            (!!workflow || aiDraftReady) &&
+            !workflowUnreadable &&
+            !workflowNeedsApproval &&
+            holdsMessage(text) &&
+            !held &&
+            attachments.length === 0 &&
+            !firstOff &&
+            !taskBranchHeld &&
+            !taskNoWorktreeRepos
+        : !!agentId && ready && holdsMessage(text) && !held && !branchHeld && !noWorktreeRepos)
   const providerArg: SessionProviderView | null | undefined =
     effectiveDraftProvider !== undefined
       ? effectiveDraftProvider
@@ -2710,7 +2712,7 @@ function NoAgentLine({ stopped, hostId }: { stopped: NoAgentReason; hostId: stri
           <FixButton
             action={{ label: t(`agents:problem.fix.${tool}`), href: FIX_URLS[tool], run: null }}
           />
-        ) : (
+        ) : BUNDLED_CLAUDE ? null : (
           <Button
             variant="outline"
             size="xs"

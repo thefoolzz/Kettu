@@ -74,6 +74,7 @@ import {
   useWindowHosts,
 } from '@renderer/stores/window-host'
 import { useWorkflowsStore, workflowsKey } from '@renderer/stores/workflows'
+import { visibleSettingsSection } from '@shared/bundled-claude'
 import { SETTINGS_SECTIONS } from '@shared/settings-catalog'
 import { haystackOf, SEARCH_ACTIONS, type SearchAction, type SearchEntry } from './search-model'
 
@@ -1064,7 +1065,10 @@ function useSectionEntries(): SearchEntry[] {
   const hasEnglish = useHasEnglish()
   return useMemo(() => {
     const english = i18n.getFixedT('en', ['settings', 'usage'])
-    return SETTINGS_SECTIONS.filter((id) => !(isWeb && id === 'account')).map((id): SearchEntry => {
+    const visible = SETTINGS_SECTIONS.filter(
+      (id) => visibleSettingsSection(id) && !(isWeb && id === 'account'),
+    )
+    return visible.map((id): SearchEntry => {
       const title = t(`settings:sections.${id}`)
       const inEnglish = hasEnglish ? english(`settings:sections.${id}`) : null
       const description = t(

@@ -125,6 +125,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { refreshLimits } from '@renderer/stores/usage'
 import { useHostLabel } from '@renderer/features/sidebar/host-label'
 import { openProxySettings } from '@renderer/features/settings/proxy-action'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { openAgentSettings, openHarnessSettings } from '@renderer/stores/view'
 import {
   agentLists,
@@ -1105,7 +1106,7 @@ export function AgentMenu({
             </>
           )}
           {/* Settings set up this computer's agents, not another host's. */}
-          {hostId === null && !modelOnly && (
+          {!BUNDLED_CLAUDE && hostId === null && !modelOnly && (
             <>
               <Separator className="bg-border-soft" />
               <div className="p-1.5">
@@ -1505,7 +1506,7 @@ function Pane({
     config?.filter((o): o is SelectOption => o.category === 'model_config' && isSelect(o)) ?? []
   const switches = config?.filter((o) => o.type === 'boolean') ?? []
 
-  const install = (
+  const install = BUNDLED_CLAUDE ? null : (
     <Button
       variant="outline"
       size="xs"
@@ -1566,6 +1567,8 @@ function Pane({
           </Button>
         </Notice>
       )
+    } else if (BUNDLED_CLAUDE && hostId === null && noModelSources) {
+      notice = <Notice text={tc('agentPicker.catalogEmpty')} />
     } else if (noModelSources) {
       notice = (
         <div className="mx-0.5 mt-0.5 mb-1.5 flex flex-col gap-2 rounded-md bg-subtle px-2.5 py-2.5 text-small text-foreground">

@@ -15,6 +15,7 @@ import { themeIcons } from './tools/build/theme-icons'
 import { thirdPartyNotices } from './tools/build/third-party-notices'
 
 const sharedAlias = { '@shared': resolve('src/shared') }
+const desktopEdition = { __KETTU_BUNDLED_CLAUDE__: process.env.KETTU_BUNDLED_CLAUDE === '1' }
 const notices = thirdPartyNotices(resolve('.'))
 const runtime = (): ReturnType<typeof pageRuntime> =>
   pageRuntime(resolve('src/shared/artifact-runtime/runtime.ts'))
@@ -111,6 +112,7 @@ const PAGES = {
 
 export default defineConfig({
   main: {
+    define: desktopEdition,
     resolve: { alias: sharedAlias },
     plugins: [ssh2PureJs(), csstreeInlineData(), notices(), runtime()],
     build: {
@@ -148,6 +150,7 @@ export default defineConfig({
     },
   },
   renderer: {
+    define: desktopEdition,
     resolve: {
       alias: [
         { find: '@shared', replacement: resolve('src/shared') },

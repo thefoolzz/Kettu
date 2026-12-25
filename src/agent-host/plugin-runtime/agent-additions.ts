@@ -6,6 +6,7 @@
 import path from 'node:path'
 import { pluginAgent, pluginAgentId, PLUGIN_AGENT_NAME } from '@shared/plugin-additions'
 import type { AgentStatus } from '@shared/agent-host'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import type { AgentId } from '@shared/agents'
 import { presetIconSvgDataUrl, PRESET_ICON_SVG_MAX_LENGTH } from '@shared/providers'
 import type { AgentDefinition } from '../catalog'
@@ -80,6 +81,7 @@ export class PluginAgents {
 
   /** Adds an agent, or puts what the plugin says now in place of what it said before. */
   register(pluginId: string, input: unknown): Promise<RegisteredAgent> {
+    if (BUNDLED_CLAUDE) throw new Error('This build only runs the bundled Claude Code')
     const o = options(input, ['id', 'name', 'command', 'args', 'env', 'icon'], 'The agent')
     const id = this.idOf(o.id)
     const addition: AgentAddition = {
@@ -180,7 +182,9 @@ export class PluginAgents {
   }
 
   private allowed(pluginId: string): boolean {
-    return this.parts().plugins.permissionsOf(pluginId).includes('agents.register')
+    return (
+      !BUNDLED_CLAUDE && this.parts().plugins.permissionsOf(pluginId).includes('agents.register')
+    )
   }
 
   private idOf(value: unknown): string {

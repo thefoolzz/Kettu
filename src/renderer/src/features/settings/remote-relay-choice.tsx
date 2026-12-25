@@ -22,6 +22,7 @@ import {
   relaysTurnedOn,
   type OwnRelayConfig,
 } from '@shared/settings'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { parseRelayLink, type OwnRelayCheck, type OwnRelayProblem } from '@shared/remote/own-relay'
 import type { RelayRoutingMode } from '@shared/remote/relay'
 import type { OwnRelayReport, RemoteStatus } from '@shared/remote/status'
@@ -248,7 +249,7 @@ function MultiRelayCard({ extras }: { extras?: ReactNode }) {
     (isLocalHost || isWeb) && account?.state === 'signed-in' ? account.relayGroups : null
   const manageUrl = account?.state === 'signed-in' ? account.manageUrl : null
 
-  const entries = buildRelayChainEntries({
+  const chain = buildRelayChainEntries({
     relayOrder,
     relayMode,
     officialRelay,
@@ -259,6 +260,7 @@ function MultiRelayCard({ extras }: { extras?: ReactNode }) {
     signedIn,
     accountRelayGroups,
   })
+  const entries = BUNDLED_CLAUDE && isLocalHost ? chain.filter((e) => e.kind === 'own') : chain
   const slotOrder = entries.map((entry) => entry.slot)
   const enabledEntries = entries.filter((entry) => entry.enabled)
   const enabledSlots = enabledEntries.map((entry) => entry.slot)

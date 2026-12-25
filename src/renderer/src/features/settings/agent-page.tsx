@@ -9,6 +9,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import type { AgentStatus } from '@shared/agent-host'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { signsInWithKeyOnly } from '@shared/agents'
 import type { AgentId } from '@shared/thread'
 import { AgentTile } from '@renderer/components/agents/agent-mark'
@@ -100,7 +101,7 @@ function AgentPageHeader({ status, actions }: { status: AgentStatus | null; acti
     : ''
   return (
     <ItemPageHeader
-      back={t('sections.agents')}
+      back={t(BUNDLED_CLAUDE ? 'page.title' : 'sections.agents')}
       onBack={() => openAgentSettings(null)}
       item={status?.id ?? 'agent'}
       icon={status && <AgentTile agent={status.id} size={42} dot={dot} />}
@@ -122,7 +123,7 @@ function AgentTitle({ status }: { status: AgentStatus }) {
     <span className="k-title-edit">
       <span className="k-name">{status.name}</span>
       {status.isDefault && hasOthers && <Pill>{t('agents.default')}</Pill>}
-      {!status.plugin && (
+      {!BUNDLED_CLAUDE && !status.plugin && (
         <>
           <IconAction
             label={t('agents.rename.button')}
@@ -152,7 +153,7 @@ function AgentPageLine({ status }: { status: AgentStatus }) {
   const onlyProviders = officialDisabled || usableProviders.length > 0
   const pluginName = usePluginName(status.plugin?.id ?? '', status.plugin?.name ?? '')
   const version = harnessVersion(status)
-  const copy = status.plugin ? null : programCopy(status)
+  const copy = BUNDLED_CLAUDE || status.plugin ? null : programCopy(status)
   const harness = [
     status.plugin
       ? t('agents.fromPlugin', { plugin: pluginName })
@@ -335,7 +336,7 @@ function AgentPageBody({ status }: { status: AgentStatus }) {
           {t('common:actions.retry')}
         </SetButton>
       )}
-      {r.kind === 'missing' && r.problem.fix && !status.plugin && (
+      {!BUNDLED_CLAUDE && r.kind === 'missing' && r.problem.fix && !status.plugin && (
         <ProblemFixButton status={status} fix={r.problem.fix} />
       )}
     </>
@@ -346,7 +347,7 @@ function AgentPageBody({ status }: { status: AgentStatus }) {
       <AgentPageHeader status={status} actions={actions} />
 
       <div>
-        <EnableGroup status={status} />
+        {!BUNDLED_CLAUDE && <EnableGroup status={status} />}
         {(r.kind === 'failed' || r.kind === 'missing') && (
           <p
             className={r.kind === 'failed' ? 'ui-sg-hint k-error' : 'ui-sg-hint'}
@@ -354,7 +355,7 @@ function AgentPageBody({ status }: { status: AgentStatus }) {
             data-selectable=""
           >
             <WithCode text={(status.plugin && status.detail) || r.message} />{' '}
-            {r.kind === 'missing' && !status.plugin && (
+            {!BUNDLED_CLAUDE && r.kind === 'missing' && !status.plugin && (
               <button
                 type="button"
                 onClick={() => openHarnessSettings(status.harnessId)}
@@ -365,7 +366,7 @@ function AgentPageBody({ status }: { status: AgentStatus }) {
             )}
           </p>
         )}
-        {r.kind === 'missing' && <FoundProgram status={status} />}
+        {!BUNDLED_CLAUDE && r.kind === 'missing' && <FoundProgram status={status} />}
         {(!officialDisabled || accountExpanded) && status.movedAccounts?.refused && (
           <MovedAccountsNotice status={status} />
         )}
@@ -588,7 +589,11 @@ function AgentPageBody({ status }: { status: AgentStatus }) {
                                     ? 'agents.antigravity.signInHintFile'
                                     : 'agents.antigravity.signInHintKeychain',
                                 )
-                              : t('agents.signInRowHint')
+                              : t(
+                                  BUNDLED_CLAUDE
+                                    ? 'agents.bundledSignInHint'
+                                    : 'agents.signInRowHint',
+                                )
                           }
                         />
                       }
@@ -673,7 +678,7 @@ function AgentPageBody({ status }: { status: AgentStatus }) {
 
         <AgentCapabilitiesGroup status={status} />
 
-        {!status.plugin && <DangerGroup status={status} />}
+        {!BUNDLED_CLAUDE && !status.plugin && <DangerGroup status={status} />}
       </div>
       {isAntigravity && (
         <AntigravityLoginDialog

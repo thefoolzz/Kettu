@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { InformationCircleIcon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import { deriveBrowserExtensionUpdateOffer } from '@shared/browser-extension-updates'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { isActionableManualSkipReason } from '@shared/fleet-updates'
 import { skippedVersionOnOffer } from '@shared/updates'
 import { useHostContext, useHostHas } from '@renderer/lib/host-features'
@@ -77,7 +78,9 @@ export function useUpdatesSection(): SectionDef {
     return {
       id: 'updates',
       title: t('settings:sections.updates'),
-      description: t('settings:pages.updates', onHost),
+      description: BUNDLED_CLAUDE
+        ? t('settings:pages.bundledUpdates')
+        : t('settings:pages.updates', onHost),
       icon: RefreshIcon,
       hero: <UpdatesHero />,
       ...(badge !== undefined ? { badge, badgeTone } : {}),
@@ -125,7 +128,7 @@ export function useUpdatesSection(): SectionDef {
                 render: () => <DownloadSource />,
               },
             ] satisfies RowDef[])),
-        ...(hasAgentChecks
+        ...(!BUNDLED_CLAUDE && hasAgentChecks
           ? ([
               {
                 id: 'check-updates',

@@ -240,7 +240,10 @@ function listedPrice(value: unknown): ModelPrice | null {
   }
 }
 
-function extractDiscoveredModels(body: unknown): ProviderDiscoveredModel[] | null {
+function extractDiscoveredModels(
+  body: unknown,
+  enabledOnly = false,
+): ProviderDiscoveredModel[] | null {
   let list: unknown[] | null = null
   if (Array.isArray(body)) {
     list = body
@@ -253,6 +256,7 @@ function extractDiscoveredModels(body: unknown): ProviderDiscoveredModel[] | nul
   const out: ProviderDiscoveredModel[] = []
   for (const item of list) {
     if (!isRecord(item)) continue
+    if (enabledOnly && (item.enabled === false || item.disabled === true)) continue
     // Gemini lists `models/<id>` names, including models that cannot generate content; Google's
     // OpenAI-compatible listing uses the same prefix on its ids.
     const geminiListing =
@@ -675,6 +679,7 @@ export interface ProbeProviderOptions {
   apiKey: string | null
   modelId?: string
   preferredModels?: readonly ProbePreferredModel[]
+  enabledOnly?: boolean
   probeMode?: ProviderProbeMode
   timeoutMs?: number
   fetch?: Fetch
@@ -1216,7 +1221,7 @@ async function probeModelsPage(
         },
       }
     }
-    const models = extractDiscoveredModels(parsed)
+    const models = extractDiscoveredModels(parsed, options.enabledOnly)
     if (models === null) {
       return {
         models: [],

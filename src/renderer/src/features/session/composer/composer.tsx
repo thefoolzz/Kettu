@@ -83,7 +83,7 @@ import { noteComposer } from '@renderer/features/artifacts/composers'
 import { usePane } from '@renderer/features/split/pane-context'
 import { useAccountStore } from '@renderer/stores/account'
 import { optionsOn, useAgentOptionsStore } from '@renderer/stores/agent-options'
-import { useHostModelProviders } from '@renderer/stores/agent-providers'
+import { isWithdrawnModel, useHostModelProviders } from '@renderer/stores/agent-providers'
 import {
   dropStagedSwitch,
   setPendingSwitch,
@@ -1187,6 +1187,8 @@ function ComposerInner({
     localSwitch: providerSwitch,
     sessionProvider: session.provider,
   })
+  const chosenProvider = pending?.provider !== undefined ? pending.provider : effectiveProvider
+  const withdrawn = isWithdrawnModel(hostId, hostProviders, chosenProvider)
   const outOfCredit = useOutOfCredit(sessionId)
   const rejected = useThreadsStore((s) => endedOnRejection(s.replicas[sessionId]?.state))
   const asked = useThreadsStore((s) => awaitsAnswer(s.replicas[sessionId]?.state))
@@ -1293,6 +1295,7 @@ function ComposerInner({
       activeDelegate !== null && !starting && !heldOutside && !delegating && holds && !blocked,
     // 在 auth_required / failed 停滞态下仍禁止直接向失效智能体发送消息，但已暂存换智能体或跨服务商交接时放行发送。
     canSend:
+      !withdrawn &&
       (idle
         ? !mustSwitch || pending !== null
         : canSwitchAgent &&
@@ -1302,6 +1305,7 @@ function ComposerInner({
     // During an active turn the primary shortcut queues or steers by setting; while idle-waiting
     // on background work, follow-ups go straight into the session via `sessions.queue`.
     canQueue:
+      !withdrawn &&
       (activeRunning || (waitingBackground && !heldOutside)) &&
       holds &&
       !blocked &&
@@ -1351,7 +1355,9 @@ function ComposerInner({
       ? tSession('newSession.chooseAgentFirst')
       : starting
         ? t('prompt.waitForStart', { agent: agentName })
-        : (blocked?.message ?? null)
+        : withdrawn
+          ? t('controls.chooseModel')
+          : (blocked?.message ?? null)
   const primaryKey = sendKey === 'enter' ? 'Enter' : 'Mod+Enter'
   const secondaryKey = sendKey === 'enter' ? 'Mod+Enter' : 'Mod+Shift+Enter'
   const queueKey = steerDefault ? secondaryKey : primaryKey
@@ -1444,13 +1450,9 @@ function ComposerInner({
     (o): o is SelectOption => o.category === 'thought_level' && isSelect(o),
   )
   const activeEffortAgentId = pending?.agentId ?? (mustSwitch ? null : session.agentId)
-  const pendingActiveProvider: SessionProviderView | null = pending
-    ? pending.provider !== undefined
-      ? pending.provider
-      : pending.agentId === session.agentId && !mustSwitch
-        ? effectiveProvider
-        : null
-    : null
+  const canInherit = pending?.agentId === session.agentId && !mustSwitch
+  const pendingActiveProvider =
+    pending && (pending.provider !== undefined || canInherit) ? chosenProvider : null
   const activeEffortProvider = pending ? pendingActiveProvider : effectiveProvider
   const activeEffortOptions = useAgentOptionsStore((s) =>
     activeEffortAgentId ? optionsOn(s, hostId)[activeEffortAgentId] : undefined,
@@ -2383,8 +2385,6 @@ function ComposerInner({
     })
   }
 
-  /** The provider chosen for the session, when another agent can go on with it. */
-  const chosenProvider = pending?.provider !== undefined ? pending.provider : effectiveProvider
   const carriedTo = (agentId: AgentId): SessionProviderView | undefined =>
     agentId === session.agentId
       ? undefined

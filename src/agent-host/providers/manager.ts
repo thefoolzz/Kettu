@@ -31,6 +31,9 @@ import type { AgentId, HarnessId } from '@shared/thread'
 import { ProtocolConversionError, type ProtocolBridgeSupervisor } from '../bridge'
 import type { SealedConfigBackups, SealedConfigBackupSummary } from '../config-backup'
 import { RefusedLightModels } from '../light-refusals'
+import { t } from '../i18n'
+import { claudeCatalog } from './bundled-claude'
+import type { ProviderLibrary } from './library'
 import { getEnv, type Env } from '../find-command'
 import {
   buildOpenCodeProviderEntry,
@@ -84,6 +87,7 @@ export interface AgentProvidersChangeMeta {
 }
 
 export interface AgentProviderManagerDeps {
+  bundledLibrary?: Pick<ProviderLibrary, 'list'>
   agents: AgentContextResolver
   persistence: AgentProvidersPersistence
   platform: Platform
@@ -237,7 +241,7 @@ export class AgentProviderManager {
         for (const agentId of this.deps.agents.listAgentIds()) {
           if (this.deps.agents.harnessOf(agentId) !== 'claude-code') continue
           const config = this.getConfig(agentId)
-          if (config.bindings.length === 0) continue
+          if (!this.deps.bundledLibrary && config.bindings.length === 0) continue
           for (const listener of this.changeListeners) {
             listener(agentId, config, { providerDefinitionChanged: true })
           }
@@ -260,7 +264,24 @@ export class AgentProviderManager {
     }
   }
 
+  private bundledCatalog() {
+    const library = this.deps.bundledLibrary
+    if (!library) return null
+    return claudeCatalog(library.list(), this.deps.persistence.read('claude-code'))
+  }
+
+  catalogProviders(library: Pick<ProviderLibrary, 'list'>): ModelProvider[] {
+    return this.bundledCatalog()?.providers ?? library.list()
+  }
+
+  configs(): Partial<Record<AgentId, AgentProvidersConfig>> {
+    const catalog = this.bundledCatalog()
+    return catalog ? { 'claude-code': catalog.config } : this.deps.persistence.readAll()
+  }
+
   getConfig(agentId: AgentId): AgentProvidersConfig {
+    const catalog = agentId === 'claude-code' ? this.bundledCatalog() : null
+    if (catalog) return catalog.config
     return this.deps.persistence.read(agentId)
   }
 
@@ -497,9 +518,10 @@ export class AgentProviderManager {
     } else if (this.isAddedCodexAgent(agentId)) {
       await this.syncAddedCodexConfigForAgent(agentId)
     }
-    this.deps.onChange?.(agentId, next, meta)
+    const effective = this.deps.bundledLibrary ? this.getConfig(agentId) : next
+    this.deps.onChange?.(agentId, effective, meta)
     for (const listener of this.changeListeners) {
-      listener(agentId, next, meta)
+      listener(agentId, effective, meta)
     }
   }
 
@@ -1616,6 +1638,15 @@ export class AgentProviderManager {
     return resolveBindingContextWindow(provider, binding ?? { providerId }, view.model)
   }
 
+  requireBundledModel(view?: { providerId: string; model: string } | null): void {
+    const catalog = this.bundledCatalog()
+    if (!catalog) return
+    const provider = catalog.providers.find((entry) => entry.id === view?.providerId)
+    if (!provider || (view?.model && !provider.models.some((model) => model.id === view.model))) {
+      throw new Error(t('agent.modelUnavailable'))
+    }
+  }
+
   async prepareSessionLaunch(params: {
     agentId: AgentId
     providerId: string
@@ -1628,6 +1659,7 @@ export class AgentProviderManager {
       throw new Error(`Model providers are not supported for ${params.agentId}`)
     }
     const provider = await this.port.getProvider(params.providerId)
+    this.requireBundledModel(params)
     if (!provider) throw providerGoneError(params.providerId)
     if (provider.key?.unconfirmed) throw unconfirmedKeyError(provider.name)
 

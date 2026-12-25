@@ -6,6 +6,7 @@ import { defaultAgentChoice, defaultAgentPatch } from './agent-availability'
 import { isFullAccessMode, isUnrestrictedSandboxMode, takesOptionalPermissionModes } from './agents'
 import { AUTOFIX_FAILURES_MAX, AUTOFIX_FAILURES_MIN } from './autofix'
 import { takesAutoCompact } from './auto-compact'
+import { BUNDLED_CLAUDE, bundledSetting } from './bundled-claude'
 import {
   CLOSE_BEHAVIORS,
   chooseCloseBehavior,
@@ -861,9 +862,9 @@ const ENTRIES = {
     ...flag('cloud', 'enabled', (file) => file.cloud.enabled),
   },
   'general.marketplace-catalog': {
-    section: 'account',
+    section: BUNDLED_CLAUDE ? 'general' : 'account',
     row: 'marketplace-catalog',
-    group: 'general.groups.cloud',
+    group: BUNDLED_CLAUDE ? 'sections.marketplace' : 'general.groups.cloud',
     name: 'general.marketplaceCatalog.name',
     description: 'general.marketplaceCatalog.description',
     keywords: 'general.marketplaceCatalog.keywords',
@@ -2787,7 +2788,7 @@ const ENTRIES = {
     row: 'idle-release',
     group: 'agents.idle.group',
     name: 'agents.idle.release.name',
-    description: 'agents.idle.release.description',
+    description: BUNDLED_CLAUDE ? 'agents.idle.release.bundled' : 'agents.idle.release.description',
     keywords: 'agents.idle.keywords',
     part: 'host',
     access: 'change',
@@ -4313,6 +4314,7 @@ export function parseToolId(value: string): { id: SettingId; item: string | null
 
 /** Whether the host has the row: its part applies there, and it is on for its system and item. */
 export function present(entry: CatalogEntry, ctx: CatalogContext, item: string | null): boolean {
+  if (BUNDLED_CLAUDE && !bundledSetting(entry)) return false
   if (entry.part === 'desktop' && !ctx.desktop) return false
   if (!onSystem(entry, ctx.platform)) return false
   return entry.on?.(ctx, item) ?? true

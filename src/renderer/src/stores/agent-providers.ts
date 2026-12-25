@@ -16,6 +16,7 @@ import {
   type AgentProvidersConfig,
 } from '@shared/agent-providers'
 import { harnessOf } from '@shared/agents'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import {
   HostMutationQueue,
   applyAgentOfficialDisabled,
@@ -31,7 +32,7 @@ import {
   type ProviderProtocol,
 } from '@shared/providers'
 import { SETTINGS_SECTIONS } from '@shared/settings-places'
-import type { AgentId, HarnessId } from '@shared/thread'
+import type { AgentId, HarnessId, SessionProviderView } from '@shared/thread'
 import { errorCode, errorMessage, hostAt, type HostRequest } from '@renderer/lib/host'
 import { openProviderSettings, openSettings } from './view'
 
@@ -61,6 +62,16 @@ const EMPTY_HOST_STATE: HostProviderState = {
 const LOCAL_HOST_KEY = '__local__'
 
 export const AGENT_OFFICIAL_ROW_ID = '__official__'
+
+export function isWithdrawnModel(
+  hostId: string | null,
+  providers: readonly ModelProvider[],
+  choice: SessionProviderView | null | undefined,
+): boolean {
+  if (!BUNDLED_CLAUDE || hostId !== null || !choice) return false
+  const provider = providers.find((item) => item.id === choice.providerId)
+  return !provider?.models.some((model) => model.id === choice.model)
+}
 
 function hostKey(hostId: string | null): string {
   return hostId ?? LOCAL_HOST_KEY
