@@ -48,6 +48,8 @@ function nodesLabel({ nodes, text }: CommentAnchor): string {
 
 /** "General › button “Save changes”", or the page alone, or the element alone. */
 export function anchorLabel(anchor: CommentAnchor): string {
+  if (anchor.blockId)
+    return i18n.t('artifacts:article.anchor', { text: snippet(anchor.text) || anchor.blockId })
   const page = anchor.page
     ? (anchor.page.name ?? i18n.t('artifacts:canvas.page', { number: anchor.page.number }))
     : null
@@ -79,7 +81,9 @@ function dataLine(anchor: CommentAnchor): string {
     const name = anchor.page.name === null ? '' : ` "${snippet(anchor.page.name)}"`
     parts.push(`page ${anchor.page.number}${name}`)
   }
-  if (anchor.nodes) {
+  if (anchor.blockId) {
+    parts.push(`block id ${anchor.blockId}`)
+  } else if (anchor.nodes) {
     parts.push(`page id ${anchor.nodes.page}, node ids ${anchor.nodes.ids.join(', ')}`)
   } else if (anchor.tag !== null) {
     const at =

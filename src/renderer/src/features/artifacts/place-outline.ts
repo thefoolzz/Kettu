@@ -6,10 +6,11 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { ArtifactOutline } from '@shared/artifact-links'
 import { CONTENT_ENTRIES } from '@shared/artifact-types'
 import { CANVAS_FILE, parseCanvasDoc } from '@shared/canvas-doc'
+import { articleBlocks, articleBlockText, parseArticle } from '@shared/article'
 import { artifactRefOf, host } from '@renderer/lib/host'
 
 /** The kinds whose links name places inside a version that it has to be read for. */
-export type OutlineKind = 'canvas' | 'document' | 'slides' | 'diagram'
+export type OutlineKind = 'canvas' | 'document' | 'slides' | 'diagram' | 'article'
 
 /** About as many as a long thread links to; older ones are read again. */
 const KEPT = 100
@@ -62,6 +63,17 @@ async function outlineOf(id: string, version: number, kind: OutlineKind): Promis
     ])
     const parsed = parseDiagram(await text(id, version, CONTENT_ENTRIES.diagram))
     return 'diagram' in parsed ? diagramOutline(parsed.diagram) : { pages: [], nodes: [] }
+  }
+  if (kind === 'article') {
+    const parsed = parseArticle(await text(id, version, CONTENT_ENTRIES.article))
+    return 'article' in parsed
+      ? {
+          blocks: articleBlocks(parsed.article).map((block) => ({
+            id: block.id,
+            name: articleBlockText(block).slice(0, 120) || block.id,
+          })),
+        }
+      : { blocks: [] }
   }
   const { documentSections } = await import('@shared/artifact-changes')
   const sections = documentSections(await text(id, version, CONTENT_ENTRIES.document))

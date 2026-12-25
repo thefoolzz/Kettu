@@ -159,14 +159,16 @@ export function matchingOpenThread(
     if (thread.resolvedAt !== null || thread.anchor.missing) continue
     if (thread.anchor.path !== anchor.path) continue
     if ((thread.anchor.page?.number ?? null) !== page) continue
+    if (anchor.blockId !== thread.anchor.blockId) continue
     const sameElement =
-      anchor.offset !== null
+      !!anchor.blockId ||
+      (anchor.offset !== null
         ? thread.anchor.offset === anchor.offset
         : thread.anchor.offset === null &&
           thread.anchor.tag === anchor.tag &&
           (anchor.nodes
             ? sameNodes(thread.anchor.nodes, anchor.nodes)
-            : anchor.tag === null || thread.anchor.text === anchor.text)
+            : anchor.tag === null || thread.anchor.text === anchor.text))
     if (!sameElement) continue
     if (preferredId !== null && thread.id === preferredId) return thread
     fallback = thread

@@ -14,6 +14,7 @@ import { type CellRange, parseCell, rangeName } from '@shared/artifact-sheet'
 import { parseDeck } from '@shared/artifact-slides'
 import { type ArtifactTypeName, CONTENT_ENTRIES } from '@shared/artifact-types'
 import type { CanvasDoc } from '@shared/canvas-doc'
+import { articleBlockText, articleBlocks, isArticleChannel, parseArticle } from '@shared/article'
 import { nodeName } from '@shared/diagram/drawing'
 import { parseDiagram } from '@shared/diagram/format'
 
@@ -352,6 +353,23 @@ export function writePlace(
         : null)
     return { place: range ? { kind: 'range', sheet, range } : null, path }
   }
+  if (base.type === 'article' && path === CONTENT_ENTRIES.article && text !== null && at >= 0) {
+    const parsed = parseArticle(text)
+    if ('problems' in parsed) return { place: null, path }
+    const where = jsonPathAt(text, at)
+    const entry =
+      where[0] === 'channels' && isArticleChannel(where[1]) && where[2] === 'blocks'
+        ? parsed.article.channels[where[1]].blocks[Number(where[3])]
+        : undefined
+    const id = entry
+      ? 'block' in entry
+        ? entry.block.id
+        : entry.blockId
+      : where[0] === 'blocks'
+        ? parsed.article.blocks[Number(where[1])]?.id
+        : undefined
+    return { place: id ? { kind: 'block', id } : null, path }
+  }
   if (base.type === 'diagram' && path === CONTENT_ENTRIES.diagram) {
     const parsed = at >= 0 && text !== null ? parseDiagram(text) : null
     if (!parsed || !('diagram' in parsed)) return { place: null, path }
@@ -408,6 +426,12 @@ export function placeName(
       return `${place.sheet} ${place.range}`
     case 'file':
       return place.path.split('/').pop() ?? place.path
+    case 'block': {
+      const parsed = parseArticle(base.text(path) ?? '')
+      const block =
+        'article' in parsed && articleBlocks(parsed.article).find((b) => b.id === place.id)
+      return (block && articleBlockText(block).slice(0, 120)) || place.id
+    }
   }
 }
 

@@ -19,6 +19,7 @@ type Box = { left: number; top: number; right: number; bottom: number }
  */
 export function AskPop({
   at,
+  initialText = '',
   liveAnchor = null,
   onReturnToAnchor = null,
   offscreenNote,
@@ -37,6 +38,7 @@ export function AskPop({
 }: {
   /** What it is beside; null for the middle of the content area. */
   at: Box | null
+  initialText?: string
   liveAnchor?: LiveAnchor | null
   onReturnToAnchor?: (() => void) | null
   offscreenNote?: string
@@ -56,7 +58,7 @@ export function AskPop({
   onClose: () => void
 }) {
   const { t } = useTranslation('artifacts')
-  const [text, setText] = useState('')
+  const [text, setText] = useState(initialText)
   const latestText = useRef(text)
   useEffect(() => {
     latestText.current = text

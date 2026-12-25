@@ -228,7 +228,12 @@ export function useViewerTools(input: ToolsInput) {
   const focusSeq = useRef(0)
   const popSeq = useRef(0)
   const [repinning, setRepinning] = useState<string | null>(null)
-  const [ask, setAsk] = useState<{ id: number; at: Box | null; subject: AskSubject } | null>(null)
+  const [ask, setAsk] = useState<{
+    id: number
+    at: Box | null
+    subject: AskSubject
+    initialText?: string
+  } | null>(null)
   const commentsOpen = input.right === 'comments' || input.mode === 'comment'
   const numbers = useMemo(() => threadNumbers(threads ?? []), [threads])
   const closeCardThread = useCallback(() => {
@@ -673,7 +678,7 @@ export function useViewerTools(input: ToolsInput) {
   }
 
   /** Ask about the whole artifact, from a sheet's or a deck's dock; a document names its text file. */
-  const askWhole = (path: string = ARTIFACT_ENTRY) => {
+  const askWhole = (path: string = ARTIFACT_ENTRY, initialText?: string) => {
     if (!shown) return
     const anchor: CommentAnchor = {
       version: shown.version,
@@ -684,8 +689,8 @@ export function useViewerTools(input: ToolsInput) {
       text: '',
       missing: false,
     }
-    if (toComposer(anchor)) return
-    setAsk({ id: ++popSeq.current, at: null, subject: { kind: 'whole', path } })
+    if (!initialText && toComposer(anchor)) return
+    setAsk({ id: ++popSeq.current, at: null, initialText, subject: { kind: 'whole', path } })
   }
 
   /** Ask about an anchor a kind found itself, such as words selected in a document, beside `at`. */
@@ -976,6 +981,7 @@ export function useViewerTools(input: ToolsInput) {
       <AskPop
         key={`ask:${ask.id}`}
         at={ask.at}
+        initialText={ask.initialText}
         liveAnchor={liveAnchor}
         onReturnToAnchor={liveAnchor ? returnToAnchor : null}
         chips={askChips}

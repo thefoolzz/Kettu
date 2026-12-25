@@ -1,6 +1,7 @@
 // Where a device last left an artifact, which the host keeps for each of the owner's devices so a
 // viewer opened from a list comes back there, after a restart too.
 
+import { isArticleId } from './article'
 import { ARTIFACT_ENTRY, isWebPageFile } from './artifact-files'
 import { parseArtifactLink, artifactLink, type ArtifactPlace } from './artifact-links'
 
@@ -40,6 +41,7 @@ function isOffset(value: unknown): value is number {
 /** A place as a link names it, checked by its link's own rules; null for anything else. */
 export function parsePlace(value: unknown): ArtifactPlace | null {
   if (!isRecord(value) || typeof value.kind !== 'string') return null
+  if (value.kind === 'block' && !isArticleId(value.id)) return null
   try {
     return parseArtifactLink(artifactLink(CHECK_ID, value as ArtifactPlace))?.place ?? null
   } catch {

@@ -1,6 +1,7 @@
 // The places in a version that an agent may link to in a reply: a canvas's frames, a document's
 // sections, a deck's slides, a workbook's sheets and a diagram's pages and nodes, each with its name and link.
 
+import { articleBlocks, articleBlockText, parseArticle } from '@shared/article'
 import type { ArtifactChanges } from '@shared/artifact-changes'
 import { documentSections, slideTitle } from '@shared/artifact-changes'
 import { artifactLink, slidePlace } from '@shared/artifact-links'
@@ -19,7 +20,7 @@ export const PLACES = 100
 const PLACES_IN_TEXT = 20
 
 export interface Place {
-  kind: 'frame' | 'section' | 'slide' | 'sheet' | 'page' | 'node'
+  kind: 'frame' | 'section' | 'slide' | 'sheet' | 'page' | 'node' | 'block'
   /** A frame with its canvas page's name, such as "Home · Streak card". */
   name: string
   link: string
@@ -40,6 +41,16 @@ async function text(
 export async function placesOf(store: ArtifactStore, found: FoundVersion): Promise<Place[]> {
   const id = found.artifact.id
   try {
+    if (found.type?.name === 'article') {
+      const parsed = parseArticle((await text(store, found, CONTENT_ENTRIES.article)) ?? '')
+      if ('problems' in parsed) return []
+      return articleBlocks(parsed.article).map((block) => ({
+        kind: 'block',
+        name: articleBlockText(block).slice(0, 120) || block.id,
+        link: artifactLink(id, { kind: 'block', id: block.id }),
+        key: block.id,
+      }))
+    }
     if (found.type?.name === 'document') {
       const markdown = await text(store, found, CONTENT_ENTRIES.document)
       return markdown === null
@@ -131,17 +142,19 @@ export async function placesOf(store: ArtifactStore, found: FoundVersion): Promi
 export function changedPlaces(places: readonly Place[], changes: ArtifactChanges | null): Place[] {
   if (!changes) return []
   const keys = new Set(
-    changes.kind === 'frames'
-      ? changes.frames.map((frame) => frame.id)
-      : changes.kind === 'sections'
-        ? changes.sections.flatMap((section) => (section.slug === null ? [] : [section.slug]))
-        : changes.kind === 'slides'
-          ? changes.slides.map((slide) => String(slide.number))
-          : changes.kind === 'ranges'
-            ? changes.ranges.map((range) => range.sheet)
-            : changes.kind === 'nodes'
-              ? changes.nodes.map((node) => nodeKey(node.page, node.id))
-              : [],
+    changes.kind === 'blocks'
+      ? changes.blocks.map((b) => b.id)
+      : changes.kind === 'frames'
+        ? changes.frames.map((frame) => frame.id)
+        : changes.kind === 'sections'
+          ? changes.sections.flatMap((section) => (section.slug === null ? [] : [section.slug]))
+          : changes.kind === 'slides'
+            ? changes.slides.map((slide) => String(slide.number))
+            : changes.kind === 'ranges'
+              ? changes.ranges.map((range) => range.sheet)
+              : changes.kind === 'nodes'
+                ? changes.nodes.map((node) => nodeKey(node.page, node.id))
+                : [],
   )
   return places.filter((place) => keys.has(place.key))
 }

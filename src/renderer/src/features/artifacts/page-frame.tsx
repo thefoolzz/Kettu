@@ -34,6 +34,7 @@ export function PageFrame({
   since,
   className,
   editor,
+  link,
   scale = 1,
   cover,
   onReady,
@@ -51,6 +52,8 @@ export function PageFrame({
   className?: string
   /** Select and comment mode, where the viewer or the pane shows them. */
   editor?: ArtifactEditor
+  /** A type viewer with its own block selection and comment pins. */
+  link?: FrameLink
   /** How much a transform above the frame scales it, so a pick lands where the pointer is. */
   scale?: number
   /** The artifact whose picture covers the wait; false where the one holding the frame shows it. */
@@ -77,8 +80,8 @@ export function PageFrame({
   // Earlier versions render without an ArtifactEditor; keep a lightweight FrameLink so scroll
   // tracking and port transport still work there too.
   const standaloneLink = useMemo(
-    () => (trackScroll && !editor ? new FrameLink(origin, () => {}) : null),
-    [trackScroll, editor, origin],
+    () => link ?? (trackScroll && !editor ? new FrameLink(origin, () => {}) : null),
+    [link, trackScroll, editor, origin],
   )
   const activeLink = driven.frame?.link ?? standaloneLink
   const portReadyRef = useRef(false)

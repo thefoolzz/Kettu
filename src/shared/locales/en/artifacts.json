@@ -7,7 +7,8 @@
       "web": "Page",
       "canvas": "Canvas",
       "sheet": "Sheet",
-      "diagram": "Diagram"
+      "diagram": "Diagram",
+      "article": "Article"
     },
     "kindsPlural": {
       "document": "Documents",
@@ -15,7 +16,8 @@
       "web": "Pages",
       "canvas": "Canvases",
       "sheet": "Sheets",
-      "diagram": "Diagrams"
+      "diagram": "Diagrams",
+      "article": "Articles"
     },
     "askLine": {
       "document": "Make a document artifact: ",
@@ -23,7 +25,8 @@
       "web": "Make a web page artifact: ",
       "canvas": "Make a canvas artifact with several pages: ",
       "sheet": "Make a spreadsheet artifact: ",
-      "diagram": "Make a diagram artifact: "
+      "diagram": "Make a diagram artifact: ",
+      "article": "Make an article artifact for WeChat, Xiaohongshu and Douyin: "
     },
     "filterMenu": "Filter: {{value}}",
     "agent": "Agent",
@@ -71,12 +74,12 @@
     "backToRecentlyDeleted": "Back to Recently deleted",
     "backToOverview": "Back to Overview",
     "backToPrevious": "Back to previous page",
-    "description": "Documents, slide decks, sheets, diagrams, pages and canvases the agents made, in every project.",
-    "descriptionOn": "Documents, slide decks, sheets, diagrams, pages and canvases the agents made on {{host}}, in every project.",
-    "descriptionThisMac": "Documents, slide decks, sheets, diagrams, pages and canvases the agents made on this Mac, in every project.",
-    "descriptionThisComputer": "Documents, slide decks, sheets, diagrams, pages and canvases the agents made on this computer, in every project.",
-    "descriptionAll": "Documents, slide decks, sheets, diagrams, pages and canvases the agents made on every host, in every project.",
-    "descriptionOnline": "Documents, slide decks, sheets, diagrams, pages and canvases the agents made on online hosts, in every project.",
+    "description": "Articles, documents, slide decks, sheets, diagrams, pages and canvases the agents made, in every project.",
+    "descriptionOn": "Articles, documents, slide decks, sheets, diagrams, pages and canvases the agents made on {{host}}, in every project.",
+    "descriptionThisMac": "Articles, documents, slide decks, sheets, diagrams, pages and canvases the agents made on this Mac, in every project.",
+    "descriptionThisComputer": "Articles, documents, slide decks, sheets, diagrams, pages and canvases the agents made on this computer, in every project.",
+    "descriptionAll": "Articles, documents, slide decks, sheets, diagrams, pages and canvases the agents made on every host, in every project.",
+    "descriptionOnline": "Articles, documents, slide decks, sheets, diagrams, pages and canvases the agents made on online hosts, in every project.",
     "filterLabel": "Filter",
     "noMatchQuery": "Nothing matches “{{query}}”.",
     "noMatchFilters": "No artifact matches these filters.",
@@ -129,6 +132,10 @@
       "diagram": {
         "name": "Diagram",
         "line": "A flow or how parts connect"
+      },
+      "article": {
+        "name": "Article",
+        "line": "A multi-platform article with previews"
       }
     },
     "importLine": "Or bring in a page you already have",
@@ -392,7 +399,8 @@
       "document": "Couldn't open this document",
       "slides": "Couldn't open this deck",
       "sheet": "Couldn't open this sheet",
-      "diagram": "Couldn't open this diagram"
+      "diagram": "Couldn't open this diagram",
+      "article": "Couldn't open this article"
     },
     "openVersion": "Open v{{version}}",
     "repair": "Ask {{agent}} to repair it",
@@ -440,6 +448,11 @@
           "edit": "Type straight into the document. Every pause saves a version you can undo.",
           "view": "Read without changing anything. Select text to comment or ask the agent.",
           "comment": "Select text to comment on it. This works in every mode."
+        },
+        "article": {
+          "view": "Read the article and switch between platform previews.",
+          "comment": "Click a block to pin a comment on it.",
+          "edit": "Choose a theme and cover, or switch to a preview to adjust its blocks."
         }
       }
     },
@@ -453,7 +466,8 @@
         "web": "Ask an agent for a new web page…",
         "canvas": "Ask an agent for a new canvas…",
         "sheet": "Ask an agent for a new spreadsheet…",
-        "diagram": "Ask an agent for a new diagram…"
+        "diagram": "Ask an agent for a new diagram…",
+        "article": "Ask an agent for a new article…"
       }
     },
     "files": {
@@ -1087,7 +1101,9 @@
     "cells_one": "{{count}} cell changed",
     "cells_other": "{{count}} cells changed",
     "nodes_one": "{{count}} node changed",
-    "nodes_other": "{{count}} nodes changed"
+    "nodes_other": "{{count}} nodes changed",
+    "blocks_one": "{{count}} block changed",
+    "blocks_other": "{{count}} blocks changed"
   },
   "pages": {
     "title": "Pages",
@@ -1508,5 +1524,22 @@
     "empty": "No nodes",
     "nodes_one": "{{count}} node",
     "nodes_other": "{{count}} nodes"
+  },
+  "article": {
+    "base": "Original",
+    "body": "Post",
+    "cover": "Cover",
+    "editCover": "Change the {{channel}} cover",
+    "changeCover": "Change cover",
+    "changeFirst": "Change first slide",
+    "longForm": "Long form",
+    "wechat": "WeChat",
+    "xiaohongshu": "Xiaohongshu",
+    "douyin": "Douyin",
+    "anchor": "Block “{{text}}”",
+    "none": "No previews yet",
+    "count": "{{ready}}/{{total}} previews",
+    "regenerate": "Rewrite for {{channel}}",
+    "prompt": "Regenerate only the {{channel}} preview in article.json. Keep the base content, other previews, existing IDs, theme, cover and visibility choices. Link to the updated blocks."
   }
 }

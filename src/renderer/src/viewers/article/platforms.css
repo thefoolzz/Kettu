@@ -1,0 +1,365 @@
+.article[data-phone] {
+  --nav-height: calc(13 * var(--spacing));
+  --reply-height: calc(14 * var(--spacing) + env(safe-area-inset-bottom));
+  --edge: calc(3 * var(--spacing));
+  padding-bottom: calc(var(--reply-height) + var(--rhythm));
+}
+.article[data-phone] .article-page {
+  padding-top: 0;
+}
+.article[data-phone][data-visual] .article-page {
+  width: 100%;
+}
+.post-nav,
+.post-bottom {
+  display: flex;
+  gap: calc(2 * var(--spacing));
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  padding-inline: var(--edge);
+  z-index: 3;
+  user-select: none;
+}
+.post-nav {
+  position: sticky;
+  top: 0;
+  height: var(--nav-height);
+}
+.post-bottom {
+  position: fixed;
+  inset: auto 0 0;
+  height: var(--reply-height);
+  padding: 0 var(--gutter) env(safe-area-inset-bottom);
+  border-top: var(--hairline) solid var(--border-subtle);
+  gap: calc(4 * var(--spacing));
+}
+.post-nav svg,
+.post-bottom svg {
+  flex-shrink: 0;
+}
+.post-avatar {
+  display: grid;
+  place-items: center;
+  height: calc(8 * var(--spacing));
+  aspect-ratio: 1;
+  flex-shrink: 0;
+  background: var(--control-on-tint);
+  color: var(--control-on);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  border-radius: var(--radius-pill);
+}
+.post-name,
+.post-reply span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.article .post-nav .post-name,
+.post-bottom .post-name {
+  color: inherit;
+  font-weight: var(--weight-medium);
+  font-size: var(--text-sm);
+}
+.article[data-preview='wechat'] .post-nav {
+  margin-inline: calc(-1 * var(--gutter));
+  margin-bottom: var(--edge);
+}
+.article[data-preview='wechat'] .post-avatar {
+  margin-right: calc(-2 * var(--spacing));
+}
+.post-follow {
+  color: var(--brand-xiaohongshu);
+  border: var(--hairline) solid currentColor;
+  border-radius: var(--radius-pill);
+  padding: var(--spacing) calc(4 * var(--spacing));
+  margin-right: var(--spacing);
+  font-weight: var(--weight-medium);
+  font-size: var(--text-ui);
+}
+.post-reply {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: calc(1.5 * var(--spacing));
+  height: calc(9 * var(--spacing));
+  padding-inline: var(--edge);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+/* Each slide is the width of the phone. The iframe, not the artboard scale, owns the snap points. */
+.post-album {
+  position: relative;
+}
+.post-strip {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  aspect-ratio: var(--ratio);
+  background: var(--bg-subtle);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .post-strip {
+    scroll-behavior: smooth;
+  }
+}
+.post-slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  overflow: clip;
+  scroll-snap-align: start;
+}
+.article[data-phone] .post-slide :is(.article-row, .article-block, .article-photo, img) {
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
+  aspect-ratio: auto;
+  outline-offset: calc(-2 * var(--hairline));
+}
+.post-slide .article-pins {
+  inset: var(--edge) auto auto var(--edge);
+}
+.article[data-phone] .post-slide [data-type='card'] .article-block {
+  overflow-y: auto;
+  align-content: safe center;
+  padding: calc(3 * var(--rhythm)) var(--rhythm);
+  color: var(--text-primary);
+  background: var(--bg-surface-opaque);
+}
+.post-count {
+  position: absolute;
+  right: var(--edge);
+  top: var(--edge);
+  padding: var(--spacing) calc(2.5 * var(--spacing));
+  background: var(--media-shade);
+  color: var(--media-foreground);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+}
+.post-pagination {
+  display: flex;
+  justify-content: center;
+}
+.post-pagination button {
+  display: grid;
+  place-items: center;
+  width: calc(3.5 * var(--spacing));
+  height: calc(7 * var(--spacing));
+}
+.post-pagination button::before {
+  content: '';
+  width: calc(1.5 * var(--spacing));
+  aspect-ratio: 1;
+  background: color-mix(in srgb, var(--text-tertiary) 32%, transparent);
+  border-radius: var(--radius-pill);
+}
+.post-pagination button:hover::before {
+  background: var(--text-tertiary);
+}
+.post-pagination button[aria-current]::before {
+  background: var(--brand-xiaohongshu);
+}
+.post-album:not(:has(.post-pagination)) {
+  margin-bottom: var(--rhythm);
+}
+.post-copy {
+  padding-inline: var(--gutter);
+  font-size: var(--reading-size);
+  line-height: var(--line-height-prose-user);
+}
+.article .post-copy h1 {
+  font-size: var(--text-lg);
+  line-height: var(--line-height-heading);
+  text-wrap: auto;
+  margin-bottom: calc(2 * var(--spacing));
+}
+.article .post-copy :is(p, footer) {
+  white-space: pre-wrap;
+}
+.article .post-copy :is(article, footer) {
+  margin-top: var(--spacing);
+  gap: var(--spacing) calc(2 * var(--spacing));
+}
+.article[data-phone] .post-copy .article-block {
+  font: inherit;
+  text-align: start;
+}
+.article[data-preview='xiaohongshu'] .post-copy footer {
+  font-size: var(--text-base);
+}
+
+/* The reel fills the reading surface; its caption and rail share the lower safe area. */
+.article[data-preview='douyin'][data-phone] {
+  --rail: calc(17 * var(--spacing));
+  padding-bottom: var(--reply-height);
+  background: var(--night);
+  color: var(--media-foreground);
+}
+.article[data-preview='douyin'] :is(.post-nav, .post-bottom) {
+  background: var(--night);
+  color: var(--media-foreground);
+  border: 0;
+}
+.article[data-preview='douyin'] .post-reply {
+  gap: var(--edge);
+  background: rgb(from var(--media-foreground) r g b / 10%);
+  color: rgb(from var(--media-foreground) r g b / 72%);
+}
+.post-stage {
+  position: relative;
+  isolation: isolate;
+  height: calc(100dvh - var(--nav-height) - var(--reply-height));
+  min-height: calc(92 * var(--spacing));
+}
+.post-stage .post-album,
+.post-stage .post-strip {
+  height: 100%;
+  width: 100%;
+  background: var(--night);
+}
+.post-stage .post-album:not(:has(.post-pagination)) {
+  margin-bottom: 0;
+}
+.article[data-phone] .post-stage .post-slide img {
+  height: auto;
+  max-height: 100%;
+  aspect-ratio: var(--ratio);
+  object-fit: cover;
+}
+.post-stage .post-slide :is(.article-photo, .article-block) {
+  align-content: center;
+}
+.post-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(transparent 48%, var(--media-overlay));
+}
+.post-stage .post-pagination {
+  position: absolute;
+  inset: auto var(--edge) 0;
+  z-index: 2;
+  gap: var(--spacing);
+}
+.post-stage .post-pagination button {
+  height: calc(6 * var(--spacing));
+  flex: 1;
+}
+.post-stage .post-pagination button::before {
+  height: calc(3 * var(--hairline));
+  width: 100%;
+  background: var(--media-track);
+}
+.post-stage .post-pagination button:is([aria-current], :hover)::before {
+  background: var(--media-foreground);
+}
+.post-rail {
+  position: absolute;
+  bottom: calc(10 * var(--spacing));
+  right: 0;
+  width: var(--rail);
+  display: grid;
+  justify-items: center;
+  gap: calc(6 * var(--spacing));
+  z-index: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 var(--hairline) var(--spacing) var(--media-shade));
+}
+.post-rail > svg {
+  fill: currentColor;
+}
+.post-profile {
+  position: relative;
+  margin-bottom: calc(2 * var(--spacing));
+}
+.post-profile .post-avatar {
+  height: calc(11 * var(--spacing));
+  background: var(--bg-app);
+  border: calc(2 * var(--hairline)) solid var(--media-foreground);
+  font-size: var(--text-lg);
+}
+.post-profile > span + span {
+  position: absolute;
+  left: 50%;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: calc(5 * var(--spacing));
+  aspect-ratio: 1;
+  border-radius: var(--radius-pill);
+  background: var(--brand-douyin);
+}
+.post-caption {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 calc(7 * var(--spacing));
+  padding: var(--edge) var(--rail) 0 var(--gutter);
+  max-height: 80%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  text-shadow: 0 var(--hairline) var(--spacing) var(--media-shade);
+}
+.post-caption:has([data-expanded]) {
+  background: linear-gradient(transparent, var(--media-overlay) var(--rhythm));
+}
+.article .post-caption address {
+  color: inherit;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--spacing);
+}
+.post-caption .post-copy {
+  padding: 0;
+  font-size: var(--text-sm);
+  line-height: var(--line-height-prose);
+}
+.post-caption .post-text :is(h1, p, article, .article-row, .article-block) {
+  display: inline;
+  font-size: inherit;
+  line-height: inherit;
+  margin: 0;
+}
+.post-caption [data-expanded] .post-text :is(article, .article-row, .article-block) {
+  display: block;
+}
+.post-caption .post-text :is(h1, p)::after {
+  content: ' ';
+}
+.post-caption .post-copy:not([data-expanded]) .post-text {
+  max-height: 3lh;
+  overflow: hidden;
+}
+.post-caption .post-copy > button {
+  font-weight: var(--weight-semibold);
+  padding-block: var(--spacing);
+}
+.article .post-caption footer {
+  margin-top: var(--spacing);
+  gap: var(--spacing) calc(2 * var(--spacing));
+  color: inherit;
+  font-size: var(--text-sm);
+}
+.post-image-caption {
+  position: absolute;
+  top: calc(13 * var(--spacing));
+  left: var(--edge);
+  right: var(--rail);
+  max-height: 20%;
+  overflow: auto;
+  text-shadow: 0 var(--hairline) var(--spacing) var(--night);
+}

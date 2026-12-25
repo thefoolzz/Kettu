@@ -1,0 +1,75 @@
+.k-ce[data-projected] :is(.k-ce-page, .k-ce-sel) {
+  border-radius: calc(var(--radius-lg) * var(--unscale));
+}
+.k-ce[data-projected] .k-ce-page {
+  background: var(--bg-app);
+}
+.k-ce[data-projected] .k-ce-label {
+  container-type: inline-size;
+}
+@container (width < 10rem) {
+  .k-article-label .k-ce-label__size,
+  .k-article-change span {
+    display: none;
+  }
+}
+.k-article-label {
+  display: flex;
+  gap: calc(var(--spacing) * 2 * var(--unscale));
+  width: 100%;
+  align-items: center;
+  pointer-events: auto;
+  color: var(--text-primary);
+  font-size: calc(var(--text-sm) * var(--unscale));
+  font-weight: var(--weight-semibold);
+  border-radius: var(--radius-sm);
+  padding-bottom: calc(var(--spacing) * 2 * var(--unscale));
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+}
+.k-article-label svg {
+  flex: none;
+  width: calc(var(--spacing) * 4 * var(--unscale));
+  height: calc(var(--spacing) * 4 * var(--unscale));
+}
+.k-article-label[data-channel='wechat'] svg:first-child {
+  color: var(--success);
+}
+.k-article-label[data-channel='xiaohongshu'] svg:first-child {
+  color: var(--brand-xiaohongshu);
+}
+.k-article-label svg:last-child {
+  margin-inline-start: auto;
+  color: var(--text-tertiary);
+}
+.k-article-change {
+  width: auto;
+  flex: none;
+  gap: calc(var(--spacing) * var(--unscale));
+  color: var(--text-secondary);
+  font-size: calc(var(--text-ui) * var(--unscale));
+  font-weight: var(--weight-medium);
+}
+.k-article-change:is(:hover, :focus-visible),
+.k-article-label:is(:hover, :focus-visible) svg:last-child {
+  color: var(--control-on);
+}
+.k-article-label:focus-visible {
+  outline: calc(var(--hairline) * 2 * var(--unscale)) solid var(--control-on);
+}
+.k-article-single {
+  position: absolute;
+  inset-block: var(--avs-gap) calc(var(--avs-foot) + var(--avs-gap) * 2);
+  margin: auto;
+  overflow: hidden;
+  background: var(--bg-app);
+  border-radius: var(--radius-card);
+  box-shadow: var(--canvas-frame-shadow);
+}
+.k-article-single[data-mobile] {
+  top: 0;
+  width: auto;
+  border-radius: 0;
+  box-shadow: none;
+}

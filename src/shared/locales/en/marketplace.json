@@ -1046,7 +1046,8 @@
         "document": "Document",
         "slides": "Slides",
         "sheet": "Sheet",
-        "diagram": "Diagram"
+        "diagram": "Diagram",
+        "article": "Article"
       },
       "templateFiles_one": "{{count}} starter file",
       "templateFiles_other": "{{count}} starter files",

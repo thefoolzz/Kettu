@@ -15,6 +15,7 @@ import {
 import { capabilityNamespace, type CapabilityTransport } from './capabilities'
 import { isContentWrite } from './content'
 import { DECK_REPORT_EVENT } from './deck-sheet'
+import { ARTICLE_REPORT_EVENT } from './article-sheet'
 import { BOOK_REPORT_EVENT } from './workbook-sheet'
 import { DOC_REPORT_EVENT } from './document-sheet'
 import { findMarqueeElements, unionPageBoxes } from './marquee'
@@ -1573,6 +1574,7 @@ export function start(config: RuntimeConfig): void {
         return
       case 'select-doc':
       case 'select-deck':
+      case 'select-article':
       case 'select-book':
         // The document, slides and sheet viewers read the state themselves; their reports go out on
         // this channel.
@@ -1583,7 +1585,7 @@ export function start(config: RuntimeConfig): void {
 
   // What a document or slides viewer reports of itself, once the client drives it in the viewer;
   // the client checks it like any pick.
-  const passReport = (field: 'doc' | 'deck' | 'book') => (event: Event) => {
+  const passReport = (field: 'doc' | 'deck' | 'book' | 'article') => (event: Event) => {
     if (!channel || !(event instanceof CustomEvent)) return
     const message: Message = {
       v: RUNTIME_VERSION,
@@ -1598,6 +1600,7 @@ export function start(config: RuntimeConfig): void {
   }
   window.addEventListener(DOC_REPORT_EVENT, passReport('doc'))
   window.addEventListener(DECK_REPORT_EVENT, passReport('deck'))
+  window.addEventListener(ARTICLE_REPORT_EVENT, passReport('article'))
   window.addEventListener(BOOK_REPORT_EVENT, passReport('book'))
 
   // Keys the viewer steps with, once the user clicked into the page; typing in a field keeps them,

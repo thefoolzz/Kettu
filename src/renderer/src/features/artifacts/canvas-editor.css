@@ -32,6 +32,12 @@
   position: absolute;
   inset: 0;
 }
+.k-ce__stage[data-interactive] {
+  isolation: isolate;
+}
+.k-ce__stage[data-interactive] .k-ce__overlay {
+  z-index: -1;
+}
 
 /* Frames and their labels: a hairline and a soft lift, no card around a frame. */
 .k-ce-page {

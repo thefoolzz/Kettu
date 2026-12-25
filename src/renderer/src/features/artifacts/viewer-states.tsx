@@ -77,7 +77,8 @@ function CoverPicture({ id }: { id: string }) {
     summary !== null,
   )
   // A document's sheet follows the theme, so in the dark one its cover does too.
-  const darkDoc = useDark() && kind === 'document' && parts && summary !== null
+  const darkDoc =
+    useDark() && (kind === 'document' || kind === 'article') && parts && summary !== null
   const dark = usePartThumbnail(id, summary?.version ?? 0, { theme: 'dark' }, darkDoc)
   if (darkDoc && dark.state === 'ready') {
     return <img className="k-vs-cover__pic" src={dark.src} alt="" draggable={false} />

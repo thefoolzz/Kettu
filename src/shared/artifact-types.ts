@@ -5,7 +5,7 @@ import { ARTIFACT_RESERVED } from './artifact-files'
 import type { Locale } from './locale'
 
 /** The built-in types. An artifact made from one holds only its content files. */
-export const ARTIFACT_TYPES = ['document', 'slides', 'sheet', 'diagram'] as const
+export const ARTIFACT_TYPES = ['document', 'slides', 'sheet', 'diagram', 'article'] as const
 
 export type ArtifactTypeName = (typeof ARTIFACT_TYPES)[number]
 
@@ -35,6 +35,7 @@ export const CURRENT_FORMATS: Readonly<Record<ArtifactTypeName, number>> = {
   slides: 1,
   sheet: 1,
   diagram: 1,
+  article: 1,
 }
 
 /** The file holding each type's content, beside its images. */
@@ -43,6 +44,7 @@ export const CONTENT_ENTRIES: Readonly<Record<ArtifactTypeName, string>> = {
   slides: 'slides.json',
   sheet: 'workbook.json',
   diagram: 'diagram.json',
+  article: 'article.json',
 }
 
 /** Where the types keep their pictures. */
@@ -57,6 +59,7 @@ export const EXPORT_FORMATS: Readonly<Record<ArtifactTypeName, readonly Artifact
   slides: ['pptx', 'pdf'],
   sheet: ['xlsx', 'csv', 'pdf'],
   diagram: ['png', 'svg', 'mmd'],
+  article: [],
 }
 
 export const EXPORT_EXTENSIONS: Readonly<Record<ArtifactExportFormat, string>> = {
@@ -109,6 +112,7 @@ export const VIEWER_ENTRIES: Readonly<Record<ArtifactTypeName, Readonly<Record<n
     slides: { 1: 'slides' },
     sheet: { 1: 'sheet' },
     diagram: { 1: 'diagram' },
+    article: { 1: 'article' },
   }
 
 /** How a viewer page shows: as the user sees it, on a card's thumbnail, or every page to print. */

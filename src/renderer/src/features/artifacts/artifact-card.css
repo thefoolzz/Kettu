@@ -30,6 +30,10 @@
   --k-glow-1: var(--kind-diagram-glow);
   --k-glow-2: var(--kind-canvas-glow);
 }
+.k-art[data-kind='article'] {
+  --k-glow-1: var(--kind-article-glow);
+  --k-glow-2: var(--kind-canvas-glow);
+}
 .k-art__open {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -327,6 +331,10 @@
 .k-art__kmark[data-kind='diagram'] {
   background: var(--kind-diagram-tint);
   color: var(--kind-diagram);
+}
+.k-art__kmark[data-kind='article'] {
+  background: var(--kind-article-tint);
+  color: var(--kind-article);
 }
 .k-art__kmark[data-kind='web'] {
   background: var(--kind-web-tint);

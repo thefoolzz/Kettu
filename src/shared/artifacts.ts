@@ -1,5 +1,6 @@
 // Artifacts, as the agent host serves them to the interface.
 
+import type { ArticleChannelName } from './article'
 import type { ArtifactOfficeFile } from './artifact-office-file'
 import { artifactPathProblem, isHtmlPath } from './artifact-files'
 import { isDiagramId } from './diagram/format'
@@ -104,6 +105,8 @@ export interface ArtifactSummary {
   editing: string[] // the sessions whose running turn changed it
   /** Where agents write it as the list was read; `artifacts.writing` tells of each move after. */
   writing?: ArtifactWritingPlace
+  /** Article previews with visible content in this version, when known. */
+  articleChannels?: ArticleChannelName[]
   type: ArtifactTypeName | null // the type it was made from, shown by the type's viewer
   /**
    * The newest version its owner had open in a viewer, on any device; a card in a thread does not
@@ -184,6 +187,7 @@ export type ArtifactPiece =
   | { kind: 'section'; slug: string }
   | { kind: 'slide'; number: number }
   | { kind: 'node'; page: string; id: string }
+  | { kind: 'block'; id: string }
   | { kind: 'whole' }
 
 export type ArtifactDoing = 'read' | 'write' | 'draw' | 'move'

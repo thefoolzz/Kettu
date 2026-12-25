@@ -228,7 +228,7 @@ function filesSchema(mode: 'create' | 'update' | 'typed'): Schema {
       mode === 'update'
         ? 'Files to add, replace or remove, each with one of content, source or remove.'
         : mode === 'typed'
-          ? 'Content files for the type (document.md, slides.json, workbook.json, or diagram.json or a .mmd) and images, each with content or source.'
+          ? 'Content files for the type (article.json, document.md, slides.json, workbook.json, diagram.json or a .mmd) and images, each with content or source.'
           : `Files with content or source: ${ARTIFACT_ENTRY} (unless html gives it), or ${CANVAS_FILE} + page files (avoid ${ARTIFACT_ENTRY}).`,
   }
 }
@@ -272,14 +272,17 @@ const PLACE_LIST: Schema = {
   items: {
     type: 'object',
     properties: {
-      kind: { type: 'string', enum: ['frame', 'section', 'slide', 'sheet', 'page', 'node'] },
+      kind: {
+        type: 'string',
+        enum: ['frame', 'section', 'slide', 'sheet', 'page', 'node', 'block'],
+      },
       name: { type: 'string' },
       link: { type: 'string' },
     },
     required: ['kind', 'name', 'link'],
   },
   description:
-    "A canvas's frames, a document's sections, a deck's slides, a workbook's sheets or a " +
+    "A canvas's frames, a document's sections, a deck's slides, a workbook's sheets, an article's blocks or a " +
     "diagram's pages and nodes, each with the link to write in " +
     'a reply as [name](link) to point the user at it.',
 }
@@ -595,7 +598,7 @@ export const TOOLS: Tool[] = [
     name: 'list_artifact_types',
     title: 'List artifact types',
     description:
-      'Lists the types an artifact can be made from, such as a document, a slide deck, a sheet or a ' +
+      'Lists the types an artifact can be made from, such as an article, a document, a slide deck, a sheet or a ' +
       'diagram, which ' +
       "Kettu shows with a viewer of its own and exports, and the templates of the user's plugins, " +
       'each of a type and marked with its plugin; read_artifact_type explains one.',
@@ -721,7 +724,7 @@ TOOLS.push(
               description:
                 'The element: its tag, the offset of its start tag in path, and the start of ' +
                 'its text; null for the page itself. gone is true when no element of the ' +
-                'latest version matches. On a diagram, nodes lists the ids of the nodes meant.',
+                'latest version matches. Articles give blockId and diagrams give node ids in nodes.',
             },
             comments: {
               type: 'array',
@@ -2104,6 +2107,7 @@ export class ArtifactTools {
               offset: t.anchor.missing ? null : t.anchor.offset,
               text: t.anchor.text,
               gone: t.anchor.missing,
+              ...(t.anchor.blockId && { blockId: t.anchor.blockId }),
               ...(t.anchor.nodes && { nodes: t.anchor.nodes.ids }),
             },
       comments: t.comments.map((c) => ({

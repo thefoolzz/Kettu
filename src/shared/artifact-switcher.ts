@@ -9,7 +9,8 @@ export const SWITCHER_MAX_SHOWN = 8
 export type ArtifactViewerPlace = 'main' | 'panel'
 
 /** Kinds supported by the Artifact switcher's create action. */
-export type SwitcherArtifactKind = 'document' | 'slides' | 'sheet' | 'diagram' | 'web' | 'canvas'
+export type SwitcherArtifactKind =
+  'document' | 'slides' | 'sheet' | 'diagram' | 'article' | 'web' | 'canvas'
 
 /** A structured entry in the Artifact viewer's title switcher menu. */
 export type ArtifactSwitcherEntry<T extends Pick<ArtifactSummary, 'id'> = ArtifactSummary> =

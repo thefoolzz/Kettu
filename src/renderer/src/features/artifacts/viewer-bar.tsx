@@ -40,6 +40,7 @@ import { longAgo } from '@renderer/lib/format'
 import { useNow } from '@renderer/lib/use-now'
 import type { ViewerMode } from '@renderer/stores/artifact-viewer'
 import { prefersReducedMotion } from '@renderer/stores/settings'
+import { articleActions, type ArticleActions } from './article-actions'
 import { useBarFit, type BarFit, type RulerKey } from './bar-fit'
 import { ExportButton } from './export-button'
 import { useExportItems, type ExportProps } from './use-export-items'
@@ -101,6 +102,7 @@ export interface BarProps {
   onVersion: () => void
   mode: ViewerMode
   onMode: (mode: ViewerMode) => void
+  article?: ArticleActions | null
   comments: OpenComments
   /** Opens and closes the list of comments. */
   onComments: (() => void) | null
@@ -189,9 +191,13 @@ function Bar(props: BarProps) {
   const words = fit.words
   // Faces and plugins' buttons need the room of a bar at least as wide as the middle tier.
   const roomy = tier !== 'narrow'
+  const article = props.article && articleActions(props.article, !roomy)
+  const cover = article?.toggle
   const backLabel = props.backLabel ?? t('page.backToArtifacts')
 
   const extra: MenuItem[] = [
+    ...(cover && tight ? [cover] : []),
+    ...(article?.items ?? []),
     ...(props.onComments
       ? [
           {
@@ -232,6 +238,7 @@ function Bar(props: BarProps) {
     ['versionOnly', versionOnly],
     ['timed', versionTimed],
     ['present', t('viewer.present')],
+    ['cover', cover?.label],
     ['export', t('doc.export.button')],
     // The word on Share changes with who can open the page: the longest one sets its room.
     ...SHARE_WORDS.map((key) => [`share-${key}`, t(key)] as const),
@@ -303,6 +310,7 @@ function Bar(props: BarProps) {
   const buttons: PartButton[] = [
     ...(onBack ? [{ id: 'back', label: backLabel, run: onBack }] : []),
     ...(onPresent && !tight ? [{ id: 'present', label: t('viewer.present'), run: onPresent }] : []),
+    ...(cover && !tight ? [{ id: 'cover', label: cover.label, run: cover.onSelect }] : []),
     ...(onChat ? [{ id: 'chat', label: t('viewer.chat'), run: onChat }] : []),
   ]
   return (
@@ -386,6 +394,15 @@ function Bar(props: BarProps) {
         {segment}
         <div className="avs-bar__right" data-bar="right">
           {tier === 'wide' && faces}
+          {cover && !tight && (
+            <BarButton
+              icon={cover.icon}
+              label={cover.label}
+              word="cover"
+              words={words}
+              onClick={cover.onSelect}
+            />
+          )}
           {onPresent && !tight && (
             <BarButton
               icon={PlayIcon}

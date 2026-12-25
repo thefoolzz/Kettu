@@ -2591,6 +2591,10 @@
   background: var(--kind-diagram-tint);
   color: var(--kind-diagram);
 }
+.k-ov-kind-tag[data-kind='article'] {
+  background: var(--kind-article-tint);
+  color: var(--kind-article);
+}
 
 .k-ov-art-card__title {
   overflow: hidden;

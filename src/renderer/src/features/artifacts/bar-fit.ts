@@ -130,6 +130,7 @@ export type RulerKey =
   | 'versionOnly'
   | 'timed'
   | 'present'
+  | 'cover'
   | `share-${string}`
   | 'export'
   | `mode-${string}`

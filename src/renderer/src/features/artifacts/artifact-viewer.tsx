@@ -5,6 +5,7 @@ import type { TFunction } from 'i18next'
 import { DOCUMENT_ENTRY } from '@shared/artifact-document-anchors'
 import type { DocWriting } from '@shared/artifact-runtime/document-sheet'
 import { ARTIFACT_ENTRY, isWebPageFile } from '@shared/artifact-files'
+import { CONTENT_ENTRIES } from '@shared/artifact-types'
 import { headingSlug } from '@shared/artifact-links'
 import { shouldShowViewerBackButton } from '@shared/artifact-switcher'
 import {
@@ -117,6 +118,7 @@ import { DeckPresent } from './deck-present'
 import { DeckSheet } from './deck-sheet'
 import { useDiagramPlace } from './diagram-place'
 import { DiagramPresent } from './diagram-present'
+import { ArticleSheet } from './article-sheet'
 import { DiagramSheet } from './diagram-sheet'
 import type { ContentsRow } from './contents-parts'
 import { DocumentSheet, type DocOutline } from './document-sheet'
@@ -229,6 +231,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
   const kind = summary ? artifactKind(summary) : null
   // A web page: one page of its own, neither a canvas nor a typed document or deck.
   const webPage = !!shown && !shown.canvas && !summary?.type
+  const isArticle = !!shown && summary?.type === 'article'
   const isDocument = !!shown && summary?.type === 'document'
   const isDeck = !!shown && summary?.type === 'slides'
   const isBook = !!shown && summary?.type === 'sheet'
@@ -351,7 +354,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
         page: `frame:${state.opened}`,
       }
     }
-    if (!shown.canvas && summary?.type && !isDeck && !isBook && !isDiagram) {
+    if (!shown.canvas && summary?.type && !isDeck && !isBook && !isDiagram && !isArticle) {
       return { panel: viewerPanel, artifactId: id, version: shown.version, page: ARTIFACT_ENTRY }
     }
     return null
@@ -365,6 +368,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
     isDeck,
     isBook,
     isDiagram,
+    isArticle,
     viewerPanel,
     id,
   ])
@@ -512,10 +516,12 @@ export default function ArtifactViewer(place: ViewerPlace) {
     }
     if (webFile !== null) return { kind: 'file', path: webFile }
     if (diagramPageId !== null) return { kind: 'page', id: diagramPageId }
-    if (isDocument && docHereKey) return JSON.parse(docHereKey) as ArtifactPosition['place']
+    if ((isDocument || isArticle) && docHereKey)
+      return JSON.parse(docHereKey) as ArtifactPosition['place']
     return null
   }, [
     isDocument,
+    isArticle,
     docHereKey,
     latest,
     landed,
@@ -725,10 +731,18 @@ export default function ArtifactViewer(place: ViewerPlace) {
             editor,
             focusLegacy: (index) => controls.commands?.focus(index),
           })
-        : isDocument
+        : isDocument || isArticle
           ? {
               reveal: (thread) => {
-                if (!canInlineDocThread(thread, { latest, commentsOpen: commentsShown })) {
+                if (
+                  isArticle
+                    ? !latest ||
+                      !commentsShown ||
+                      thread.anchor.missing ||
+                      !thread.anchor.blockId ||
+                      thread.resolvedAt !== null
+                    : !canInlineDocThread(thread, { latest, commentsOpen: commentsShown })
+                ) {
                   return null
                 }
                 setDocFocus((was) => ({ thread: thread.id, seq: (was?.seq ?? 0) + 1 }))
@@ -775,6 +789,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
       editor,
       controls,
       isDocument,
+      isArticle,
       isDeck,
       isDiagram,
       latest,
@@ -943,7 +958,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
   // E on.
   const pageModes = useMemo(
     () =>
-      mode === 'view' && kind !== 'sheet'
+      mode === 'view' && kind !== 'sheet' && kind !== 'article'
         ? null
         : (key: ModeKey) => void takeMode(key === 'v' ? 'view' : key === 'c' ? 'comment' : 'edit'),
     [mode, kind, takeMode],
@@ -1415,7 +1430,8 @@ export default function ArtifactViewer(place: ViewerPlace) {
       : t('viewer.offline.waitingLocal')
     : null
   const hasDoc = !!docShown
-  const askWhole = useCallback(() => toolsNow.current.askWhole(), [])
+  const wholePath = isArticle ? CONTENT_ENTRIES.article : ARTIFACT_ENTRY
+  const askWhole = useCallback(() => toolsNow.current.askWhole(wholePath), [wholePath])
   // Asking is the last tool of every kind; a kind asks about what is selected in it, else the whole.
   // Its computer gone, its record goes too, and the button stays to say so.
   const askOff = offline
@@ -1765,6 +1781,34 @@ export default function ArtifactViewer(place: ViewerPlace) {
           ) : (
             <Waiting since={since} id={id} look="card" />
           )
+        ) : isArticle ? (
+          <ArticleSheet
+            key={id}
+            id={id}
+            panel={viewerPanel}
+            controls={controls}
+            url={url}
+            shown={shown}
+            title={title}
+            reloads={artifact.reloads}
+            since={since}
+            mode={mode}
+            walk={sheetWalk}
+            asked={walkAsk}
+            onAsked={askShown}
+            focusThread={docFocus}
+            comments={{
+              threads,
+              shown: latest && commentsShown,
+              draft: tools.docDraft,
+              thread: tools.docThread,
+            }}
+            onOutline={onOutline}
+            onHere={onDocHere}
+            ask={dockAsk}
+            follow={agentFollow}
+            onEditCover={latest && !offline && editable ? () => takeMode('edit') : null}
+          />
         ) : isDocument ? (
           <DocumentSheet
             id={id}
@@ -1860,7 +1904,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
           />
         )}
         {legacyCanvas && pageName && <LegacyCanvasTools controls={controls} ask={dockAsk} />}
-        {typed && !isDocument && !isBook && !isDeck && !diagram && !shown.canvas && (
+        {typed && !isDocument && !isArticle && !isBook && !isDeck && !diagram && !shown.canvas && (
           <ViewerDock tools={[]} ask={dockAsk} />
         )}
       </>
@@ -1939,7 +1983,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
         },
       ],
     }
-  } else if (showing && isDocument && docOutline) {
+  } else if (showing && (isDocument || (isArticle && (state.opened || narrow))) && docOutline) {
     const { sections, current, go } = docOutline
     where = {
       key: sections[current]?.slug ?? '',
@@ -2029,7 +2073,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
       ? { title: contentsTitle(kind, t), count: null }
       : !showing || kind === null
         ? null
-        : isDocument
+        : isDocument || isArticle
           ? docOutline && {
               title: contentsTitle(kind, t),
               count: t('outline.count', { count: docOutline.sections.length }),
@@ -2074,7 +2118,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
     ),
     // A document's sections can be long, so its list can be drawn wider.
     resizable:
-      isDocument && place.where === 'main'
+      (isDocument || isArticle) && place.where === 'main'
         ? { width: tocWidth, onCommit: setTocWidth, onReset: resetTocWidth }
         : undefined,
     // Slides are found by their pictures, so they show where there is room; the rest is asked for.
@@ -2201,6 +2245,15 @@ export default function ArtifactViewer(place: ViewerPlace) {
     onVersion: toggleHistory,
     mode,
     onMode: setMode,
+    article:
+      isArticle && showing
+        ? {
+            id,
+            state,
+            rewrite:
+              latest && !askOff ? (prompt) => toolsNow.current.askWhole(wholePath, prompt) : null,
+          }
+        : null,
     comments: { count: openThreads.length, waiting: openThreads.some(waitsForUser) },
     onComments: summary ? toggleComments : null,
     commentsOpen: rightKey === 'comments',
@@ -2405,6 +2458,8 @@ function contentsTitle(kind: ArtifactKind, t: TFunction<['artifacts', 'common']>
     case 'canvas':
     case 'diagram':
       return t('pages.title')
+    case 'article':
+      return t('outline.short')
   }
 }
 

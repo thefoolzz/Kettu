@@ -16,7 +16,7 @@ import type { ArtifactSummary } from '@shared/artifacts'
 import { GlideHighlight } from '@renderer/components/glide-highlight'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
 import { HostPopoverTopLayer } from '@renderer/components/ui/top-layer'
-import { KIND_ICON } from '@renderer/features/artifacts/kinds'
+import { articleLabel, KIND_ICON } from '@renderer/features/artifacts/kinds'
 import { artifactKind } from '@renderer/features/artifacts/model'
 import { basename, mediumAgo } from '@renderer/lib/format'
 import { menuCollisionPadding } from '@renderer/lib/platform'
@@ -93,7 +93,7 @@ export function AttachedArtifactChips({
         const live = list?.find((item) => item.id === artifact.id)
         const title = live?.title ?? artifact.title
         const kind = live ? artifactKind(live) : artifact.kind
-        const kindLabel = t(`artifacts:page.kinds.${kind}`)
+        const kindLabel = articleLabel(live, true) ?? t(`artifacts:page.kinds.${kind}`)
         return (
           <div
             key={artifact.id}
@@ -379,9 +379,11 @@ export function ArtifactPickerPopover({
                           <span className="truncate font-medium text-primary">
                             {artifact.title}
                           </span>
-                          {projectName && (
+                          {(projectName || kind === 'article') && (
                             <span className="truncate text-caption text-tertiary">
-                              {projectName}
+                              {[articleLabel(artifact, true), projectName]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </span>
                           )}
                         </span>

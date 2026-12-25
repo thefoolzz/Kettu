@@ -715,3 +715,19 @@ describe('how a frame may flood the window', () => {
     expect(rate({ scroll: { path: 'index.html', x: 0, y: 1 } })).toBe('anchor')
   })
 })
+
+describe('an article frame report', () => {
+  it('only accepts known previews and bounded block identifiers and coordinates', () => {
+    const article = { t: 'comment', id: 'title_1', n: 4 }
+    expect(parseSelectMessage(keyMessage({ article }))?.article).toEqual(article)
+    expect(parseSelectMessage(keyMessage({ article, key: 'g' }))).toBeNull()
+    for (const bad of [
+      { ...article, n: -1 },
+      { ...article, id: 'a'.repeat(81) },
+      { t: 'preview', name: 'unknown' },
+      { t: 'here', id: 'start', top: Infinity, height: 4 },
+      { t: 'comment', id: 'title/1' },
+    ])
+      expect(parseSelectMessage(keyMessage({ article: bad }))).toBeNull()
+  })
+})

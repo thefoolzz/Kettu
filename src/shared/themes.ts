@@ -267,6 +267,7 @@ export const THEME_TOKENS = [
   'kind-slides',
   'kind-sheet',
   'kind-diagram',
+  'kind-article',
   // The colors of a diagram artifact's nodes, lanes and edges.
   'diagram-gray-fill',
   'diagram-gray-line',
@@ -465,6 +466,7 @@ const THEME_FALLBACKS: readonly (readonly [ThemeToken, ThemeToken])[] = [
   ['kind-slides', 'attention'],
   ['kind-sheet', 'success'],
   ['kind-diagram', 'ansi-red'],
+  ['kind-article', 'ansi-yellow'],
   // Bot avatar palettes.
   ['bot-avatar-fox-paper', 'attention-dot'],
   ['bot-avatar-slate-paper', 'text-tertiary'],

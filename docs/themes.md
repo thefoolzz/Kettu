@@ -364,6 +364,7 @@ Each kind's `-tint` and `-glow` variables derive automatically from its primary 
 | `kind-slides`   | `#c65a14`     | `#f2a066`    | `attention`                   |
 | `kind-sheet`    | `#1f7a4d`     | `#74cf9c`    | `success`                     |
 | `kind-diagram`  | `#a8386b`     | `#ef93b8`    | `ansi-red`                    |
+| `kind-article`  | `#946020`     | `#efba73`    | `ansi-red`                    |
 
 #### Diagram Artifacts
 

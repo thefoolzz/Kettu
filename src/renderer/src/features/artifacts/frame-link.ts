@@ -37,6 +37,7 @@ type ModeListener = (key: ModeKey) => void
 type ScrollListener = (report: PageScrollReport) => void
 type DocListener = (report: DocReport) => void
 type DeckListener = (report: DeckReport) => void
+type ArticleListener = (report: NonNullable<SelectMessage['article']>) => void
 type BookListener = (report: BookReport) => void
 type RuntimeRelay = (url: string, port: MessagePort) => () => void
 
@@ -60,6 +61,7 @@ const channels = new Map<
     scroll: () => ScrollListener | null
     doc: () => DocListener | null
     deck: () => DeckListener | null
+    article: () => ArticleListener | null
     book: () => BookListener | null
   }
 >()
@@ -74,6 +76,7 @@ function deliver(origin: string, message: SelectMessage): void {
   } else if (message.scroll) entry.scroll()?.(message.scroll)
   else if (message.doc) entry.doc()?.(message.doc)
   else if (message.deck) entry.deck()?.(message.deck)
+  else if (message.article) entry.article()?.(message.article)
   else if (message.book) entry.book()?.(message.book)
   else
     entry.listener(message.selection, {
@@ -113,6 +116,7 @@ type Sticky =
   | 'select-scroll-track'
   | 'select-doc'
   | 'select-deck'
+  | 'select-article'
   | 'select-book'
   | 'params'
 
@@ -139,6 +143,7 @@ export class FrameLink {
   private onScroll: ScrollListener | null = null
   private onDoc: DocListener | null = null
   private onDeck: DeckListener | null = null
+  private onArticle: ArticleListener | null = null
   private onBook: BookListener | null = null
 
   /** `origin` is the artifact's URL as `artifact:open` gave it, without its last slash. */
@@ -306,6 +311,7 @@ export class FrameLink {
       scroll: () => this.onScroll,
       doc: () => this.onDoc,
       deck: () => this.onDeck,
+      article: () => this.onArticle,
       book: () => this.onBook,
     })
     listen()
@@ -380,6 +386,10 @@ export class FrameLink {
     this.onDeck = listener
   }
 
+  articles(listener: ArticleListener | null): void {
+    this.onArticle = listener
+  }
+
   /** Takes what a sheet viewer reports, until null. */
   books(listener: BookListener | null): void {
     this.onBook = listener
@@ -395,6 +405,7 @@ export class FrameLink {
       message.kind === 'select-scroll-track' ||
       message.kind === 'select-doc' ||
       message.kind === 'select-deck' ||
+      message.kind === 'select-article' ||
       message.kind === 'select-book'
     ) {
       this.sticky.set(message.kind, message)

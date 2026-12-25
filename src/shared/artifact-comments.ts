@@ -41,6 +41,8 @@ export interface CommentAnchor {
    * ids, so no version moves them; absent on every other anchor.
    */
   nodes?: { page: string; ids: string[] }
+  /** A base or derived article block keeps its id across versions. */
+  blockId?: string
   /** A later version has no element that matches, so the thread stays on its page. */
   missing: boolean
 }

@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -10,8 +11,6 @@ import {
 } from 'react'
 import {
   AiMagicIcon,
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
   Comment01Icon,
   Download04Icon,
   Link01Icon,
@@ -46,7 +45,6 @@ import { AgentCursorStyles, AgentPointer } from '@renderer/components/affect/age
 import { Dropdown } from '@renderer/components/affect/app-shell'
 import { Button } from '@renderer/components/affect/button'
 import { AgentMark } from '@renderer/components/agents/agent-mark'
-import { Kbd } from '@renderer/components/ui/kbd'
 import { toast } from '@renderer/components/ui/toast'
 import { copyOrTell } from '@renderer/lib/clipboard'
 import { createShellResizeDeferrer } from '@renderer/features/shell/shell-resize'
@@ -64,12 +62,12 @@ import {
   savedCamera,
   setViewerState,
   useViewerState,
-  type FitMode,
   type ViewerMode,
 } from '@renderer/stores/artifact-viewer'
 import { prefersReducedMotion } from '@renderer/stores/settings'
 import {
   between,
+  fitBox,
   landOn,
   livePages,
   NAME_MIN_WIDTH,
@@ -80,13 +78,13 @@ import {
   type Size,
 } from './camera'
 import { useCanvasState, type CanvasControls } from './canvas-controls'
+import { CanvasTools, CanvasZoom } from './canvas-dock'
 import { FrameThumb } from './canvas-present'
 import { CanvasFrame, PickLayer } from './canvas-view'
 import { TweakCard } from './canvas-editor-panels'
 import { contains, docLayout } from './canvas-model'
 import { useEditorState, type ArtifactEditor, type EditorFrame } from './editor'
-import { compareTool, type CompareSwitch } from './compare-dock'
-import { fitItems } from './fit-items'
+import type { CompareSwitch } from './compare-dock'
 import { useKeyedFrame } from './live-frame'
 import { PagesCard } from './pages-card'
 import { PositionBar } from './position-bar'
@@ -95,7 +93,7 @@ import type { CanvasDocState } from './use-canvas-doc'
 import { useFrameParams } from './use-frame-params'
 import { framePageUrl } from './use-artifact'
 import { NOTE_COLOR_VAR } from './canvas-tools'
-import { DockButton, ViewerDock, ViewerZoom, type DockAsk } from './viewer-dock'
+import type { DockAsk } from './viewer-dock'
 import { ViewerSlot } from './viewer-shell'
 import { sideRoom, useShell } from './viewer-shell-context'
 import { useFailedFrames } from './frame-failures'
@@ -140,6 +138,13 @@ export interface DocPageActions {
   download: ((page: CanvasPage) => void) | null
   present: (page: CanvasPage) => void
   handOff: (ids: string[]) => void
+}
+
+/** Typed artifacts can put several live views of the same file on a read-only canvas. */
+interface CanvasProjection {
+  frame: (page: CanvasPage) => ReactNode
+  label: (page: CanvasPage, open: () => void) => ReactNode
+  scroll: (page: CanvasPage, dx: number, dy: number) => void
 }
 
 const DRAG_SLOP = 3
@@ -350,6 +355,7 @@ export const CanvasEditor = memo(function CanvasEditor({
   states = null,
   ask,
   follow = null,
+  projection,
 }: {
   artifactId: string
   /** Session or panel identifier used to isolate saved scroll positions. */
@@ -360,6 +366,7 @@ export const CanvasEditor = memo(function CanvasEditor({
   loadFrom: ReadonlyMap<string, number>
   title: string
   canvas: CanvasDocState
+  projection?: CanvasProjection
   /** The files of the version on screen; a page whose file is missing shows blank. */
   files: ReadonlySet<string>
   readOnly: boolean
@@ -404,10 +411,12 @@ export const CanvasEditor = memo(function CanvasEditor({
 }) {
   const { t } = useTranslation('artifacts')
   const doc = canvas.doc
+  const projected = !!projection
   const { insets, tier, cards, open } = useShell()
   const activeCanvas = useViewerState(artifactId, (s) => s.page)
   const selection = useViewerState(artifactId, (s) => s.selection)
   const focused = useViewerState(artifactId, (s) => s.opened)
+  const readingProjection = projected && !!focused
   const fit = useViewerState(artifactId, (s) => s.fit)
   const tweaksOpen = useViewerState(artifactId, (s) => s.right === 'tweaks') && !readOnly
   const setSelection = useCallback(
@@ -541,7 +550,12 @@ export const CanvasEditor = memo(function CanvasEditor({
   const tweakPage =
     focusedPage ??
     (shownSelection.length === 1 ? pages.find((p) => p.id === shownSelection[0]) : undefined)
-  const frameParams = useFrameParams(artifactId, version, pages, tweakPage?.id ?? null)
+  const frameParams = useFrameParams(
+    artifactId,
+    projected ? null : version,
+    pages,
+    tweakPage?.id ?? null,
+  )
   const indexInDoc = useCallback(
     (id: string) => (doc ? doc.pages.findIndex((q) => q.id === id) : -1),
     [doc],
@@ -550,6 +564,8 @@ export const CanvasEditor = memo(function CanvasEditor({
   // Live pages follow the camera, nearest first, one more each time the last has settled; a page
   // without its file yet has nothing to load. The others near the view show their pictures.
   const syncLive = useCallback(() => {
+    // Projections stay mounted across camera moves to keep each reader's position.
+    if (projected) return
     cancelAnimationFrame(liveFrame.current)
     liveFrame.current = requestAnimationFrame(() => {
       const around = livePages(pages, camera.current, view.current)
@@ -565,7 +581,7 @@ export const CanvasEditor = memo(function CanvasEditor({
       liveNow.current = next
       setLive(next)
     })
-  }, [pages, files])
+  }, [pages, files, projected])
   const pageSettled = useCallback(
     (id: string) => {
       if (settled.current.has(id) || !liveNow.current.has(id)) return
@@ -577,7 +593,7 @@ export const CanvasEditor = memo(function CanvasEditor({
 
   const draw = useCallback(() => {
     const { x, y, z } = camera.current
-    if (fitted.current && !openedRef.current)
+    if (fitted.current && !openedRef.current && !readingProjection)
       saveCamera(artifactId, shownKey, {
         ...camera.current,
         fitted: atFit.current,
@@ -601,7 +617,7 @@ export const CanvasEditor = memo(function CanvasEditor({
     tellSight.current()
     syncLive()
     editor?.recomputeAnchor()
-  }, [controls, syncLive, artifactId, shownKey, editor])
+  }, [controls, syncLive, artifactId, shownKey, editor, readingProjection])
 
   const place = useCallback(
     (next: Camera, fit = false) => {
@@ -642,19 +658,28 @@ export const CanvasEditor = memo(function CanvasEditor({
     covered.current = {
       left: insets.left,
       right: insets.right,
-      top: OPEN_TOP + (pill ? OPEN_PILL : 0),
+      top: OPEN_TOP + (projected ? LABEL_BAND : 0) + (pill ? OPEN_PILL : 0),
       open,
     }
-  }, [insets.left, insets.right, pill, open])
+  }, [insets.left, insets.right, pill, open, projected])
 
   // Where the page lands, counting the cards open now, or those `last` counted.
   const landing = useCallback(
     (last: SideCards | null = null): Camera => {
       counted.current = countCards(last, covered.current.open)
       const beside = roomBeside(counted.current, sideRoom(view.current.width))
+      if (projected && layout)
+        return fitBox(
+          layout.bounds,
+          view.current,
+          top,
+          OPEN_BOTTOM - OPEN_TOP,
+          beside.left,
+          beside.right,
+        )
       return landOn(layout?.bounds, view.current, top, beside)
     },
-    [layout, top],
+    [layout, top, projected],
   )
   const land = useCallback(() => moveTo(landing(), true), [landing, moveTo])
   // A view still fitted as its size changes goes on fitting the way it did.
@@ -743,7 +768,11 @@ export const CanvasEditor = memo(function CanvasEditor({
   const openAt = useCallback(
     (page: CanvasPage, transition: Transition | null) => {
       const room = readingRoom()
-      const reading = readingFit(page, room, fit)
+      const reading = readingFit(
+        page,
+        room,
+        projected && fit === 'auto' ? (room.width < page.width ? 'width' : 'actual') : fit,
+      )
       const target = {
         z: reading.z,
         x: reading.x - page.x * reading.z,
@@ -764,7 +793,7 @@ export const CanvasEditor = memo(function CanvasEditor({
       openedRef.current = null
       moveTo(target, false, transition, () => setOpened(next))
     },
-    [readingRoom, fit, place, moveTo],
+    [readingRoom, fit, place, moveTo, projected],
   )
 
   useLayoutEffect(() => {
@@ -1055,6 +1084,38 @@ export const CanvasEditor = memo(function CanvasEditor({
     }
   }, [syncLive])
 
+  /** A spot on the screen in canvas pixels. */
+  const toCanvas = (sx: number, sy: number): { x: number; y: number } => {
+    const { x, y, z } = camera.current
+    return { x: (sx - x) / z, y: (sy - y) / z }
+  }
+  const screenPoint = (event: Pick<MouseEvent, 'clientX' | 'clientY'>) => {
+    const rect = stage.current!.getBoundingClientRect()
+    return { sx: event.clientX - rect.left, sy: event.clientY - rect.top }
+  }
+
+  /** The frame under a canvas point, or its name band above it. */
+  const frameAt = (x: number, y: number): { page: CanvasPage; named: boolean } | null => {
+    const band = LABEL_BAND / camera.current.z
+    for (let i = pages.length - 1; i >= 0; i--) {
+      const p = pages[i]!
+      if (contains(p, x, y)) return { page: p, named: false }
+      if (contains({ ...p, y: p.y - band, height: band }, x, y)) return { page: p, named: true }
+    }
+    return null
+  }
+
+  const scrollProjection = useEffectEvent((event: WheelEvent, unit: number) => {
+    if (!projection) return false
+    const { sx, sy } = screenPoint(event)
+    const point = toCanvas(sx, sy)
+    const hit = frameAt(point.x, point.y)
+    if (!hit || hit.named || (focused && focused !== hit.page.id)) return false
+    const by = unit / camera.current.z
+    projection.scroll(hit.page, event.deltaX * by, event.deltaY * by)
+    return true
+  })
+
   // The wheel pans, and zooms with Mod or a pinch; over an opened frame it scrolls a long one, and
   // a pinch leaves it for the page where the camera is.
   useEffect(() => {
@@ -1066,6 +1127,7 @@ export const CanvasEditor = memo(function CanvasEditor({
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? view.current.height : 1
       const current = camera.current
       const zooming = event.ctrlKey || event.metaKey
+      if (!zooming && scrollProjection(event, unit)) return
       if (openedRef.current && !zooming) {
         scroller.current?.scrollBy({ top: event.deltaY * unit })
         return
@@ -1189,27 +1251,6 @@ export const CanvasEditor = memo(function CanvasEditor({
     revealFrame(followedPage, FOLLOW_TOP)
   }, [followedPage, revealFrame])
 
-  /** A spot on the screen in canvas pixels. */
-  const toCanvas = (sx: number, sy: number): { x: number; y: number } => {
-    const { x, y, z } = camera.current
-    return { x: (sx - x) / z, y: (sy - y) / z }
-  }
-  const screenPoint = (event: React.PointerEvent | React.MouseEvent) => {
-    const rect = stage.current!.getBoundingClientRect()
-    return { sx: event.clientX - rect.left, sy: event.clientY - rect.top }
-  }
-
-  /** The frame under a canvas point, or its name band above it. */
-  const frameAt = (x: number, y: number): { page: CanvasPage; named: boolean } | null => {
-    const band = LABEL_BAND / camera.current.z
-    for (let i = pages.length - 1; i >= 0; i--) {
-      const p = pages[i]!
-      if (contains(p, x, y)) return { page: p, named: false }
-      if (contains({ ...p, y: p.y - band, height: band }, x, y)) return { page: p, named: true }
-    }
-    return null
-  }
-
   const onKeyDown = (event: React.KeyboardEvent): void => {
     if (event.target !== event.currentTarget) return
     if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -1314,7 +1355,7 @@ export const CanvasEditor = memo(function CanvasEditor({
   }
 
   const onDoubleClick = (event: React.MouseEvent): void => {
-    if (viewerMode === 'comment' || focused) return
+    if ((!projected && viewerMode === 'comment') || focused) return
     const { sx, sy } = screenPoint(event)
     const at = toCanvas(sx, sy)
     const under = frameAt(at.x, at.y)
@@ -1392,6 +1433,7 @@ export const CanvasEditor = memo(function CanvasEditor({
       data-narrow={tier === 'narrow' ? '' : undefined}
       data-phase={phase ?? undefined}
       data-opened={focused ? '' : undefined}
+      data-projected={projected ? '' : undefined}
     >
       <AgentCursorStyles />
       <div
@@ -1402,9 +1444,10 @@ export const CanvasEditor = memo(function CanvasEditor({
         aria-label={title}
         onKeyDown={onKeyDown}
         className="k-ce__stage"
+        data-interactive={projected && opened ? '' : undefined}
       >
-        {/* The frames and notes; they take no pointer, but their scripts keep running. */}
-        <div ref={firstLayer} inert className="k-ce__layer">
+        {/* A projected frame opens in place so its scroll position and live document survive. */}
+        <div ref={firstLayer} inert={!projected || !opened} className="k-ce__layer">
           {pages.map((p, i) => {
             const blank = !files.has(p.file)
             const agent = drawing.get(p.id)
@@ -1412,6 +1455,7 @@ export const CanvasEditor = memo(function CanvasEditor({
               <div
                 key={p.id}
                 className="k-ce-page"
+                inert={projected && !!opened && opened.id !== p.id}
                 data-working={writingPages.has(p.id) ? '' : undefined}
                 data-changed={marked.has(p.id) ? '' : undefined}
                 data-hover={hovered === p.id && !focused ? '' : undefined}
@@ -1422,7 +1466,10 @@ export const CanvasEditor = memo(function CanvasEditor({
                     left: p.x,
                     top: p.y,
                     width: p.width,
-                    height: p.height,
+                    height:
+                      projected && opened?.id === p.id && opened.long
+                        ? (opened.viewHeight - opened.y - opened.bottom) / opened.z
+                        : p.height,
                     '--i': Math.min(i, 16),
                   } as React.CSSProperties
                 }
@@ -1436,6 +1483,8 @@ export const CanvasEditor = memo(function CanvasEditor({
                     </b>
                     {!agent && <span>{t('board.page.blankHint')}</span>}
                   </div>
+                ) : projection ? (
+                  projection.frame(p)
                 ) : live.has(p.id) && faultOf(p) === null ? (
                   <CanvasFrame
                     key={retries.get(p.id) ?? 0}
@@ -1459,7 +1508,7 @@ export const CanvasEditor = memo(function CanvasEditor({
                       else editorFrames.current.delete(p.id)
                     }}
                   />
-                ) : thumbnails && near.has(p.id) ? (
+                ) : !projected && thumbnails && near.has(p.id) ? (
                   <div className="k-ce-page__thumb">
                     <FrameThumb artifactId={artifactId} version={version} frame={p.id} />
                   </div>
@@ -1528,8 +1577,12 @@ export const CanvasEditor = memo(function CanvasEditor({
                   width: p.width,
                 }}
               >
-                <span className="k-ce-label__name">{p.name}</span>
-                {hovered === p.id && !acted && (
+                {projection ? (
+                  projection.label(p, () => setFocused(p.id))
+                ) : (
+                  <span className="k-ce-label__name">{p.name}</span>
+                )}
+                {!projected && hovered === p.id && !acted && (
                   <span className="k-ce-label__size">{`${p.width} × ${p.height}`}</span>
                 )}
                 {count > 0 && (
@@ -1680,52 +1733,56 @@ export const CanvasEditor = memo(function CanvasEditor({
             })}
           </div>
         </div>
-        {opened && openedPage && focused === opened.id && faultOf(openedPage) === null && (
-          <OpenedFrame
-            key={openedPage.id}
-            page={openedPage}
-            opened={opened}
-            src={framePageUrl(
-              url,
-              { version, loadFrom },
-              { group: 0, index: 1, file: openedPage.file },
-            )}
-            origin={url.slice(0, -1)}
-            editor={editor}
-            index={indexInDoc(openedPage.id)}
-            mode={mode}
-            reloads={reloads}
-            scroller={scroller}
-            scrollTarget={{ panel, artifactId, version, page: `frame:${openedPage.id}` }}
-            shouldRestore={() => restorableOpenedRef.current?.frameId === openedPage.id}
-            onRestored={() => {
-              if (restorableOpenedRef.current?.frameId === openedPage.id) {
-                restorableOpenedRef.current = { panel, frameId: null }
+        {!projected &&
+          opened &&
+          openedPage &&
+          focused === opened.id &&
+          faultOf(openedPage) === null && (
+            <OpenedFrame
+              key={openedPage.id}
+              page={openedPage}
+              opened={opened}
+              src={framePageUrl(
+                url,
+                { version, loadFrom },
+                { group: 0, index: 1, file: openedPage.file },
+              )}
+              origin={url.slice(0, -1)}
+              editor={editor}
+              index={indexInDoc(openedPage.id)}
+              mode={mode}
+              reloads={reloads}
+              scroller={scroller}
+              scrollTarget={{ panel, artifactId, version, page: `frame:${openedPage.id}` }}
+              shouldRestore={() => restorableOpenedRef.current?.frameId === openedPage.id}
+              onRestored={() => {
+                if (restorableOpenedRef.current?.frameId === openedPage.id) {
+                  restorableOpenedRef.current = { panel, frameId: null }
+                }
+              }}
+              onScroll={(scrolled) => {
+                place({ ...opened.camera, y: opened.camera.y - scrolled })
+                editor?.recomputeAnchor()
+              }}
+              onKey={onFrameKey}
+              onPicked={() => stage.current?.focus({ preventScroll: true })}
+              before={
+                showingBefore && compare
+                  ? {
+                      version: compare.before,
+                      src: framePageUrl(
+                        url,
+                        { version: compare.before, loadFrom: new Map() },
+                        { group: 0, index: 1, file: openedPage.file },
+                      ),
+                    }
+                  : null
               }
-            }}
-            onScroll={(scrolled) => {
-              place({ ...opened.camera, y: opened.camera.y - scrolled })
-              editor?.recomputeAnchor()
-            }}
-            onKey={onFrameKey}
-            onPicked={() => stage.current?.focus({ preventScroll: true })}
-            before={
-              showingBefore && compare
-                ? {
-                    version: compare.before,
-                    src: framePageUrl(
-                      url,
-                      { version: compare.before, loadFrom: new Map() },
-                      { group: 0, index: 1, file: openedPage.file },
-                    ),
-                  }
-                : null
-            }
-          />
-        )}
+            />
+          )}
       </div>
 
-      {doc && (
+      {doc && !projected && (
         <ViewerSlot slot="left">
           <PagesCard
             doc={doc}
@@ -1802,20 +1859,23 @@ export const CanvasEditor = memo(function CanvasEditor({
         opened={
           focusedPage
             ? {
-                where: t('present.position', {
-                  name: `${pageNumber} ${pageName}`,
-                  number: openedAt + 1,
-                  count: pages.length,
-                }),
+                where: projected
+                  ? focusedPage.name
+                  : t('present.position', {
+                      name: `${pageNumber} ${pageName}`,
+                      number: openedAt + 1,
+                      count: pages.length,
+                    }),
                 first: openedAt <= 0,
                 last: openedAt >= pages.length - 1,
+                projected,
                 onStep: stepOpened,
                 onBack: () => setFocused(null),
               }
             : null
         }
         frames={
-          !focusedPage && pages.length > 1
+          !projected && !focusedPage && pages.length > 1
             ? {
                 count: pages.length,
                 at:
@@ -1847,7 +1907,7 @@ export const CanvasEditor = memo(function CanvasEditor({
         onWidth={land}
         onScale={(z) => zoomAround(z)}
       />
-      {opened && opened.long && openedPage && (
+      {!projected && opened && opened.long && openedPage && (
         <OpenedPosition opened={opened} page={openedPage} scroller={scroller} />
       )}
     </div>
@@ -2275,157 +2335,6 @@ function BarAct({
       {icon && <HugeiconsIcon icon={icon} size={16} strokeWidth={1.9} />}
       {children}
     </button>
-  )
-}
-
-/** The tools under a canvas: the opened frame's neighbours and the way back, then the tweaks. */
-function CanvasTools({
-  opened,
-  frames,
-  tweaks,
-  compare,
-  ask,
-}: {
-  opened: {
-    where: string
-    first: boolean
-    last: boolean
-    onStep: (step: 1 | -1) => void
-    onBack: () => void
-  } | null
-  /** The whole page's frames, walked one by one; `at` is the only one selected, from 0. */
-  frames: { count: number; at: number | null; onStep: (step: 1 | -1) => void } | null
-  tweaks: { open: boolean; toggle: () => void } | null
-  compare: CompareSwitch | null
-  ask: DockAsk | null
-}) {
-  const { t } = useTranslation('artifacts')
-  const { tier } = useShell()
-  return (
-    <ViewerDock
-      ask={ask}
-      tools={[
-        frames && {
-          id: 'frames',
-          group: 'pager',
-          node: (
-            <>
-              <DockButton
-                label={t('canvas.previousFrame')}
-                icon={ArrowLeft01Icon}
-                disabled={frames.at === 0}
-                onClick={() => frames.onStep(-1)}
-              />
-              {/* As wide as the longer of the two, so walking the frames moves nothing. */}
-              <span className="avs-dock__count avs-dock__either" aria-live="polite">
-                <span hidden={frames.at !== null}>
-                  {t('pages.frames', { count: frames.count })}
-                </span>
-                <span hidden={frames.at === null}>
-                  {t('canvas.counter', { number: (frames.at ?? 0) + 1, count: frames.count })}
-                </span>
-              </span>
-              <DockButton
-                label={t('canvas.nextFrame')}
-                icon={ArrowRight01Icon}
-                disabled={frames.at === frames.count - 1}
-                onClick={() => frames.onStep(1)}
-              />
-            </>
-          ),
-        },
-        opened && {
-          id: 'pager',
-          group: 'pager',
-          node: (
-            <>
-              <DockButton
-                label={t('canvas.previous')}
-                icon={ArrowLeft01Icon}
-                disabled={opened.first}
-                onClick={() => opened.onStep(-1)}
-              />
-              <span className="avs-dock__count">{opened.where}</span>
-              <DockButton
-                label={t('canvas.next')}
-                icon={ArrowRight01Icon}
-                disabled={opened.last}
-                onClick={() => opened.onStep(1)}
-              />
-            </>
-          ),
-        },
-        opened && {
-          id: 'back',
-          group: 'back',
-          node: (
-            <DockButton label={t('frame.back')} onClick={opened.onBack}>
-              {tier === 'narrow' ? t('frame.backShort') : t('frame.back')}
-              {tier === 'wide' && <Kbd>Esc</Kbd>}
-            </DockButton>
-          ),
-        },
-        compare && compareTool(compare, t),
-        tweaks && {
-          id: 'tweaks',
-          group: 'tweaks',
-          node: (
-            <DockButton
-              label={t('board.top.tweaks')}
-              icon={SlidersHorizontalIcon}
-              pressed={tweaks.open}
-              onClick={tweaks.toggle}
-            />
-          ),
-          more: [
-            { label: t('board.top.tweaks'), icon: SlidersHorizontalIcon, onSelect: tweaks.toggle },
-          ],
-        },
-      ]}
-    />
-  )
-}
-
-/** The canvas's zoom; an opened frame has the ways it can fit the view instead. */
-function CanvasZoom({
-  controls,
-  fit,
-  onFit,
-  onZoom,
-  onWidth,
-  onScale,
-}: {
-  controls: CanvasControls
-  /** How the opened frame fits; null while none is open. */
-  fit: FitMode | null
-  onFit: (fit: FitMode) => void
-  onZoom: (direction: 1 | -1) => void
-  onWidth: () => void
-  onScale: (zoom: number) => void
-}) {
-  const { t } = useTranslation('artifacts')
-  const { zoom } = useCanvasState(controls)
-  const label = t('canvas.zoom', { percent: Math.round(zoom * 100) })
-  if (fit !== null) {
-    return (
-      <ViewerZoom label={label} name={t('reading.fit.label')} items={fitItems(fit, onFit, t)} />
-    )
-  }
-  return (
-    <ViewerZoom
-      label={label}
-      name={t('tools.zoom')}
-      onStep={onZoom}
-      items={[
-        { label: t('canvas.fitWidth'), onSelect: onWidth },
-        ...[0.5, 1, 2].map((z, i) => ({
-          label: t('canvas.zoom', { percent: z * 100 }),
-          divider: i === 0,
-          checked: Math.round(zoom * 100) === z * 100,
-          onSelect: () => onScale(z),
-        })),
-      ]}
-    />
   )
 }
 

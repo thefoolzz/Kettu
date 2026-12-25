@@ -3033,6 +3033,28 @@ describe('comment and direct edit requests', () => {
     }
   })
 
+  it('takes article ids only on article.json and apart from other anchors', () => {
+    const block = {
+      ...anchor,
+      path: 'article.json',
+      offset: null,
+      tag: 'paragraph',
+      blockId: 'lead',
+      page: null,
+    }
+    const send = (patch = {}) =>
+      posix['artifacts.comment']({ id, anchor: { ...block, ...patch }, body: 'Hi' })
+    expect(send().anchor).toEqual({ ...block, missing: false })
+    for (const patch of [
+      { blockId: '../bad' },
+      { blockId: 123 },
+      { path: 'index.html' },
+      { offset: 1 },
+      { nodes: { page: 'a', ids: ['b'] } },
+    ])
+      rejects(() => send(patch))
+  })
+
   it("takes an anchor on a document's block in its Markdown, and no other Markdown file", () => {
     const block = { ...anchor, path: 'document.md', page: null, tag: 'p', text: 'Between' }
     expect(posix['artifacts.comment']({ id, anchor: block, body: 'Hi' })).toEqual({

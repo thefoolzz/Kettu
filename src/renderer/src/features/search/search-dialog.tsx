@@ -28,6 +28,7 @@ import {
   PencilEdit02Icon,
   PieChartIcon,
   Presentation01Icon,
+  News01Icon,
   Settings02Icon,
   SidebarLeftIcon,
   StackStarIcon,
@@ -820,6 +821,7 @@ const KIND_ICON: Record<ArtifactKind, IconSvgElement> = {
   canvas: PaintBoardIcon,
   sheet: GridTableIcon,
   diagram: HierarchySquare02Icon,
+  article: News01Icon,
 }
 
 /** One result as the menu's row: its mark, its name, a line about it and when, and its keys. */

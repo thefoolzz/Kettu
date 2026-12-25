@@ -12,6 +12,7 @@ import { artifactPathProblem, isHtmlPath } from '../artifact-files'
 import { MAX_ARTIFACT_SCROLL_PX } from '../artifact-scroll'
 import { parseDeckReport, type DeckDrive, type DeckReport } from './deck-sheet'
 import { parseDocReport, type DocDrive, type DocReport } from './document-sheet'
+import { parseArticleReport, type ArticleDrive, type ArticleReport } from './article-sheet'
 import { parseBookReport, type BookDrive, type BookReport } from './workbook-sheet'
 
 export { RUNTIME_PATH, RUNTIME_VERSION, type RuntimeAnswer }
@@ -135,6 +136,7 @@ export interface SelectMessage {
   deck?: DeckReport
   /** What a workbook's viewer reports instead of a pick, after `select-book`. */
   book?: BookReport
+  article?: ArticleReport
   /** A pick that landed on a comment pin, by its number, instead of on an element. */
   pin?: number
   /** Viewport-relative bounding box of the pin's anchored element when a pin is picked. */
@@ -177,8 +179,15 @@ export const SELECT_RATES: Record<SelectRate, number> = {
   kept: 20,
 }
 
-export function selectRate({ anchor, scroll, doc, deck, book }: SelectMessage): SelectRate {
-  if (anchor !== undefined || scroll !== undefined) return 'anchor'
+export function selectRate({
+  anchor,
+  scroll,
+  doc,
+  deck,
+  book,
+  article,
+}: SelectMessage): SelectRate {
+  if (anchor !== undefined || scroll !== undefined || article?.t === 'here') return 'anchor'
   const t = (doc ?? deck ?? book)?.t
   return t === 'save' || t === 'kept' ? t : 'pick'
 }
@@ -273,6 +282,7 @@ export type DriveMessage =
   | DeckDrive
   // Which sheet a workbook's viewer shows and how, and what it does once.
   | BookDrive
+  | ArticleDrive
   // Scrolls the element whose start tag lies at `src` into view, as a thread's card asks; when
   // `channel` is given, answers with its viewport box in `located` so a popover can sit by it.
   | { v: typeof RUNTIME_VERSION; kind: 'select-reveal'; src: number; channel?: string }
@@ -473,6 +483,28 @@ export function parseSelectMessage(value: unknown): SelectMessage | null {
     kind: 'select',
     channel,
     selection: picked,
+  }
+  if (value.article !== undefined) {
+    const article = parseArticleReport(value.article)
+    if (
+      !article ||
+      picked !== null ||
+      [
+        'selections',
+        'located',
+        'key',
+        'doc',
+        'deck',
+        'book',
+        'pin',
+        'pinBox',
+        'typed',
+        'anchor',
+        'scroll',
+      ].some((key) => value[key] !== undefined)
+    )
+      return null
+    return { ...message, article }
   }
   if (value.selections !== undefined) {
     if (

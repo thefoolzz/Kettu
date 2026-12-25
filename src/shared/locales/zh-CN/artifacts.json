@@ -7,7 +7,8 @@
       "web": "页面",
       "canvas": "画布",
       "sheet": "表格",
-      "diagram": "图"
+      "diagram": "图",
+      "article": "文章"
     },
     "kindsPlural": {
       "document": "文档",
@@ -15,7 +16,8 @@
       "web": "页面",
       "canvas": "画布",
       "sheet": "表格",
-      "diagram": "图"
+      "diagram": "图",
+      "article": "文章"
     },
     "askLine": {
       "document": "做一份文档 artifact：",
@@ -23,7 +25,8 @@
       "web": "做一个网页 artifact：",
       "canvas": "做一个多页的画布 artifact：",
       "sheet": "做一份表格 artifact：",
-      "diagram": "画一张图 artifact："
+      "diagram": "画一张图 artifact：",
+      "article": "制作一篇适用于微信公众号、小红书和抖音图文的文章 artifact："
     },
     "filterMenu": "筛选：{{value}}",
     "agent": "智能体",
@@ -71,12 +74,12 @@
     "backToRecentlyDeleted": "返回最近删除",
     "backToOverview": "返回总览",
     "backToPrevious": "返回上一页",
-    "description": "智能体在各个项目里做的文档、幻灯片、表格、图、网页和画布。",
-    "descriptionOn": "智能体在 {{host}} 上各个项目里做的文档、幻灯片、表格、图、网页和画布。",
-    "descriptionThisMac": "智能体在这台 Mac 上各个项目里做的文档、幻灯片、表格、图、网页和画布。",
-    "descriptionThisComputer": "智能体在这台电脑上各个项目里做的文档、幻灯片、表格、图、网页和画布。",
-    "descriptionAll": "智能体在所有电脑上各个项目里做的文档、幻灯片、表格、图、网页和画布。",
-    "descriptionOnline": "智能体在当前在线电脑上各个项目里做的文档、幻灯片、表格、图、网页和画布。",
+    "description": "智能体在各个项目里做的文章、文档、幻灯片、表格、图、网页和画布。",
+    "descriptionOn": "智能体在 {{host}} 上各个项目里做的文章、文档、幻灯片、表格、图、网页和画布。",
+    "descriptionThisMac": "智能体在这台 Mac 上各个项目里做的文章、文档、幻灯片、表格、图、网页和画布。",
+    "descriptionThisComputer": "智能体在这台电脑上各个项目里做的文章、文档、幻灯片、表格、图、网页和画布。",
+    "descriptionAll": "智能体在所有电脑上各个项目里做的文章、文档、幻灯片、表格、图、网页和画布。",
+    "descriptionOnline": "智能体在当前在线电脑上各个项目里做的文章、文档、幻灯片、表格、图、网页和画布。",
     "filterLabel": "筛选",
     "noMatchQuery": "没有与“{{query}}”匹配的产物。",
     "noMatchFilters": "没有符合这些筛选条件的产物。",
@@ -126,6 +129,10 @@
       "diagram": {
         "name": "图",
         "line": "流程，或各部分怎么连起来"
+      },
+      "article": {
+        "name": "文章",
+        "line": "带多平台预览的图文文章"
       }
     },
     "importLine": "或者导入你已有的页面",
@@ -364,7 +371,8 @@
       "document": "打不开这个文档",
       "slides": "打不开这套幻灯片",
       "sheet": "打不开这个表格",
-      "diagram": "打不开这张图"
+      "diagram": "打不开这张图",
+      "article": "打不开这篇文章"
     },
     "openVersion": "打开 v{{version}}",
     "repair": "交给 {{agent}} 去修",
@@ -411,6 +419,11 @@
           "edit": "直接在文档里打字，每次停顿都会存成一个可以撤销的版本。",
           "view": "只读，不会改动内容。选中文字可以评论或问智能体。",
           "comment": "选中文字来评论，三种模式下都可以。"
+        },
+        "article": {
+          "view": "阅读文章，并切换不同平台的预览。",
+          "comment": "点击区块，在对应位置添加评论。",
+          "edit": "调整主题和封面，或切换到平台预览后调整区块。"
         }
       }
     },
@@ -424,7 +437,8 @@
         "web": "让智能体新建一个网页…",
         "canvas": "让智能体新建一块画布…",
         "sheet": "让智能体新建一张表格…",
-        "diagram": "让智能体新建一张图…"
+        "diagram": "让智能体新建一张图…",
+        "article": "让智能体新建一篇文章…"
       }
     },
     "files": {
@@ -1032,7 +1046,8 @@
     "passages_other": "改了 {{count}} 段",
     "slides_other": "改了 {{count}} 张",
     "cells_other": "改了 {{count}} 个单元格",
-    "nodes_other": "改了 {{count}} 个节点"
+    "nodes_other": "改了 {{count}} 个节点",
+    "blocks_other": "改了 {{count}} 个区块"
   },
   "pages": {
     "title": "页面",
@@ -1410,5 +1425,22 @@
     "noComments": "没有带评论的节点",
     "empty": "没有节点",
     "nodes_other": "{{count}} 个节点"
+  },
+  "article": {
+    "base": "原文",
+    "body": "正文",
+    "cover": "封面",
+    "editCover": "更换{{channel}}封面",
+    "changeCover": "换封面",
+    "changeFirst": "换首图",
+    "longForm": "长文",
+    "wechat": "公众号",
+    "xiaohongshu": "小红书",
+    "douyin": "抖音图文",
+    "anchor": "区块“{{text}}”",
+    "none": "暂无平台预览",
+    "count": "{{ready}}/{{total}} 个预览",
+    "regenerate": "重写{{channel}}版本",
+    "prompt": "请根据正文重新生成 article.json 中的 {{channel}} 版本，保留正文、其他平台版本、已有区块 ID、主题、封面和显示设置，并附上修改过的区块链接。"
   }
 }

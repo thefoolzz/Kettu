@@ -8,7 +8,7 @@ import { Icon, type MenuItem } from '@renderer/components/affect/app-shell'
 import { useArtifactsStore } from '@renderer/stores/artifacts'
 import { openArtifact, openArtifacts } from '@renderer/stores/view'
 import { askForArtifact } from './ask'
-import { KIND_ICON } from './kinds'
+import { articleLabel, KIND_ICON } from './kinds'
 import { artifactKind, latestArtifacts } from './model'
 
 /**
@@ -44,6 +44,7 @@ export function useSwitcher(summary: ArtifactSummary | null, enabled: boolean): 
         const aKind = artifactKind(a)
         return {
           label: a.title,
+          description: articleLabel(a, true),
           logo: (
             <span className="avs-switcher__mark" data-kind={aKind}>
               <Icon icon={KIND_ICON[aKind]} size={13} />
