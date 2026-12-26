@@ -16,6 +16,7 @@
     "git": "Git",
     "notifications": "Notifications",
     "account": "Account",
+    "media-accounts": "Media accounts",
     "sync": "Cloud sync",
     "advanced": "Advanced",
     "about": "About",
@@ -2835,7 +2836,11 @@
       "contact": "Contact us"
     }
   },
+  "mediaAccounts": {
+    "keywords": "media accounts sign in link wechat official accounts xiaohongshu rednote douyin drafts publish"
+  },
   "pages": {
+    "media-accounts": "Sign-ins stay on this computer. You can add multiple accounts for each platform.",
     "general": "Interface language, how Kettu starts, and window behavior.",
     "conversation": "The composer, how messages show, session titles, the board and questions.",
     "appearance": "Theme, color mode, zoom and text size. Changes apply at once.",

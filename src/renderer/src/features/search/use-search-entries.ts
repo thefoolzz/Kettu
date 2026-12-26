@@ -1066,7 +1066,8 @@ function useSectionEntries(): SearchEntry[] {
   return useMemo(() => {
     const english = i18n.getFixedT('en', ['settings', 'usage'])
     const visible = SETTINGS_SECTIONS.filter(
-      (id) => visibleSettingsSection(id) && !(isWeb && id === 'account'),
+      (id) =>
+        visibleSettingsSection(id) && !(isWeb && (id === 'account' || id === 'media-accounts')),
     )
     return visible.map((id): SearchEntry => {
       const title = t(`settings:sections.${id}`)

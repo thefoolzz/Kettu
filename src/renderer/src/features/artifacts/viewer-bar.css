@@ -184,6 +184,16 @@
 .avs-btn:is(:hover, [aria-pressed='true'], [aria-expanded='true']) > svg {
   color: var(--text-primary);
 }
+.avs-bar .avs-btn[data-word='publish'] {
+  background: var(--primary-gradient);
+  color: var(--primary-foreground);
+}
+.avs-bar .avs-btn[data-word='publish'] > svg {
+  color: currentColor;
+}
+.avs-bar .avs-btn[data-word='publish']:hover {
+  background: var(--primary-gradient-hover);
+}
 .avs-btn:focus-visible,
 .avs-bar__switch:focus-visible {
   outline: calc(var(--border-width-focus) + 0.5px) solid var(--focus-ring-color);

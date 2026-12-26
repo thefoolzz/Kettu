@@ -2250,6 +2250,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
         ? {
             id,
             state,
+            latest,
             rewrite:
               latest && !askOff ? (prompt) => toolsNow.current.askWhole(wholePath, prompt) : null,
           }

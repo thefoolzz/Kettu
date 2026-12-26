@@ -131,6 +131,7 @@ export type RulerKey =
   | 'timed'
   | 'present'
   | 'cover'
+  | 'publish'
   | `share-${string}`
   | 'export'
   | `mode-${string}`

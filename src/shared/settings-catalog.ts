@@ -1656,6 +1656,17 @@ const ENTRIES = {
     on: (ctx) => ctx.plugins.length > 0,
   },
 
+  'media-accounts.accounts': {
+    section: 'media-accounts',
+    row: 'accounts',
+    name: 'sections.media-accounts',
+    description: 'pages.media-accounts',
+    keywords: 'mediaAccounts.keywords',
+    part: 'desktop',
+    kind: 'list',
+    on: (ctx) => ctx.desktop,
+  },
+
   // ---- Account
   'account.account': {
     section: 'account',

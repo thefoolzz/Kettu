@@ -208,6 +208,13 @@ export class Artifacts {
     return this.declaredStrict.has(host) || this.reading.has(host)
   }
 
+  async publishingSource(id: string, version: number) {
+    const found = await this.deps.content(id, null)
+    if (found.kind !== 'found' || found.type?.name !== 'article' || found.version !== version)
+      return null
+    return { root: this.deps.contentDir, files: found.files, key: found.key }
+  }
+
   watchWindow(contents: WebContents): void {
     this.windows.add(contents)
     onPageGone(contents, () => this.windows.delete(contents))

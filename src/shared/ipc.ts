@@ -56,7 +56,8 @@ import type { BusySession, BusyTerminal } from './host-control'
 import type { HostSessionChange } from './host-sessions'
 import type { Locale } from './locale'
 import type { MarketKeysPatch, MarketKeyState } from './marketplace'
-import type { CarriedMedia, CopyImageOptions } from './media'
+import type { MediaFileInvokes, MediaFilePart } from './media'
+import type { MediaInvokes, MediaPublishingApi } from './media-publishing'
 import type { NotificationSoundPreset, NotificationSoundScenario } from './notification-sounds'
 import type { Platform } from './platform'
 import type { DeviceActivity } from './remote/activity'
@@ -459,7 +460,13 @@ export type AppIconBundleStatus =
 
 /** Request/response contract of every `ipcRenderer.invoke` channel, keyed by channel name. */
 export interface IpcInvokeContract
-  extends screens.ScreenWindowInvokes, unread.UnreadFilesInvokes, SharingPageInvokes, CrashInvokes {
+  extends
+    screens.ScreenWindowInvokes,
+    unread.UnreadFilesInvokes,
+    SharingPageInvokes,
+    CrashInvokes,
+    MediaFileInvokes,
+    MediaInvokes {
   'app:get-info': { args: []; result: AppInfo }
   'app:user-at-window': { args: []; result: boolean }
   'caret:usual-blink': { args: []; result: number | null }
@@ -607,15 +614,6 @@ export interface IpcInvokeContract
   'editors:open-default': { args: [path: string]; result: void }
   // Asks for an app and opens `path` in it; null when the dialog was cancelled.
   'editors:choose': { args: [path: string]; result: EditorApp | null }
-  // A media URL main still grants, never a path; copy and save also take the bytes the thread
-  // carries. `media:save-as` is false when the save dialog was cancelled.
-  'media:copy-image': {
-    args: [source: string | CarriedMedia, options: CopyImageOptions | null]
-    result: void
-  }
-  'media:save-as': { args: [source: string | CarriedMedia]; result: boolean }
-  'media:reveal': { args: [url: string]; result: void }
-  'media:open-external': { args: [url: string]; result: void }
   'notifications:test': { args: []; result: boolean }
   'notifications:preview-sound': {
     args: [sound: NotificationSoundPreset, scenario: NotificationSoundScenario | null]
@@ -1254,6 +1252,7 @@ export interface IpcEventContract extends screens.ScreenWindowEvents, unread.Unr
   'window:focus': boolean
   'report:recording-changed': ReportRecording | null
   'app:shortcut': ForwardedKey
+  'publishing:changed': null
   'artifact:blocked': ArtifactBlockedEvent
   'artifact:stopped': ArtifactStoppedEvent
   'artifact:frame-failed': ArtifactFrameFailedEvent
@@ -1423,7 +1422,9 @@ export interface WebLockApi {
 }
 
 /** API the preload script exposes to the renderer as `window.kettu`. */
-export interface KettuApi extends screens.ScreenWindowsPart, unread.UnreadFilesPart, CaretPart {
+export interface KettuApi
+  extends screens.ScreenWindowsPart, unread.UnreadFilesPart, CaretPart, MediaFilePart {
+  publishing?: MediaPublishingApi
   /** The system of the device the page runs on, which picks the shortcuts' modifier. */
   platform: Platform
   /** The desktop app's window, or the web client in a browser, which has no main process. */
@@ -2029,17 +2030,6 @@ export interface KettuApi extends screens.ScreenWindowsPart, unread.UnreadFilesP
     openDefault(path: string): Promise<void>
     /** Asks for an app and opens the path in it, which `list` offers from then; null if cancelled. */
     choose(path: string): Promise<EditorApp | null>
-  }
-  /** Actions on a file served on the media scheme, by its URL, or on bytes the thread carries. */
-  media: {
-    /** Puts the picture on the clipboard as an image. */
-    copyImage(source: string | CarriedMedia, options?: CopyImageOptions): Promise<void>
-    /** Saves a copy where the save dialog says; false when cancelled. */
-    saveAs(source: string | CarriedMedia): Promise<boolean>
-    /** Shows the file in the system file manager. */
-    reveal(url: string): Promise<void>
-    /** Opens the file in the system's default app for it. */
-    openExternal(url: string): Promise<void>
   }
   notifications: {
     /** Shows a sample notification at once; false when the system does not support them. */

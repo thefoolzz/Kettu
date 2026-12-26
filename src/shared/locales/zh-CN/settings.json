@@ -16,6 +16,7 @@
     "git": "Git",
     "notifications": "通知",
     "account": "账号",
+    "media-accounts": "媒体账号",
     "sync": "云同步",
     "advanced": "高级",
     "about": "关于",
@@ -2813,7 +2814,11 @@
       "contact": "联系我们"
     }
   },
+  "mediaAccounts": {
+    "keywords": "微信 公众号 小红书 抖音 媒体 绑定 登录 图文 草稿 发布"
+  },
   "pages": {
+    "media-accounts": "登录信息只保存在这台电脑上。每个平台可添加多个账号。",
     "general": "界面语言、Kettu 怎么启动，以及窗口的行为。",
     "conversation": "输入框、消息怎么显示、会话标题、看板和问答。",
     "appearance": "主题、颜色模式、缩放和文字大小。改动立即生效。",

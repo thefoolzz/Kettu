@@ -1,4 +1,11 @@
-import { BookOpen01Icon, File02Icon, Image01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
+import {
+  BookOpen01Icon,
+  File02Icon,
+  Image01Icon,
+  RefreshIcon,
+  SentIcon,
+} from '@hugeicons/core-free-icons'
+import { artifactHost } from '@renderer/lib/host'
 import { ARTICLE_CHANNELS, isArticleChannel } from '@shared/article'
 import type { MenuItem } from '@renderer/components/affect/app-shell'
 import { i18n } from '@renderer/lib/i18n'
@@ -7,6 +14,7 @@ import { setViewerState, type ViewerState } from '@renderer/stores/artifact-view
 export interface ArticleActions {
   id: string
   state: ViewerState
+  latest: boolean
   rewrite: ((prompt: string) => void) | null
 }
 
@@ -16,7 +24,7 @@ export function articlePreview(opened: string | null, selected?: string) {
   return isArticleChannel(selected) ? selected : ARTICLE_CHANNELS[0]
 }
 
-export function articleActions({ id, state, rewrite }: ArticleActions, narrow: boolean) {
+export function articleActions({ id, state, rewrite, latest }: ArticleActions, narrow: boolean) {
   const { opened, articleCovers } = state
   const channel = articlePreview(opened, state.selection[0])
   const toggle =
@@ -44,5 +52,9 @@ export function articleActions({ id, state, rewrite }: ArticleActions, narrow: b
       onSelect: () => rewrite(i18n.t('artifacts:article.prompt', { channel })),
     })
   }
-  return { toggle, items }
+  const publish =
+    latest && state.mode === 'view' && window.kettu.publishing && !artifactHost(id)
+      ? { id, label: i18n.t('artifacts:publishing.title'), icon: SentIcon }
+      : null
+  return { toggle, items, publish }
 }
