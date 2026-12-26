@@ -201,7 +201,11 @@ describe('resolveComputerAppFromPath and pickComputerApp', () => {
       if (args[0] === '-extract' && args[1] === 'CFBundleName') {
         return { stdout: 'Mobile Bank\n' }
       }
-      throw missingKeyError(args[1] ?? '')
+      throw Object.assign(new Error('Command failed: /usr/bin/plutil'), {
+        code: 1,
+        stdout: 'Could not extract value, error: No value at that key path or invalid key path',
+        stderr: '',
+      })
     })
     const app = await resolveComputerAppFromPath('/Applications/MobileBank.app', {
       platform: 'darwin',
