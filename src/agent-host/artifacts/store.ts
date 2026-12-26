@@ -28,7 +28,15 @@ import {
   type ArtifactState,
   type VersionSummary,
 } from '@shared/artifacts'
-import type { ArtifactTypeInfo } from '@shared/artifact-types'
+import {
+  ARTICLE_CHANNELS,
+  articleBlocks,
+  articleBlockText,
+  parseArticle,
+  type ArticleChannelName,
+} from '@shared/article'
+import { snippet } from '@shared/artifact-runtime/page-messages'
+import { CONTENT_ENTRIES, type ArtifactTypeInfo } from '@shared/artifact-types'
 import type { CanvasEvent } from '@shared/artifact-canvas'
 import type { ArtifactBrief } from '@shared/host-control'
 import { withParamValues, type ParamValue } from '@shared/artifact-params'
@@ -234,6 +242,13 @@ export class ArtifactStore {
   readonly edits: ViewerEdits
   /** Tracks comment batches and infers which comment thread an agent is working on. */
   readonly commentBatchesTracker: CommentBatchTracker
+  private readonly previews = new Map<
+    string,
+    {
+      version: number
+      channels: Promise<ArticleChannelName[] | undefined>
+    }
+  >()
   private readonly compared = new Map<string, Promise<ArtifactChanges | null>>()
   /** Highest version notified per artifact so delayed post-write work never sends older versions. */
   private readonly notifiedVersion = new Map<string, number>()
@@ -304,6 +319,7 @@ export class ArtifactStore {
     const previousAccountId = this.currentAccountId
     this.currentAccountId = accountId
     this.accountEpoch += 1
+    this.previews.clear()
     this.compared.clear()
     this.notifiedVersion.clear()
     for (const timer of this.soon.values()) clearTimeout(timer)
@@ -521,10 +537,44 @@ export class ArtifactStore {
         ? { project: reach.project, accountId: this.currentAccountId }
         : { project: null, deleted: reach.deleted ?? false, accountId: this.currentAccountId },
     )
+    // Send only the channel names over the link. Bound cold reads when opening a large library.
+    const articles = listed.filter((entry) => entry.type === 'article')
+    const batch = 4
+    for (let i = 0; i < articles.length; i += batch) {
+      await Promise.all(
+        articles.slice(i, i + batch).map(async (entry) => {
+          const { id, version } = entry
+          let current = this.previews.get(id)
+          if (current?.version !== version) {
+            const channels = this.articleChannels(id, version).catch(() => undefined)
+            current = { version, channels }
+            this.previews.set(id, current)
+          }
+          const names = await current.channels
+          if (names) entry.articleChannels = names
+          else if (this.previews.get(id) === current) this.previews.delete(id)
+        }),
+      )
+    }
     return listed.map((artifact) => {
       const writing = this.writingPlace(artifact.id)
       return { ...artifact, editing: this.editing(artifact.id), ...(writing ? { writing } : {}) }
     })
+  }
+
+  private async articleChannels(
+    id: string,
+    version: number,
+  ): Promise<ArticleChannelName[] | undefined> {
+    const found = await this.get(id, { version })
+    const file = found.files.find((f) => f.path === CONTENT_ENTRIES.article)
+    if (!file) return
+    const parsed = parseArticle((await this.bytes(found, file)).toString('utf8'))
+    if ('article' in parsed) {
+      return ARTICLE_CHANNELS.filter((name) =>
+        parsed.article.channels[name].blocks.some((entry) => !entry.hidden),
+      )
+    }
   }
 
   /** The artifact and one of its versions, the latest by default, with the version's files. */
@@ -858,6 +908,7 @@ export class ArtifactStore {
   /** Removes an artifact in Recently deleted for good; the user's alone. */
   async erase(id: string): Promise<void> {
     await this.call('erase', { id, accountId: this.currentAccountId })
+    this.previews.delete(id)
     this.notifiedVersion.delete(id)
     await this.canvases.discard(id)
     this.deps.changed()
@@ -890,10 +941,32 @@ export class ArtifactStore {
     })
     const stale = kept.filter((t) => t.anchor.offset !== null)
     const onNodes = kept.some((t) => t.anchor.nodes)
-    if (stale.length === 0 && !onNodes) return kept
+    const onBlocks = kept.some((t) => t.anchor.blockId)
+    if (stale.length === 0 && !onNodes && !onBlocks) return kept
     const found = await this.get(id, project ? { project } : {}).catch(() => null)
     if (!found) return kept
     const head = found.version.version
+    if (onBlocks && found.type?.name === 'article') {
+      const file = found.files.find((f) => f.path === CONTENT_ENTRIES.article)
+      if (!file || kept.every((t) => !t.anchor.blockId || t.anchor.version === head)) return kept
+      const parsed = parseArticle((await this.bytes(found, file)).toString('utf8'))
+      if ('problems' in parsed) return kept
+      const blocks = new Map(articleBlocks(parsed.article).map((b) => [b.id, b]))
+      return kept.map((thread) => {
+        const { anchor } = thread
+        if (!anchor.blockId) return thread
+        const block = blocks.get(anchor.blockId)
+        return {
+          ...thread,
+          anchor: {
+            ...anchor,
+            version: head,
+            missing: !block,
+            ...(block && { tag: block.type, text: snippet(articleBlockText(block)) }),
+          },
+        }
+      })
+    }
     if (onNodes) {
       const file = found.files.find((f) => f.path === DIAGRAM_FILE)
       const text = file ? (await this.bytes(found, file)).toString('utf8') : null
@@ -1447,6 +1520,8 @@ export class ArtifactStore {
           return changes.slides.map(({ number }) => ({ kind: 'slide', number }))
         case 'nodes':
           return changes.nodes.map(({ page, id: node }) => ({ kind: 'node', page, id: node }))
+        case 'blocks':
+          return changes.blocks.map(({ id }) => ({ kind: 'block', id }))
         case 'ranges':
           // A workbook's cells move with the edits around them, so it is held whole.
           return [{ kind: 'whole' }]
@@ -1725,6 +1800,8 @@ function pieceKey(piece: ArtifactPiece): string {
       return `slide:${piece.number}`
     case 'node':
       return `node:${piece.page}/${piece.id}`
+    case 'block':
+      return `block:${piece.id}`
     case 'whole':
       return 'whole'
   }

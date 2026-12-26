@@ -29,7 +29,7 @@ import { Ring } from '@renderer/components/ui/ring'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import { toast } from '@renderer/components/ui/toast'
 import { artifactData } from '@renderer/features/artifacts/artifact-data'
-import { KIND_ICON } from '@renderer/features/artifacts/kinds'
+import { articleLabel, KIND_ICON } from '@renderer/features/artifacts/kinds'
 import { artifactKind, type ArtifactKind } from '@renderer/features/artifacts/model'
 import { BotAvatar } from '@renderer/features/bots/bot-avatar'
 import { openBotChat } from '@renderer/features/bots/open-bot-chat'
@@ -1247,7 +1247,8 @@ export function PanoramaView({
                           key={art.id}
                           id="artifacts.card"
                           draw={() => {
-                            const kindName = t(`workbench.panorama.delivery.kind.${kind}`)
+                            const kindName =
+                              articleLabel(art) ?? t(`workbench.panorama.delivery.kind.${kind}`)
                             return {
                               data: artifactData({
                                 place: 'overview',
@@ -1278,13 +1279,14 @@ export function PanoramaView({
                           <button
                             type="button"
                             className="k-ov-art-card"
-                            title={art.title}
+                            title={[art.title, articleLabel(art, true)].filter(Boolean).join(' · ')}
                             onClick={() => openArtifact(art.id)}
                           >
                             <div className="k-ov-art-thumb">
                               <div className="k-ov-art-thumb__top">
                                 <span className="k-ov-kind-tag" data-kind={kind}>
-                                  {t(`workbench.panorama.delivery.kind.${kind}`)}
+                                  {articleLabel(art) ??
+                                    t(`workbench.panorama.delivery.kind.${kind}`)}
                                 </span>
                                 <span className="k-ov-mono k-ov-art-thumb__ver">
                                   v{art.version}

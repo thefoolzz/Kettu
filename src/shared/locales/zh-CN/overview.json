@@ -216,7 +216,8 @@
           "sheet": "表格",
           "diagram": "图",
           "web": "网页",
-          "canvas": "画布"
+          "canvas": "画布",
+          "article": "文章"
         }
       },
       "bots": {
@@ -250,6 +251,9 @@
       "notePrefix": "附言：",
       "viewSession": "查看会话",
       "reopenedToast": "已重新放回待评审"
+    },
+    "delivery": {
+      "kind": {}
     }
   },
   "home": {

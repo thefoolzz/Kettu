@@ -52,6 +52,7 @@ import type { HostedContext } from '../driver'
 import { formFields, isWebUrl } from '../elicitation'
 import { deleteEnv, getEnv, type Env } from '../find-command'
 import { t } from '../i18n'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { frontmatter } from '../marketplace/frontmatter'
 import {
   addTokenTotals,
@@ -3471,6 +3472,9 @@ export class ClaudeConnection implements AgentConnection {
         t('agentRun.notOpen', { id: sessionId }),
         RESOURCE_NOT_FOUND,
       )
+    }
+    if (BUNDLED_CLAUDE && !current.options.providerLaunch) {
+      throw new AgentRequestError('agent_error', t('agent.modelUnavailable'))
     }
     if (this.pendingPrompts.has(sessionId) || (current.turn && !current.turn.byAgent)) {
       throw new AgentRequestError('agent_error', t('agentRun.turnRunning'))

@@ -597,6 +597,7 @@ import {
 import type { SessionProviderLaunchSpec } from './providers/adapters'
 import { CodexTerminalCatalogs } from './providers/codex-terminal-catalog'
 import { AgentProviderManager } from './providers/manager'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { migrateLegacyAgentApiKeys, type LegacyApiKeyAgent } from './providers/migration'
 import { ProviderModelWatch } from './providers/model-watch'
 import { AgentGateways, agentGatewaysFile } from './agent-gateway/gateways'
@@ -2138,6 +2139,8 @@ export class AgentHost {
     this.providerLibrary.onChange(() => {
       this.agents?.refreshProviderStates()
       this.externalQuotas?.reconcileSources()
+      if (BUNDLED_CLAUDE)
+        this.hub.broadcast({ type: 'agentProviders.changed', agentId: 'claude-code' })
       this.hub.broadcast({ type: 'providers.changed' })
     })
     this.providerLibrary.onModelsChecked(() => this.hub.broadcast({ type: 'providers.changed' }))
@@ -3404,6 +3407,7 @@ export class AgentHost {
       log: (level, message) => this.diagnostics.log(level, message),
     })
     this.agentProviders = new AgentProviderManager({
+      bundledLibrary: BUNDLED_CLAUDE ? this.providerLibrary : undefined,
       agents: {
         harnessOf: (agentId) => (this.agents.has(agentId) ? harnessOf(agentId) : null),
         nameOf: (agentId) => this.agents.name(agentId),
@@ -13411,7 +13415,7 @@ export class AgentHost {
         return { deviceIds: this.deviceAccess.list() }
       },
       'devices.forget': ({ deviceId }) => this.deviceAccess.remove(deviceId),
-      'providers.list': () => this.providers.list(),
+      'providers.list': () => this.agentProviders.catalogProviders(this.providers),
       'providers.get': ({ providerId }) => this.providers.get(providerId),
       'providers.presets': (params) => this.providers.presets(params ?? undefined),
       'providers.create': (input) => this.providers.create(input),
@@ -13444,7 +13448,7 @@ export class AgentHost {
           .catch(() => {})
         return { provider: result.provider, agentId: input.agentId }
       },
-      'agentProviders.listAll': () => ({ ...this.agentProvidersData.agents }),
+      'agentProviders.listAll': () => this.agentProviders.configs(),
       'agentProviders.get': ({ agentId }) => this.agentProviders.getConfig(agentId),
       'agentProviders.setSelected': ({ agentId, selections }) =>
         this.agentProviders.setSelectedProviders(agentId, selections),

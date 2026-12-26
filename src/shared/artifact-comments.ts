@@ -67,6 +67,8 @@ export interface CommentAnchor {
   area?: CommentArea
   /** Exact quoted words in a document block when selected before commenting. */
   quote?: string
+  /** A base or derived article block keeps its id across versions. */
+  blockId?: string
   /** A later version has no element that matches, so the thread stays on its page. */
   missing: boolean
 }

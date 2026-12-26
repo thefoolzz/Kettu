@@ -4,6 +4,7 @@ import type { ArtifactKind } from './model'
 /** What the contents card of a kind lists. */
 export function contentsTitle(kind: ArtifactKind, t: TFunction<['artifacts', 'common']>): string {
   switch (kind) {
+    case 'article':
     case 'document':
       return t('outline.short')
     case 'slides':

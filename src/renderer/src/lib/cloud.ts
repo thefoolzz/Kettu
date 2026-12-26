@@ -1,3 +1,4 @@
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { isWeb } from './platform'
 
@@ -7,5 +8,5 @@ import { isWeb } from './platform'
  * computer. The web client never shows the switch, so it never counts as off there.
  */
 export function useCloudOff(): boolean {
-  return useSettingsStore((s) => !isWeb && !s.settings.cloud.enabled)
+  return useSettingsStore((s) => BUNDLED_CLAUDE || (!isWeb && !s.settings.cloud.enabled))
 }

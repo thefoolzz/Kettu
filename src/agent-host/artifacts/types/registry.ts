@@ -15,6 +15,7 @@ import { documentType } from './document'
 import { imageInfo } from '@shared/image-info'
 import { sheetType } from './sheet'
 import { slidesType } from './slides'
+import { articleType } from './article'
 
 /** A version's files as a type checks them: all its paths, its content's text, what changed. */
 export interface ContentDraft {
@@ -62,6 +63,7 @@ export const BUILT_IN_TYPES: readonly TypePackage[] = [
   slidesType,
   sheetType,
   diagramType,
+  articleType,
 ]
 
 /** The content of a typed artifact does not fit its format; `problems` says where and why. */

@@ -7,6 +7,7 @@ import {
   HardDriveIcon,
   LayoutLeftIcon,
   Shield01Icon,
+  News01Icon,
   SquareLock02Icon,
   WorkflowSquare03Icon,
 } from '@hugeicons/core-free-icons'
@@ -19,12 +20,14 @@ import { isWeb } from '@renderer/lib/platform'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { openSettingsItem, type SettingsSection } from '@renderer/stores/view'
 import { useWebHostStore } from '@renderer/stores/web-host'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import type { Platform } from '@shared/platform'
 import type { SettingId } from '@shared/settings-catalog'
 import { useAdvancedSection } from './advanced-section'
 import { useComputerUseSection } from './computer-section'
 import { useDevicesSection } from './devices-section'
 import { useMemorySection } from './memory-section'
+import { MediaAccounts } from './media-accounts'
 import { useMigrationSection } from './migration-section'
 import { HOST_SECTIONS } from './host-sections'
 import { entryText, systemHas, type GroupDef, type RowDef, type SectionDef } from './model'
@@ -343,6 +346,12 @@ export function useSettingsSections(client: ClientParts): SectionDef[][] {
             ...take(general, ['background', 'close-window', 'confirm-quit']),
           ],
         ),
+        ...(BUNDLED_CLAUDE
+          ? under(
+              group('marketplace', t('sections.marketplace')),
+              take(general, ['marketplace-catalog']),
+            )
+          : []),
       ],
     }
 
@@ -862,6 +871,25 @@ export function useSettingsSections(client: ClientParts): SectionDef[][] {
         shortcuts,
         browserPage,
         accountPage,
+        {
+          id: 'media-accounts',
+          title: t('sections.media-accounts'),
+          description: t('pages.media-accounts'),
+          icon: News01Icon,
+          rows: [
+            {
+              id: 'accounts',
+              setting: 'media-accounts.accounts',
+              group: {
+                id: 'accounts',
+                label: t('sections.media-accounts'),
+                plain: true,
+                unlabeled: true,
+              },
+              render: () => <MediaAccounts />,
+            },
+          ],
+        } satisfies SectionDef,
         hosts,
       ],
       [

@@ -2096,3 +2096,144 @@ describe('canvas serialized size limits via artifact tools (#7470)', () => {
     expect(state.doc?.notes).toEqual([])
   })
 })
+
+describe('article versions', () => {
+  const channel = { title: 'Title', summary: 'Intro', blocks: [] }
+  const article = {
+    schemaVersion: 1,
+    metadata: { title: 'Title', summary: 'Intro' },
+    assets: [],
+    theme: { id: 'editorial' },
+    blocks: [{ id: 'start', type: 'paragraph', text: 'Hello' }],
+    channels: { wechat: channel, xiaohongshu: channel, douyin: channel },
+  }
+  const files = (data: unknown) => [{ path: 'article.json', content: JSON.stringify(data) }]
+  const make = (data: unknown) =>
+    call('create_artifact_from_type', {
+      type: 'article',
+      title: 'Article',
+      files: files(data),
+    })
+
+  it('rejects missing images, malformed JSON and a missing entry', async () => {
+    const types = new ArtifactTypes()
+    for (const entry of [null, '{']) {
+      expect(() =>
+        types.check(
+          { name: 'article', format: 1 },
+          {
+            paths: new Set(entry ? ['article.json'] : []),
+            entry,
+            changed: new Map(),
+          },
+        ),
+      ).toThrow(/article.json/)
+    }
+    const bad = await make({ ...article, assets: [{ id: 'a', path: 'images/no.png', alt: '' }] })
+    expect(bad.error?.message).toContain('assets[0].path')
+    expect(await count()).toBe(0)
+  })
+
+  it('keeps previews and files consistent through edits and restoring a version', async () => {
+    const { value } = await make(article)
+    const id = value.id as string
+    const channels = async () => (await store.list({ project: work }))[0]?.articleChannels
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    )
+    const image = { path: 'images/photo.png', source: 'photo.png' }
+    writeFileSync(path.join(work, image.source), png)
+    const photo = { id: 'photo', type: 'image', assetId: 'a' }
+    const page = {
+      ...article,
+      blocks: [...article.blocks, photo],
+      assets: [{ id: 'a', path: image.path, alt: 'Picture' }],
+      channels: {
+        ...article.channels,
+        wechat: { ...channel, blocks: [{ id: 'hero', blockId: photo.id }] },
+      },
+    }
+    const update = (base: number, change: object) =>
+      call('update_artifact', { id, base_version: base, ...change })
+    expect(await channels()).toEqual([])
+    expect((await update(1, { files: [...files(page), image] })).error).toBeNull()
+    expect(await channels()).toEqual(['wechat'])
+    expect(
+      (
+        await update(2, {
+          edits: [{ path: 'article.json', old_text: 'Hello', new_text: 'Hi' }],
+        })
+      ).error,
+    ).toBeNull()
+    const replacement = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    )
+    writeFileSync(path.join(work, image.source), replacement)
+    expect((await update(3, { files: [image] })).error).toBeNull()
+    expect(await store.changes(id, 3, 4)).toMatchObject({
+      kind: 'blocks',
+      blocks: [{ id: 'photo', change: 'changed' }],
+    })
+    const remove = { path: image.path, remove: true }
+    expect((await update(4, { files: [remove] })).error?.message).toContain('assets[0].path')
+    expect((await update(4, { files: [...files(article), remove] })).error).toBeNull()
+    expect(await channels()).toEqual([])
+    await store.restore({ id, version: 2, baseVersion: 5, author: null })
+    expect(await channels()).toEqual(['wechat'])
+    const restored = await store.get(id)
+    expect(
+      await store.bytes(
+        restored,
+        restored.files.find((f) => f.path === image.path)!,
+      ),
+    ).toEqual(png)
+  })
+
+  it('keeps block comments through edits, removal and restoration', async () => {
+    const { error, value } = await make(article)
+    expect(error).toBeNull()
+    const id = value.id as string
+    expect(value.places).toContainEqual(
+      expect.objectContaining({ link: `kettu://artifact/${id}/block/start` }),
+    )
+    const anchor = {
+      version: 1,
+      path: 'article.json',
+      page: null,
+      offset: null,
+      tag: 'paragraph',
+      text: 'Hello',
+      missing: false,
+      blockId: 'start',
+    }
+    await store.addThread(id, {
+      anchor,
+      author: { person: 'owner', session: null },
+      body: 'More detail',
+    })
+    const update = async (base: number, blocks: unknown[]) => {
+      const result = await call('update_artifact', {
+        id,
+        base_version: base,
+        files: files({ ...article, blocks }),
+      })
+      expect(result.error).toBeNull()
+      return (await store.threads(id))[0]!.anchor
+    }
+    expect(await update(1, [{ ...article.blocks[0], text: 'Updated' }])).toMatchObject({
+      ...anchor,
+      version: 2,
+      text: 'Updated',
+    })
+    expect(await update(2, [])).toMatchObject({ missing: true, blockId: 'start' })
+    expect(await update(3, article.blocks)).toMatchObject({ ...anchor, version: 4 })
+    expect((await call('read_artifact', { id })).value).toMatchObject({ version: 4 })
+    expect(forCaller({ type: 'article' }, 'old', undefined).type).toBeNull()
+    expect(changesFor({ kind: 'blocks', blocks: [] }, 'old', [])).toEqual({
+      kind: 'files',
+      paths: ['article.json'],
+    })
+  })
+})

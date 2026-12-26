@@ -226,7 +226,8 @@
           "sheet": "Sheet",
           "diagram": "Diagram",
           "web": "Web",
-          "canvas": "Canvas"
+          "canvas": "Canvas",
+          "article": "Article"
         }
       },
       "bots": {
@@ -262,6 +263,9 @@
       "notePrefix": "Note: ",
       "viewSession": "Open session",
       "reopenedToast": "Reopened in Needs review"
+    },
+    "delivery": {
+      "kind": {}
     }
   },
   "home": {

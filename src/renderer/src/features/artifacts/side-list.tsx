@@ -53,7 +53,7 @@ import {
 import { useHostName } from '@renderer/stores/window-host'
 import { ArtifactMoreButton } from './artifact-menu'
 import { artifactData } from './artifact-data'
-import { KIND_ICON } from './kinds'
+import { articleLabel, KIND_ICON } from './kinds'
 import { artifactKind, foldForMatch, isUnseen } from './model'
 import {
   dayGroups,
@@ -517,7 +517,7 @@ function ArtifactRow({
           place: 'panel',
           title: artifact.title,
           kind,
-          kindName: t(`page.kinds.${kind}`),
+          kindName: articleLabel(artifact) ?? t(`page.kinds.${kind}`),
           version: artifact.version,
           versionText: t('card.version', { version: artifact.version }),
           facts: [t('card.version', { version: artifact.version })],
@@ -563,6 +563,7 @@ function ArtifactRow({
         role="listitem"
         tabIndex={0}
         className="k-al-row"
+        title={articleLabel(artifact, true)}
         data-open={open || undefined}
         data-dim={dim || undefined}
         data-drag={dragging || undefined}
@@ -585,12 +586,13 @@ function ArtifactRow({
           <>
             {unseen && <span className="k-al-unseen" aria-label={t('page.statuses.updated')} />}
             <span className="k-al-meta">
-              {modifiedAt !== null
-                ? t('sideList.meta', {
-                    version: artifact.version,
-                    time: shortAgo(modifiedAt, now),
-                  })
-                : t('card.version', { version: artifact.version })}
+              {articleLabel(artifact) ??
+                (modifiedAt !== null
+                  ? t('sideList.meta', {
+                      version: artifact.version,
+                      time: shortAgo(modifiedAt, now),
+                    })
+                  : t('card.version', { version: artifact.version }))}
             </span>
           </>
         )}

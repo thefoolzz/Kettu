@@ -159,6 +159,7 @@ import { registerNativePluginIpc, type NativePluginIpcHost } from './native-plug
 import { registerConfigSyncIpc, type ConfigSyncIpcHost } from './sync/ipc'
 import { registerCaretIpc } from './caret-ipc'
 import { registerUnreadFilesIpc } from './unread-files-ipc'
+import { registerPublishingIpc } from './media-publishing/ipc'
 import { notifyTest, previewNotificationSound } from './notifications'
 import { locateOutsideItem, openLocalFile, showLocalItem } from './open-file'
 import { registerQuitConfirmationIpc, type QuitFlow } from './quit'
@@ -1589,6 +1590,7 @@ export function registerIpcHandlers({
   handle('island:retry', 0, () => island.retry())
   registerNativePluginIpc(handle, nativePlugins)
   registerUnreadFilesIpc(handle)
+  registerPublishingIpc(handle, artifacts, settings.dataPath)
   registerCaretIpc(handle)
 
   handle('update:get-status', 0, () => updater.getStatus())

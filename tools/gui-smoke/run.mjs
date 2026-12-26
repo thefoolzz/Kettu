@@ -7,7 +7,7 @@
 // A release is only made from builds that pass it.
 //
 //   node tools/gui-smoke/run.mjs --app <executable> [--arg <app argument>]... [--locale en|zh-CN]
-//     [--sidebar classic|activity] [--out <folder>] [--no-sandbox]
+//     [--sidebar classic|activity] [--out <folder>] [--no-sandbox] [--bundled-claude]
 //
 // The app gets its own temporary HOME and data folder, a mock keychain and a free debugging port,
 // so it never touches the data of the user or of another Kettu on the machine. On Windows it keeps
@@ -36,6 +36,7 @@ const { values } = parseArgs({
     sidebar: { type: 'string', default: 'classic' },
     out: { type: 'string' },
     'no-sandbox': { type: 'boolean', default: false },
+    'bundled-claude': { type: 'boolean', default: false },
     'settle-ms': { type: 'string', default: '1200' },
     'timeout-ms': { type: 'string', default: '300000' },
   },
@@ -47,6 +48,7 @@ if (!values.app) {
 }
 const locale = values.locale === 'zh-CN' ? 'zh-CN' : 'en'
 const sidebar = values.sidebar === 'activity' ? 'activity' : 'classic'
+const bundledClaude = values['bundled-claude']
 const out = resolve(values.out ?? join('gui-smoke-results', `${locale}-${sidebar}`))
 const onWindows = process.platform === 'win32'
 const settleMs = Number(values['settle-ms'])
@@ -93,6 +95,15 @@ writeFileSync(
     general: { language: locale },
     appearance: { sidebarStyle: sidebar },
     onboarding: { done: false, step: 'welcome' },
+    ...(bundledClaude && sidebar === 'activity'
+      ? {
+          cloud: { enabled: true },
+          disabledAgents: ['claude-code'],
+          addedAgents: [
+            { id: 'claude-code~work', name: 'Work', configDir: join(home, 'work'), created: false },
+          ],
+        }
+      : {}),
     updates: { automatic: 'off' },
   }),
 )
@@ -172,11 +183,41 @@ page.on('console', (message) => {
 })
 
 try {
-  // The settings file turns onboarding on, so the first screen must be its welcome step; the
-  // sidebar renders beneath it before it loads.
-  await page.locator('[data-onboarding-step="welcome"]').waitFor({ timeout: 60_000 })
-  await check('first screen')
-  await walkOnboarding()
+  if (bundledClaude) {
+    const expected = resolve(values.app, '../../Resources/claude-code/claude')
+    await step('first screen: bundled Claude', async () => {
+      await page.locator('[data-kettu-region="composer"]').first().waitFor({ timeout: 60_000 })
+      const agents = await page.evaluate(() =>
+        /** @type {any} */ (window).kettu.agents.request('agents.list'),
+      )
+      const [claude] = agents
+      const cli = claude?.cli?.installed
+      if (
+        agents.length !== 1 ||
+        claude.id !== 'claude-code' ||
+        !claude.registered ||
+        cli?.problem ||
+        cli?.path !== expected
+      )
+        throw new Error('Expected only the bundled Claude Code')
+      if (await page.locator('[data-onboarding-step]').count())
+        throw new Error('Unexpected onboarding')
+      const settings = await page.evaluate(() => /** @type {any} */ (window).kettu.settings.get())
+      if (settings.cloud.enabled || settings.general.defaultAgent !== 'claude-code')
+        throw new Error('Expected local mode with Claude Code as the default')
+    })
+    await step('local profile menu', async () => {
+      await page.locator('[data-ab-item="account"], button.ui-as-user').first().click()
+      await page.locator('.kettu-account').waitFor()
+      await page.keyboard.press('Escape')
+      await page.locator('.kettu-account').waitFor({ state: 'hidden' })
+    })
+  } else {
+    // The sidebar renders beneath the welcome step before it loads.
+    await page.locator('[data-onboarding-step="welcome"]').waitFor({ timeout: 60_000 })
+    await check('first screen')
+    await walkOnboarding()
+  }
   await walkPages()
   await walkMarketplace()
   await walkBotSettings()
@@ -391,6 +432,12 @@ async function walkSettings() {
     .locator('[data-settings-section]')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-settings-section') ?? ''))
   if (ids.length === 0) throw new Error('Settings shows no sections')
+  if (
+    bundledClaude &&
+    ids.some((id) => ['account', 'agents', 'harnesses', 'providers', 'sync'].includes(id))
+  ) {
+    throw new Error('Unexpected account or model management section')
+  }
   for (const id of ids) {
     await step(`settings: ${id}`, async () => {
       // A failed step reloads the window, which closes Settings; open it again first.

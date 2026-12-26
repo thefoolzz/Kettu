@@ -1,5 +1,7 @@
 // Checks the parameters of the artifact and comment calls.
 
+import { isArticleId } from '@shared/article'
+import { CONTENT_ENTRIES } from '@shared/artifact-types'
 import {
   BATCH_ID,
   BATCH_NOTE_CHARS,
@@ -138,6 +140,18 @@ export function commentBody(o: Fields): string {
 
 /** An anchor's file: one of the artifact's HTML files, or a document's Markdown. */
 function anchorPath(o: Fields): string {
+  if (o.blockId !== undefined) {
+    if (
+      !isArticleId(o.blockId) ||
+      o.path !== CONTENT_ENTRIES.article ||
+      o.page !== null ||
+      o.offset !== null ||
+      o.nodes !== undefined ||
+      o.tag === null
+    )
+      throw invalidParams('Invalid article block anchor')
+    return CONTENT_ENTRIES.article
+  }
   return o.path === DOCUMENT_ENTRY ? DOCUMENT_ENTRY : htmlPath(o, 'path')
 }
 
@@ -215,6 +229,7 @@ export function commentAnchor(value: unknown): CommentAnchor {
     offset: o.offset === null ? null : offset(o, 'offset'),
     tag: tag as string | null,
     text: o.text,
+    ...(isArticleId(o.blockId) && { blockId: o.blockId }),
     ...(o.nodes === undefined ? {} : { nodes: anchorNodes(o.nodes) }),
     ...(o.point === undefined ? {} : { point: anchorPoint(o.point) }),
     ...(o.area === undefined ? {} : { area: anchorArea(o.area) }),

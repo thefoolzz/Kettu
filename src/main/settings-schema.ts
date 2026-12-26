@@ -39,6 +39,7 @@ import {
 import { IN_APP_TOAST_DURATIONS } from '@shared/attention-toast'
 import { AUTOFIX_FAILURES_MAX, AUTOFIX_FAILURES_MIN } from '@shared/autofix'
 import { BROWSER_ENGINE_MODES, BROWSER_IDLE_DETACH_MODES } from '@shared/browser'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { PROJECT_SORT_MODES } from '@shared/project-sort'
 import {
   isNotificationSoundPreset,
@@ -4083,7 +4084,8 @@ export function hostSettings(
     hostName: settings.remote.name?.trim() || null,
     initialSetupDone: settings.initialSetup.done,
     agents: structuredClone(settings.agents),
-    addedAgents: structuredClone(settings.addedAgents),
+    // Keep older profiles on disk without registering extra instances in the local build.
+    addedAgents: BUNDLED_CLAUDE ? [] : structuredClone(settings.addedAgents),
     disabledAgents: [...settings.disabledAgents],
     agentOrder: [...settings.agentOrder],
     proxy: structuredClone(settings.proxy),

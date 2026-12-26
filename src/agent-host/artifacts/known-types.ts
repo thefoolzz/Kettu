@@ -34,6 +34,8 @@ export function changesFor(
   device: unknown,
   known: readonly string[] | undefined,
 ): ArtifactChanges | null {
+  if (changes?.kind === 'blocks' && !knows(device, known, 'article'))
+    return { kind: 'files', paths: [CONTENT_ENTRIES.article] }
   return changes?.kind === 'nodes' && !knows(device, known, 'diagram')
     ? { kind: 'files', paths: [CONTENT_ENTRIES.diagram] }
     : changes

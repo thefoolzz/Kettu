@@ -337,7 +337,7 @@ export function TileThumb({
         fallback={whole}
       />
     )
-  } else if (parts && kind === 'document' && dark) {
+  } else if (parts && (kind === 'document' || kind === 'article') && dark) {
     shown = <DarkDocument id={id} version={version} inView={inView} fallback={whole} />
   }
 

@@ -2,12 +2,13 @@
 // reply: `kettu://artifact/<id>`, then `/page/<id>` for a canvas's or a diagram's page, `/frame/<id>` for a canvas
 // frame, `/section/<slug>` for a document's section, `/section/<slug>/<number>-<slug>` for a
 // paragraph of it, `/slide/<number>-<slug>` for a slide,
-// `/node/<page>/<id>` for a node of a diagram's page, `/file/<path>` for a web page's file, or `/range/<sheet>/<range>` for a workbook's cells. A
+// `/node/<page>/<id>` for a node of a diagram's page, `/block/<id>` for an article block, `/file/<path>` for a web page's file, or `/range/<sheet>/<range>` for a workbook's cells. A
 // page's, a frame's and a node's id never change, a section is named by its heading, a slide and a paragraph
 // by their first words as well as their place and a range by its sheet's name, so a link written against one version still
 // finds its place in a later one. Everything needed to tell where a link goes is in it, so a
 // thread resolves it without asking the host.
 
+import { isArticleId } from './article'
 import { artifactPathProblem, isHtmlPath } from './artifact-files'
 import { isSheetName, parseRange } from './artifact-sheet'
 import { isDiagramId } from './diagram/format'
@@ -27,6 +28,8 @@ export type ArtifactPlace =
   | { kind: 'range'; sheet: string; range: string }
   /** A node of a diagram, by its page's id and its own. */
   | { kind: 'node'; page: string; id: string }
+  /** An article block by its stable id. */
+  | { kind: 'block'; id: string }
 
 /**
  * A block of a document's section other than its heading, from 1 in the section, with the slug of
@@ -106,6 +109,8 @@ export function artifactLink(artifactId: string, place: ArtifactPlace | null = n
       return `${base}/range/${encodeURIComponent(place.sheet)}/${place.range}`
     case 'node':
       return `${base}/node/${encodeURIComponent(place.page)}/${encodeURIComponent(place.id)}`
+    case 'block':
+      return `${base}/block/${encodeURIComponent(place.id)}`
   }
 }
 
@@ -150,6 +155,14 @@ export function parseArtifactLink(href: string): ArtifactLocation | null {
       return isDiagramId(page) && isDiagramId(id)
         ? { artifactId, place: { kind: 'node', page, id } }
         : null
+    } catch {
+      return null
+    }
+  }
+  if (parts[1] === 'block' && parts.length === 3) {
+    try {
+      const id = decodeURIComponent(parts[2]!)
+      return isArticleId(id) ? { artifactId, place: { kind: 'block', id } } : null
     } catch {
       return null
     }
@@ -206,6 +219,8 @@ export interface ArtifactOutline {
   sheets?: readonly string[]
   /** A diagram's nodes by their page's id. */
   nodes?: readonly { page: string; id: string; name: string }[]
+  /** An article's blocks by their stable id. */
+  blocks?: readonly { id: string; name: string }[]
 }
 
 /** A place found in a version: what it is called there, and a slide's number in it. */
@@ -217,6 +232,7 @@ export type ResolvedPlace =
   | { kind: 'slide'; number: number; title: string | null }
   | { kind: 'range'; sheet: string; range: string }
   | { kind: 'node'; page: string; id: string; name: string }
+  | { kind: 'block'; id: string; name: string }
 
 /**
  * The place a link names in a version, by what it holds: a page or a frame by its id, a file by its
@@ -253,6 +269,10 @@ export function resolvePlace(place: ArtifactPlace, outline: ArtifactOutline): Re
     case 'node': {
       const node = outline.nodes?.find((n) => n.page === place.page && n.id === place.id)
       return node ? { kind: 'node', page: node.page, id: node.id, name: node.name } : null
+    }
+    case 'block': {
+      const block = outline.blocks?.find((item) => item.id === place.id)
+      return block ? { kind: 'block', id: block.id, name: block.name } : null
     }
     case 'slide': {
       const slides = outline.slides ?? []

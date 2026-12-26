@@ -327,10 +327,10 @@ describe('dedicated global Updates settings section', () => {
   })
 })
 
-describe('24-entry Settings nav regrouping, aliases, and zh-CN Model providers rename (#8599, #8602)', () => {
+describe('Settings nav regrouping, aliases, and zh-CN Model providers rename (#8599, #8602)', () => {
   const caller = { sessionId: 's1', agentId: 'codex' as const, project: '/project' }
 
-  it('lists the exact 24 sections in three blocks and keeps every alias working', () => {
+  it('lists the sections in three blocks and keeps every alias working', () => {
     expect(SETTINGS_SECTIONS).toEqual([
       'general',
       'appearance',
@@ -340,6 +340,7 @@ describe('24-entry Settings nav regrouping, aliases, and zh-CN Model providers r
       'shortcuts',
       'browser',
       'account',
+      'media-accounts',
       'hosts',
       'agents',
       'roles',
@@ -357,7 +358,7 @@ describe('24-entry Settings nav regrouping, aliases, and zh-CN Model providers r
       'updates',
       'about',
     ])
-    expect(SETTINGS_SECTIONS).toHaveLength(24)
+    expect(SETTINGS_SECTIONS).toHaveLength(25)
 
     expect(Object.hasOwn(SETTINGS_PARTS, 'hosts')).toBe(false)
     expect(Object.hasOwn(SETTINGS_PARTS, 'ssh-servers')).toBe(false)

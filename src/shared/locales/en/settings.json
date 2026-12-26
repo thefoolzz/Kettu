@@ -17,6 +17,7 @@
     "git": "Git",
     "notifications": "Notifications",
     "account": "Account",
+    "media-accounts": "Media accounts",
     "sync": "Cloud sync",
     "advanced": "Advanced",
     "about": "About",
@@ -2101,6 +2102,7 @@
     "harness": "Harness",
     "signInRow": "Sign-in",
     "signInRowHint": "The harness signs in itself, in a terminal; Kettu never sees the credentials.",
+    "bundledSignInHint": "Sign in to Claude Code to use your Claude account.",
     "signInAgain": "Sign in again in terminal",
     "antigravity": {
       "addDescription": "Each agent gets its own isolated directory, sign-in state and quota.",
@@ -2386,6 +2388,7 @@
       "keywords": "idle release memory process limit prompt cache Claude Code Google Antigravity Codebuddy Pi DeepSeek",
       "release": {
         "name": "Release idle sessions’ agents",
+        "bundled": "Stop idle Claude Code processes to free memory. Your next message restarts the process, so the first reply may take a few seconds longer. Running tasks are unaffected.",
         "description": "Ending an idle session’s agent process frees memory. Your next message brings it back, and its first reply comes a few seconds later. Sessions with running work are not affected. The times apply to every agent. A limit on idle processes counts only Claude Code, Google Antigravity, Codebuddy Code, Pi and DeepSeek Harness.",
         "auto": "Auto",
         "custom": "Custom",
@@ -2413,6 +2416,7 @@
         "description": "Beyond it, the session used least recently is released first.",
         "none": "No limit"
       },
+      "bundledCacheNote": "Both time limits end no later than the expiry of the Claude Code session’s prompt cache.",
       "cacheNote": "With Claude Code, neither time waits past a session’s prompt cache, after which its next turn writes the cache again anyway. Other agents do not report how long their cache lasts, so they follow the times as set.",
       "never": "Idle sessions keep their agent. Archiving, deleting, switching agent and quitting Kettu still end it.",
       "compact": {
@@ -2902,7 +2906,11 @@
       "contact": "Contact us"
     }
   },
+  "mediaAccounts": {
+    "keywords": "media accounts sign in link wechat official accounts xiaohongshu rednote douyin drafts publish"
+  },
   "pages": {
+    "media-accounts": "Sign-ins stay on this computer. You can add multiple accounts for each platform.",
     "general": "Interface language, how Kettu starts, and window behavior.",
     "conversation": "The composer, how messages show, session titles, the board and questions.",
     "conversation_web": "The composer, how messages show, session titles, the board and questions. Titles, suggestions, reply cards, thinking translation, and archiving apply to {{host}}.",
@@ -2921,6 +2929,7 @@
     "advanced": "Network proxy and diagnostics.",
     "advanced_web": "Network proxy and diagnostics on {{host}}.",
     "updates": "Manage Kettu and agent harness updates across this computer and paired computers, plus update preferences.",
+    "bundledUpdates": "Claude Code is updated with the local test build.",
     "updates_web": "View Kettu version and update status on {{host}}.",
     "about": "Kettu’s version, repository and how to reach us.",
     "archived": "Off the sidebar but kept. Restore a project, workflow or session to put it back where it was.",

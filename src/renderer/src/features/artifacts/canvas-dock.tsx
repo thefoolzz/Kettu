@@ -310,6 +310,7 @@ export function CanvasTools({
     where: string
     first: boolean
     last: boolean
+    projected: boolean
     onStep: (step: 1 | -1) => void
     onBack: () => void
   } | null
@@ -500,8 +501,15 @@ export function CanvasTools({
           id: 'back',
           group: 'back',
           node: (
-            <DockButton label={t('frame.back')} onClick={opened.onBack}>
-              {tier === 'narrow' ? t('frame.backShort') : t('frame.back')}
+            <DockButton
+              label={t(opened.projected ? 'canvas.backToCanvas' : 'frame.back')}
+              onClick={opened.onBack}
+            >
+              {opened.projected
+                ? t('canvas.backToCanvas')
+                : tier === 'narrow'
+                  ? t('frame.backShort')
+                  : t('frame.back')}
               {tier === 'wide' && <Kbd>Esc</Kbd>}
             </DockButton>
           ),

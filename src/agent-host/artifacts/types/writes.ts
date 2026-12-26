@@ -3,7 +3,7 @@
 
 import { isImagePath } from '@shared/artifact-document'
 import { INLINE_FILE_BYTES, VERSION_BYTES } from '@shared/artifact-files'
-import { compareDecks, compareDocuments } from '@shared/artifact-changes'
+import { compareArticles, compareDecks, compareDocuments } from '@shared/artifact-changes'
 import type { ArtifactPiece } from '@shared/artifacts'
 import { parseDeck } from '@shared/artifact-slides'
 import { compareDiagrams } from '@shared/diagram/changes'
@@ -123,6 +123,10 @@ function touches(
   before: string,
   after: string,
 ): (piece: ArtifactPiece) => boolean {
+  if (type === 'article') {
+    const ids = new Set(compareArticles(before, after).map((b) => b.id))
+    return (piece) => piece.kind === 'block' && ids.has(piece.id)
+  }
   if (type === 'document') {
     const slugs = new Set(compareDocuments(before, after).sections.map((s) => s.slug ?? ''))
     return (piece) => piece.kind === 'section' && slugs.has(piece.slug)

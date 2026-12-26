@@ -1,0 +1,359 @@
+import { randomUUID } from 'node:crypto'
+import type { ArticleChannelName } from '@shared/article'
+import {
+  blocksDelivery,
+  mediaActions,
+  type MediaAccount,
+  type MediaDelivery,
+  type MediaExecutor,
+  type MediaJob,
+  type MediaLogin,
+  type MediaLoginResult,
+  type MediaOutcome,
+  type MediaReceipt,
+  type MediaReview,
+  type MediaSelection,
+  type MediaStage,
+} from '@shared/media-publishing'
+import { cachedAvatar } from './avatar'
+import { canReconcile, checkedOutcome, closedEditor, stages } from './lifecycle'
+import { snapshot, type ArticleSource, type MediaPost } from './source'
+import { MediaStore, type Binding } from './store'
+import { receiptFor } from './validation'
+
+export type Identity = Pick<Binding, 'identity' | 'name' | 'avatar'>
+export type Advance = (stage: Exclude<MediaStage, 'preparing'>) => Promise<void>
+
+export interface DeliveryEvents {
+  advance: Advance
+  editorClosed(): void
+  receiptReady(receipt: MediaReceipt): Promise<boolean>
+}
+
+export interface MediaProvider<E extends MediaExecutor> {
+  readonly executor: E
+  login(
+    platform: ArticleChannelName,
+    profile: string,
+  ): Promise<Identity | 'cancelled' | 'unavailable'>
+  forget(profile: string): Promise<void>
+  open(account: Binding, delivery?: MediaDelivery): Promise<Identity | undefined>
+  execute(
+    account: Binding,
+    job: MediaJob,
+    post: MediaPost,
+    events: DeliveryEvents,
+  ): Promise<MediaOutcome>
+  reconcile(account: Binding, job: MediaJob): Promise<MediaReceipt | null>
+  openEditor(deliveryId: string): boolean
+}
+
+function accountInfo({ id, platform, name, avatar, status }: Binding): MediaAccount {
+  return { id, platform, name, avatar, status }
+}
+
+interface Review {
+  id: string
+  sourceKey: string
+  selection: MediaSelection
+  accounts: Binding[]
+  expires: number
+}
+
+type Source = (id: string, version: number) => Promise<ArticleSource | null>
+
+function check(selection: MediaSelection, accounts: Binding[], deliveries: MediaDelivery[]) {
+  const matched: Binding[] = []
+  for (const target of selection.targets) {
+    if (!mediaActions(target.platform).includes(target.action)) return 'blocked'
+    const account = accounts.find((a) => a.id === target.accountId)
+    if (!account || account.platform !== target.platform || account.status !== 'connected')
+      return 'changed'
+    for (const row of deliveries) {
+      if (row.accountId !== account.id) continue
+      if (
+        row.articleId === selection.articleId &&
+        row.version === selection.version &&
+        blocksDelivery(row.result)
+      )
+        return 'blocked'
+      if (row.result === 'running' || row.result === 'editor_ready') return 'busy'
+    }
+    matched.push(account)
+  }
+  return matched
+}
+
+export class PublishingService {
+  private readonly reviews = new Map<number, Review>()
+  private signingIn = false
+
+  constructor(
+    private readonly store: MediaStore,
+    private readonly provider: MediaProvider<MediaExecutor>,
+    private readonly source: Source,
+  ) {}
+
+  accounts() {
+    return this.store.run((state) => state.accounts.map(accountInfo))
+  }
+
+  async login(request: MediaLogin): Promise<MediaLoginResult> {
+    if (this.signingIn) return { state: 'busy' }
+    this.signingIn = true
+    const profile = randomUUID()
+    let kept = false
+    try {
+      const original =
+        request.kind === 'reconnect'
+          ? await this.store.run((state) => state.accounts.find((a) => a.id === request.accountId))
+          : undefined
+      const platform = request.kind === 'add' ? request.platform : original?.platform
+      if (!platform) return { state: 'unavailable' }
+      const signedIn = await this.provider.login(platform, profile)
+      if (typeof signedIn === 'string') return { state: signedIn }
+      if (original && original.identity !== signedIn.identity) return { state: 'identity_mismatch' }
+      let replaced: string | undefined
+      const outcome = await this.store.run<MediaLoginResult>((state) => {
+        const existing = state.accounts.find(
+          (a) => a.platform === platform && a.identity === signedIn.identity,
+        )
+        if (original && existing?.profile !== original.profile) return { state: 'unavailable' }
+        if (
+          existing &&
+          state.deliveries.some(
+            (d) =>
+              d.accountId === existing.id &&
+              (d.result === 'running' || d.result === 'editor_ready'),
+          )
+        )
+          return { state: 'busy' }
+        const account: Binding = {
+          id: existing?.id ?? randomUUID(),
+          profile,
+          platform,
+          identity: signedIn.identity,
+          name: signedIn.name,
+          avatar: cachedAvatar(signedIn.avatar) ?? existing?.avatar ?? null,
+          status: 'connected',
+        }
+        if (existing) {
+          replaced = existing.profile
+          Object.assign(existing, account)
+        } else state.accounts.push(account)
+        return {
+          state: existing && !original ? 'existing' : 'connected',
+          account: accountInfo(account),
+        }
+      }, true)
+      kept = 'account' in outcome
+      if (replaced) await this.provider.forget(replaced)
+      return outcome
+    } finally {
+      this.signingIn = false
+      if (!kept) await this.provider.forget(profile)
+    }
+  }
+
+  async remove(id: string) {
+    const removed = await this.store.run((state) => {
+      if (state.deliveries.some((d) => d.accountId === id && d.result === 'running'))
+        throw new Error('Account in use')
+      const account = state.accounts.find((a) => a.id === id)
+      state.accounts = state.accounts.filter((a) => a.id !== id)
+      for (const row of state.deliveries)
+        if (row.accountId === id && row.result === 'editor_ready')
+          row.result = closedEditor(row.action)
+      return account
+    }, true)
+    if (removed) await this.provider.forget(removed.profile)
+  }
+
+  async openAccount(id: string) {
+    // Start on the checked partition, then release the queue while the dashboard loads.
+    const { account, dashboard } = await this.store.run(({ accounts, deliveries }) => {
+      const account = accounts.find((a) => a.id === id)
+      if (!account || deliveries.some((d) => d.accountId === id && d.result === 'running'))
+        throw new Error('Account unavailable')
+      return { account, dashboard: this.provider.open(account) }
+    })
+    const user = await dashboard
+    if (!user || user.identity !== account.identity) return
+    const avatar = cachedAvatar(user.avatar)
+    if (!avatar || avatar === account.avatar) return
+    await this.store.run(({ accounts }) => {
+      const current = accounts.find((a) => a.id === id && a.profile === account.profile)
+      if (current) current.avatar = avatar
+    }, true)
+  }
+
+  review(owner: number, selection: MediaSelection): Promise<MediaReview> {
+    return this.store.run(async (state) => {
+      this.reviews.delete(owner)
+      const accounts = check(selection, state.accounts, state.deliveries)
+      if (!Array.isArray(accounts)) return { state: accounts }
+      const source = await this.source(selection.articleId, selection.version)
+      if (!source) return { state: 'changed' }
+      const id = randomUUID()
+      this.reviews.set(owner, {
+        id,
+        accounts,
+        sourceKey: source.key,
+        selection,
+        expires: Date.now() + 10 * 60_000,
+      })
+      return { state: 'ready', id }
+    })
+  }
+
+  async confirm(owner: number, id: string) {
+    const work = await this.store.run(async (state) => {
+      if (state.deliveries.some((d) => d.reviewId === id)) return 'accepted' as const
+      const review = this.reviews.get(owner)
+      if (!review || review.id !== id || review.expires < Date.now()) return 'changed' as const
+      this.reviews.delete(owner)
+      const { selection } = review
+      const accounts = check(selection, state.accounts, state.deliveries)
+      if (!Array.isArray(accounts)) return accounts
+      if (accounts.some((a, i) => a.profile !== review.accounts[i]!.profile))
+        return 'changed' as const
+      const { articleId, version, targets } = selection
+      const source = await this.source(articleId, version)
+      if (!source || source.key !== review.sourceKey) return 'changed' as const
+      const posts = await snapshot(source, new Set(targets.map((t) => t.platform)))
+      if ((await this.source(articleId, version))?.key !== review.sourceKey)
+        return 'changed' as const
+      const jobs = targets.map((target, i): MediaJob => ({
+        ...target,
+        id: randomUUID(),
+        reviewId: id,
+        articleId,
+        version,
+        createdAt: Date.now(),
+        name: accounts[i]!.name,
+      }))
+      const rows = jobs.map((job): MediaDelivery =>
+        posts.get(job.platform)
+          ? { ...job, result: 'running', stage: 'preparing' }
+          : { ...job, result: 'invalid_content' },
+      )
+      state.deliveries.unshift(...rows)
+      return { jobs, accounts, posts }
+    }, true)
+    if (typeof work === 'string') return work
+    // All rows are durable before the first editor opens. One failed target cannot replay siblings.
+    void this.dispatch(work.jobs, work.accounts, work.posts)
+    return 'accepted' as const
+  }
+
+  private events(job: MediaJob, profile: string): DeliveryEvents {
+    return {
+      advance: (stage) =>
+        this.store.run(({ deliveries }) => {
+          const row = deliveries.find((d) => d.id === job.id)
+          if (!row || row.result !== 'running') throw new Error('Inactive delivery')
+          const steps = stages[job.action]
+          if (steps[steps.indexOf(row.stage) + 1] !== stage)
+            throw new Error('Invalid delivery transition')
+          row.stage = stage
+        }, true),
+      editorClosed: () => {
+        void this.editorClosed(job.id).catch(() => {})
+      },
+      receiptReady: (receipt) => this.recordReceipt(job.id, profile, receipt),
+    }
+  }
+
+  private async dispatch(
+    jobs: MediaJob[],
+    accounts: Binding[],
+    posts: Map<ArticleChannelName, MediaPost | null>,
+  ) {
+    for (const [index, job] of jobs.entries()) {
+      const post = posts.get(job.platform)
+      if (!post) continue
+      const binding = accounts[index]!
+      const outcome = await this.provider
+        .execute(binding, job, post, this.events(job, binding.profile))
+        .catch(() => null)
+      await this.store
+        .run((state) => {
+          const at = state.deliveries.findIndex((d) => d.id === job.id)
+          const entry = state.deliveries[at]
+          if (!entry || entry.result !== 'running') return
+          const receipt = checkedOutcome(job.action, entry.stage, outcome)
+          state.deliveries[at] = { ...job, ...receipt }
+          const account = state.accounts.find((a) => a.id === job.accountId)
+          if (account && receipt.result === 'expired') account.status = 'expired'
+        }, true)
+        .catch(() => {
+          // The durable running row remains a barrier if even the receipt could not be stored.
+        })
+    }
+  }
+
+  history(articleId: string) {
+    return this.store.run((state) => state.deliveries.filter((d) => d.articleId === articleId))
+  }
+
+  private async editorClosed(id: string) {
+    await this.store.run((state) => {
+      const row = state.deliveries.find((d) => d.id === id)
+      if (row?.result === 'editor_ready') row.result = closedEditor(row.action)
+    }, true)
+  }
+
+  async openEditor(id: string) {
+    const ready = await this.store.run((state) =>
+      state.deliveries.some((d) => d.id === id && d.result === 'editor_ready'),
+    )
+    if (!ready) return false
+    if (this.provider.openEditor(id)) return true
+    await this.editorClosed(id)
+    return false
+  }
+
+  private async reconcile(id: string): Promise<boolean> {
+    const pending = await this.store.run(({ accounts, deliveries }) => {
+      const row = deliveries.find((d) => d.id === id)
+      if (!row || !canReconcile(row)) return
+      const account = accounts.find((a) => a.id === row.accountId && a.platform === row.platform)
+      if (account) return { account, row }
+    })
+    if (!pending) return false
+    const { account, row: job } = pending
+    const receipt = await this.provider.reconcile(account, job)
+    return receipt ? this.recordReceipt(id, account.profile, receipt) : false
+  }
+
+  // The original editor may show a receipt only once. Never read it again to persist it.
+  private recordReceipt(id: string, profile: string, value: MediaReceipt) {
+    return this.store.run(({ accounts, deliveries }) => {
+      const index = deliveries.findIndex((d) => d.id === id)
+      const row = deliveries[index]
+      if (
+        !row ||
+        !canReconcile(row) ||
+        !accounts.some(
+          (a) => a.id === row.accountId && a.platform === row.platform && a.profile === profile,
+        )
+      )
+        return false
+      const receipt = receiptFor(row.action, value)
+      if (!receipt) return false
+      deliveries[index] = { ...row, ...receipt }
+      return true
+    }, true)
+  }
+
+  async verify(id: string) {
+    if (await this.reconcile(id)) return
+    await this.store.run(({ accounts, deliveries }) => {
+      const row = deliveries.find((d) => d.id === id)
+      const account = accounts.find((a) => a.id === row?.accountId)
+      if (!account || !row || !['unknown', 'submitted', 'draft_saved'].includes(row.result))
+        throw new Error('Receipt unavailable')
+      return this.provider.open(account, row)
+    })
+  }
+}

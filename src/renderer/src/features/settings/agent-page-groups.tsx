@@ -36,6 +36,7 @@ import {
   readHostAgentOptions,
   useAgentOptionsStore,
 } from '@renderer/stores/agent-options'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { useHostScope } from '@renderer/stores/host-scope'
 import { hostOfSession, useSessionsStore } from '@renderer/stores/sessions'
 import {
@@ -149,7 +150,7 @@ export function RunGroup({ status }: { status: AgentStatus }) {
     <section className="k-group" aria-label={t('agents.runGroup')}>
       <GroupLabel group={{ id: 'run', label: t('agents.runGroup') }} />
       <RowGroup>
-        {plugin ? (
+        {BUNDLED_CLAUDE ? null : plugin ? (
           <RowFrame
             text={<RowText name={t('agents.plugin')} description={t('agents.pluginNote')} />}
           >

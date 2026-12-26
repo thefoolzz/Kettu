@@ -30,6 +30,8 @@ export function changeNames(changes: ArtifactChanges): string[] {
       return changes.nodes.map((n) => n.name)
     case 'ranges':
       return changes.ranges.map((r) => `${r.sheet} ${r.range}`)
+    case 'blocks':
+      return changes.blocks.map((block) => block.summary || block.id)
   }
 }
 

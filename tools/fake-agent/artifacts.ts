@@ -265,6 +265,14 @@ async function editOf(
       ? { old_text: `"${words}"`, new_text: `"${words}, and now it says a little more"` }
       : null
   }
+  if (type === 'article') {
+    const block = (JSON.parse(text) as { blocks: { type: string; text?: string }[] }).blocks.find(
+      (b) => b.type === 'paragraph',
+    )
+    return block?.text
+      ? { old_text: JSON.stringify(block.text), new_text: JSON.stringify(block.text + ' Revised.') }
+      : null
+  }
   if (type === 'diagram') return diagramEdit(text)
   if (type === 'sheet') {
     const m = /"([A-Z]+)(\d+)": \{\s*"v": (\d+),[^}]*\},\s*"([A-Z]+)\2": \{\s*"v": (\d+)/.exec(text)
@@ -319,6 +327,7 @@ async function folderCall(
     spec.type === 'document' ||
     spec.type === 'slides' ||
     spec.type === 'sheet' ||
+    spec.type === 'article' ||
     spec.type === 'diagram'
   ) {
     return { name: 'create_artifact_from_type', args: { type: spec.type, title, files } }

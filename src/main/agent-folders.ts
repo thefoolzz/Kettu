@@ -19,6 +19,7 @@ import {
 import os from 'node:os'
 import { join, relative, isAbsolute } from 'node:path'
 import { detachSharedAgyConfig, ensureSharedAgyConfig } from '@shared/antigravity-config-link'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import type { AddedAgent } from '@shared/settings'
 import {
   addedAgentId,
@@ -121,7 +122,7 @@ export class AgentFolders {
    * Resolves to the new agent's id.
    */
   async add(harness: unknown, name: unknown, folder: unknown, options?: unknown): Promise<AgentId> {
-    if (!isHarnessId(harness) || !MULTI_AGENT_HARNESSES.includes(harness)) {
+    if (BUNDLED_CLAUDE || !isHarnessId(harness) || !MULTI_AGENT_HARNESSES.includes(harness)) {
       throw new SettingsError(`Agents cannot be added to "${String(harness)}"`)
     }
     let sharedConfig = false

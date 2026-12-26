@@ -10,6 +10,7 @@ import type { SectionDef } from './model'
  */
 const LEFT_OUT: Partial<Record<SectionDef['id'], readonly string[] | 'all'>> = {
   browser: ['open-links-in', 'clear-data'],
+  'media-accounts': 'all',
   // Kettu's cloud is switched on the computer itself.
   account: [
     ...(isHosted ? [] : ['plan', 'devices', 'storage', 'points', 'subscription', 'account-footer']),

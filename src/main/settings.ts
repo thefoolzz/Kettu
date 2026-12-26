@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { join } from 'node:path'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import {
   FIGMA_LOCAL_MCP_URL,
   FIGMA_MCP_ID,
@@ -189,6 +190,24 @@ async function migrateAgentRegistration(
   settings.agentRegistrationVersion = 1
 }
 
+function desktopSettings(settings: SettingsFile): SettingsFile {
+  if (!BUNDLED_CLAUDE) return settings
+  const claude = { ...settings.agents['claude-code'], enabled: true, autoUpdate: false as const }
+  delete claude.binaryPath
+  delete claude.uninstalled
+  delete claude.hidden
+  return {
+    ...settings,
+    initialSetup: { done: true },
+    onboarding: { done: true, step: 'welcome' },
+    cloud: { ...settings.cloud, enabled: false },
+    general: { ...settings.general, defaultAgent: 'claude-code', autoSwitchAccountOnLimit: false },
+    agents: { ...settings.agents, 'claude-code': claude },
+    disabledAgents: settings.disabledAgents.filter((id) => id !== 'claude-code'),
+    updates: { ...settings.updates, checkAgents: false },
+  }
+}
+
 /** Owns settings.json: read once at startup, validated on every change, written atomically. */
 export class SettingsStore {
   private readonly listeners = new Set<SettingsListener>()
@@ -204,6 +223,7 @@ export class SettingsStore {
     private savedListen: DirectListen | undefined,
     private readOnlyFile = false,
   ) {
+    this.current = desktopSettings(current)
     this.listenWriter = writer && new JsonFileWriter(directListenPath(dataPath), log)
     this.saveListen()
   }
@@ -647,7 +667,8 @@ export class SettingsStore {
     await Promise.all([this.writer?.flush(options), this.listenWriter?.flush(options)])
   }
 
-  private replace(next: SettingsFile): SettingsFile {
+  private replace(settings: SettingsFile): SettingsFile {
+    const next = desktopSettings(settings)
     const changed = changedSections(this.current, next)
     if (changed.size === 0) return this.current
     this.current = next

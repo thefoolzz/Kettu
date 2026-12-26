@@ -17,6 +17,7 @@
     "git": "Git",
     "notifications": "通知",
     "account": "账号",
+    "media-accounts": "媒体账号",
     "sync": "云同步",
     "advanced": "高级",
     "about": "关于",
@@ -2090,6 +2091,7 @@
     "harness": "Harness",
     "signInRow": "登录",
     "signInRowHint": "由 Harness 自己在终端里登录，Kettu 不经手凭据。",
+    "bundledSignInHint": "使用 Claude 账号时，登录 Claude Code。",
     "signInAgain": "在终端中重新登录",
     "antigravity": {
       "addDescription": "每个智能体拥有专属隔离目录、登录态与额度，互不串扰。",
@@ -2371,6 +2373,7 @@
       "keywords": "空闲 释放 内存 进程 上限 prompt cache Claude Code Google Antigravity Codebuddy Pi DeepSeek",
       "release": {
         "name": "释放空闲会话的智能体",
+        "bundled": "结束空闲的 Claude Code 进程以节省内存。下次发消息时会自动恢复，首条回复可能慢几秒。正在执行的任务不受影响。",
         "description": "释放会结束空闲会话的智能体进程来省内存，下次发消息时接回，第一句回复会晚几秒。在跑工作的会话不受影响。释放时间对所有智能体生效；空闲进程的上限只计 Claude Code、Google Antigravity、Codebuddy Code、Pi 和 DeepSeek Harness。",
         "auto": "自动",
         "custom": "自定义",
@@ -2398,6 +2401,7 @@
         "description": "超过时先释放最久没用的会话。",
         "none": "不限"
       },
+      "bundledCacheNote": "这两个时长都不会超过 Claude Code 当前会话的提示缓存有效期。",
       "cacheNote": "使用 Claude Code 时，两个时长都不超过会话的 prompt cache 过期：过期后下一轮本来就要重新写入缓存。其他智能体不提供缓存时长，按设置的时长释放。",
       "never": "空闲的会话一直留着智能体，只在归档、删除、换智能体和退出时结束。",
       "compact": {
@@ -2880,7 +2884,11 @@
       "contact": "联系我们"
     }
   },
+  "mediaAccounts": {
+    "keywords": "微信 公众号 小红书 抖音 媒体 绑定 登录 图文 草稿 发布"
+  },
   "pages": {
+    "media-accounts": "登录信息只保存在这台电脑上。每个平台可添加多个账号。",
     "general": "界面语言、Kettu 怎么启动，以及窗口的行为。",
     "conversation": "输入框、消息怎么显示、会话标题、看板和问答。",
     "conversation_web": "输入框、消息怎么显示、会话标题、看板和问答。标题、建议、回复卡片、思考翻译和自动归档作用于 {{host}}。",
@@ -2899,6 +2907,7 @@
     "advanced": "网络代理和诊断。",
     "advanced_web": "{{host}} 的网络代理和诊断。",
     "updates": "管理本机与已配对电脑的 Kettu 及智能体 Harness 更新，以及自动更新偏好。",
+    "bundledUpdates": "Claude Code 随本地测试版一起更新。",
     "updates_web": "查看 {{host}} 的 Kettu 版本与更新状态。",
     "about": "Kettu 的版本、代码仓库和联系方式。",
     "archived": "从侧边栏移走但仍保留。恢复项目、工作流或会话即可放回原处。",

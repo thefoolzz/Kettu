@@ -7,6 +7,7 @@ import { isFullAccessMode, isUnrestrictedSandboxMode, takesOptionalPermissionMod
 import { IN_APP_TOAST_DURATIONS } from './attention-toast'
 import { AUTOFIX_FAILURES_MAX, AUTOFIX_FAILURES_MIN } from './autofix'
 import { takesAutoCompact, takesKettuAutoCompact } from './auto-compact'
+import { BUNDLED_CLAUDE, bundledSetting } from './bundled-claude'
 import {
   CLOSE_BEHAVIORS,
   chooseCloseBehavior,
@@ -25,6 +26,7 @@ import {
 } from './notification-sounds'
 import type { Platform } from './platform'
 import type { PluginSetting } from './plugin-settings'
+import { accountEntries } from './settings-catalog-accounts'
 import { pluginSettingEntries } from './settings-catalog-plugins'
 import { remoteDesktopEntries } from './settings-catalog-remote-desktop'
 import { replyCardEntries } from './settings-catalog-reply-cards'
@@ -866,9 +868,9 @@ const ENTRIES = {
     ...flag('cloud', 'enabled', (file) => file.cloud.enabled),
   },
   'general.marketplace-catalog': {
-    section: 'account',
+    section: BUNDLED_CLAUDE ? 'general' : 'account',
     row: 'marketplace-catalog',
-    group: 'general.groups.cloud',
+    group: BUNDLED_CLAUDE ? 'sections.marketplace' : 'general.groups.cloud',
     name: 'general.marketplaceCatalog.name',
     description: 'general.marketplaceCatalog.description',
     keywords: 'general.marketplaceCatalog.keywords',
@@ -1701,68 +1703,7 @@ const ENTRIES = {
     on: (ctx) => ctx.plugins.length > 0,
   },
 
-  // ---- Account
-  'account.account': {
-    section: 'account',
-    row: 'account',
-    name: 'account.name',
-    description: 'account.description',
-    keywords: 'account.keywords',
-    part: 'desktop',
-    kind: 'info',
-    on: (ctx) => ctx.desktop && ctx.cloud,
-  },
-  'account.devices': {
-    section: 'account',
-    row: 'devices',
-    name: 'account.devices.name',
-    description: 'account.devices.description',
-    keywords: 'account.devices.keywords',
-    part: 'desktop',
-    kind: 'info',
-    on: (ctx) => ctx.desktop && ctx.cloud,
-  },
-  'account.storage': {
-    section: 'account',
-    row: 'storage',
-    group: 'account.groups.storage',
-    name: 'account.storage.name',
-    description: 'account.storage.description',
-    keywords: 'account.storage.keywords',
-    part: 'desktop',
-    kind: 'info',
-    on: (ctx) => ctx.desktop && ctx.cloud,
-  },
-  'account.points': {
-    section: 'account',
-    row: 'points',
-    name: 'account.points.name',
-    description: 'account.points.description',
-    keywords: 'account.points.keywords',
-    part: 'desktop',
-    kind: 'info',
-    on: (ctx) => ctx.desktop && ctx.cloud,
-  },
-  'account.subscription': {
-    section: 'account',
-    row: 'subscription',
-    name: 'account.subscription.name',
-    description: 'account.subscription.description',
-    keywords: 'account.subscription.keywords',
-    part: 'desktop',
-    kind: 'info',
-    on: (ctx) => ctx.desktop && ctx.cloud,
-  },
-  'account.sync': {
-    section: 'account',
-    row: 'sync',
-    name: 'sections.sync',
-    description: 'pages.sync',
-    keywords: 'sync.keywords',
-    part: 'desktop',
-    kind: 'action',
-    on: (ctx) => ctx.desktop,
-  },
+  ...accountEntries,
 
   // ---- Cloud Sync
   'sync.master': {
@@ -2844,7 +2785,7 @@ const ENTRIES = {
     row: 'idle-release',
     group: 'agents.idle.group',
     name: 'agents.idle.release.name',
-    description: 'agents.idle.release.description',
+    description: BUNDLED_CLAUDE ? 'agents.idle.release.bundled' : 'agents.idle.release.description',
     keywords: 'agents.idle.keywords',
     part: 'host',
     access: 'change',
@@ -4401,6 +4342,7 @@ export function parseToolId(value: string): { id: SettingId; item: string | null
 
 /** Whether the host has the row: its part applies there, and it is on for its system and item. */
 export function present(entry: CatalogEntry, ctx: CatalogContext, item: string | null): boolean {
+  if (BUNDLED_CLAUDE && !bundledSetting(entry)) return false
   if (entry.part === 'desktop' && !ctx.desktop) return false
   if (!onSystem(entry, ctx.platform)) return false
   return entry.on?.(ctx, item) ?? true

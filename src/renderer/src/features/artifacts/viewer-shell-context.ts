@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from 're
 import type { SideCards, SideRoom } from '@shared/artifact-fit'
 import { createBarSaveTracker, resolveBarSave } from '@shared/bar-save'
 import type { MenuItem } from '@renderer/components/affect/app-shell'
+import type { ArtifactKind } from './model'
 import type { SaveState } from './tool-parts'
 
 /**
@@ -107,7 +108,7 @@ export const NO_SHELL: ShellValue = {
 
 export interface DockCommentState {
   mode: 'view' | 'comment' | 'edit'
-  kind: 'canvas' | 'diagram' | 'document' | 'slides' | 'sheet' | 'web' | null
+  kind: ArtifactKind | null
   hasDrafts: boolean
   control: ReactNode
 }

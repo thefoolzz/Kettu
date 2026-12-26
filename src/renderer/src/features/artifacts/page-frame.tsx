@@ -37,6 +37,7 @@ export function PageFrame({
   since,
   className,
   editor,
+  link,
   scale = 1,
   cover,
   onReady,
@@ -54,6 +55,8 @@ export function PageFrame({
   className?: string
   /** Select and comment mode, where the viewer or the pane shows them. */
   editor?: ArtifactEditor
+  /** A type viewer with its own block selection and comment pins. */
+  link?: FrameLink
   /** How much a transform above the frame scales it, so a pick lands where the pointer is. */
   scale?: number
   /** The artifact whose picture covers the wait; false where the one holding the frame shows it. */
@@ -83,8 +86,8 @@ export function PageFrame({
   // tracking, follow wheel/drag stop, and port transport still work there too.
   const needStandalone = (trackScroll || followControl.following) && !editor
   const standaloneLink = useMemo(
-    () => (needStandalone ? new FrameLink(origin, () => {}) : null),
-    [needStandalone, origin],
+    () => link ?? (needStandalone ? new FrameLink(origin, () => {}) : null),
+    [link, needStandalone, origin],
   )
   const activeLink = driven.frame?.link ?? standaloneLink
   useFrameFollowStop(activeLink)

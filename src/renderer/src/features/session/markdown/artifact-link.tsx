@@ -46,6 +46,7 @@ const PLACE_KIND = {
   file: 'web',
   range: 'sheet',
   node: 'diagram',
+  block: 'article',
 } as const
 
 /**
@@ -127,7 +128,10 @@ export function ArtifactLink({
   }
 
   const name =
-    resolved?.kind === 'frame' || resolved?.kind === 'page' || resolved?.kind === 'node'
+    resolved?.kind === 'frame' ||
+    resolved?.kind === 'page' ||
+    resolved?.kind === 'node' ||
+    resolved?.kind === 'block'
       ? resolved.name
       : resolved?.kind === 'section'
         ? resolved.heading

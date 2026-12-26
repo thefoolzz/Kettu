@@ -38,6 +38,7 @@ type ScrollListener = (report: PageScrollReport) => void
 type FollowMovedListener = () => void
 type DocListener = (report: DocReport) => void
 type DeckListener = (report: DeckReport) => void
+type ArticleListener = (report: NonNullable<SelectMessage['article']>) => void
 type BookListener = (report: BookReport) => void
 type RuntimeRelay = (url: string, port: MessagePort) => () => void
 
@@ -62,6 +63,7 @@ const channels = new Map<
     followMoved: () => FollowMovedListener | null
     doc: () => DocListener | null
     deck: () => DeckListener | null
+    article: () => ArticleListener | null
     book: () => BookListener | null
   }
 >()
@@ -77,6 +79,7 @@ function deliver(origin: string, message: SelectMessage): void {
   else if (message.moved) entry.followMoved()?.()
   else if (message.doc) entry.doc()?.(message.doc)
   else if (message.deck) entry.deck()?.(message.deck)
+  else if (message.article) entry.article()?.(message.article)
   else if (message.book) entry.book()?.(message.book)
   else
     entry.listener(message.selection, {
@@ -119,6 +122,7 @@ type Sticky =
   | 'select-follow'
   | 'select-doc'
   | 'select-deck'
+  | 'select-article'
   | 'select-book'
   | 'select-diagrams'
   | 'params'
@@ -147,6 +151,7 @@ export class FrameLink {
   private onFollowMoved: FollowMovedListener | null = null
   private onDoc: DocListener | null = null
   private onDeck: DeckListener | null = null
+  private onArticle: ArticleListener | null = null
   private onBook: BookListener | null = null
 
   /** `origin` is the artifact's URL as `artifact:open` gave it, without its last slash. */
@@ -315,6 +320,7 @@ export class FrameLink {
       followMoved: () => this.onFollowMoved,
       doc: () => this.onDoc,
       deck: () => this.onDeck,
+      article: () => this.onArticle,
       book: () => this.onBook,
     })
     listen()
@@ -404,6 +410,10 @@ export class FrameLink {
     this.onDeck = listener
   }
 
+  articles(listener: ArticleListener | null): void {
+    this.onArticle = listener
+  }
+
   /** Takes what a sheet viewer reports, until null. */
   books(listener: BookListener | null): void {
     this.onBook = listener
@@ -420,6 +430,7 @@ export class FrameLink {
       message.kind === 'select-follow' ||
       message.kind === 'select-doc' ||
       message.kind === 'select-deck' ||
+      message.kind === 'select-article' ||
       message.kind === 'select-book' ||
       message.kind === 'select-diagrams'
     ) {

@@ -12,6 +12,8 @@ import { parseDeck, slideTitleText, type Slide } from './artifact-slides'
 import { CONTENT_ENTRIES, type ArtifactTypeName } from './artifact-types'
 import { CANVAS_FILE, parseCanvasDoc } from './canvas-doc'
 import { compareDiagrams, type ChangedNode } from './diagram/changes'
+import { compareArticles, type ChangedArticleBlock } from './article-changes'
+export { compareArticles, type ChangedArticleBlock } from './article-changes'
 
 export interface ChangedFrame {
   /** The frame's id in the canvas document, which stays the same across versions. */
@@ -74,6 +76,8 @@ export type ArtifactChanges =
   | { kind: 'ranges'; ranges: ChangedRange[] }
   /** A diagram's changed nodes, page by page. */
   | { kind: 'nodes'; nodes: ChangedNode[] }
+  /** An article's stable content blocks and channel settings. */
+  | { kind: 'blocks'; blocks: ChangedArticleBlock[] }
 
 /** A version as a comparison needs it: its files with their hashes, and its type. */
 export interface ComparedVersion {
@@ -129,6 +133,14 @@ export async function compareVersions(
       await read(after.version, entry),
     )
     if (nodes && nodes.length > 0) return { kind: 'nodes', nodes }
+  }
+  if (type === 'article' && entry && has(after, entry) && has(before, entry)) {
+    const blocks = compareArticles(
+      await read(before.version, entry),
+      await read(after.version, entry),
+      changed,
+    )
+    if (blocks.length > 0) return { kind: 'blocks', blocks }
   }
   return { kind: 'files', paths }
 }

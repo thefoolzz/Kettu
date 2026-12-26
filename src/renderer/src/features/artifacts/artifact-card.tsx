@@ -51,7 +51,7 @@ import { DarkDocument, DiagramThumb, TileThumb, type OpenAt } from './artifact-t
 import { useMetaFit } from './meta-fit'
 import { useOutline } from './card-contents'
 import { changeNames } from './change-words'
-import { KIND_ICON } from './kinds'
+import { articleLabel, KIND_ICON } from './kinds'
 import { useArtifactMenu, type MenuOptions, type MenuTarget } from './menu-entries'
 import { artifactKind, daysLeft, matchAt, type ArtifactKind } from './model'
 import { KindSketch } from './sketch'
@@ -211,7 +211,7 @@ export const ArtifactCard = memo(function ArtifactCard({
       />
     ) : parts &&
       dark &&
-      kind === 'document' &&
+      (kind === 'document' || kind === 'article') &&
       still !== null &&
       standing !== 'erased' &&
       !(ownShown && part && 'section' in part) ? (
@@ -221,7 +221,7 @@ export const ArtifactCard = memo(function ArtifactCard({
     )
   const replies = useWaitingReplies(id, tile && inView)
   const opensAt = useRef<OpenAt | null>(null)
-  const kindName = kind && t(`page.kinds.${kind}`)
+  const kindName = articleLabel(summary) ?? (kind && t(`page.kinds.${kind}`))
   const outlineCount = outline
     ? outline.kind === 'slides'
       ? `s:${outline.slides}`
@@ -441,7 +441,9 @@ export const ArtifactCard = memo(function ArtifactCard({
                     <AgentMark agent={agent} size={12} hostId={agentHost} />
                   </span>
                 )}
-                <span className="k-art__kind">{kindName}</span>
+                <span className="k-art__kind" title={articleLabel(summary, true)}>
+                  {kindName}
+                </span>
                 {outline && (
                   <span className="k-art__count">
                     {`· ${t(outline.kind === 'slides' ? 'card.slides' : 'card.pages', {

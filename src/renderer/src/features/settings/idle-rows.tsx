@@ -14,6 +14,7 @@ import {
 } from '@shared/idle-release'
 import { DEFAULT_SETTINGS } from '@shared/settings'
 import { useHostScope } from '@renderer/stores/host-scope'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { readIdleRelease } from '@renderer/stores/idle-release'
 import { ControlError, Segmented, SettingSelect, SettingSwitch } from './controls'
 import { BlockLine, Notice } from './rows'
@@ -73,7 +74,7 @@ export function IdleCompact({ text }: { text: ReactNode }) {
           onChange={(compact) => apply({ idleSessions: { compact } })}
         />
       </BlockLine>
-      <p className="k-block-note">{t('agents.idle.compact.support')}</p>
+      {!BUNDLED_CLAUDE && <p className="k-block-note">{t('agents.idle.compact.support')}</p>}
     </>
   )
 }
@@ -166,7 +167,9 @@ export function IdleRelease({ text, state }: { text: ReactNode; state: IdleRelea
               }}
             />
           </div>
-          <p className="k-subnote">{t('agents.idle.cacheNote')}</p>
+          <p className="k-subnote">
+            {t(BUNDLED_CLAUDE ? 'agents.idle.bundledCacheNote' : 'agents.idle.cacheNote')}
+          </p>
         </div>
       )}
     </>

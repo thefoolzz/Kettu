@@ -37,7 +37,7 @@ import {
 import { useOverlayPresence } from '@renderer/stores/overlays'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { openReleaseNotes, useUpdatesStore } from '@renderer/stores/updates'
-import { openSettingsRow, openUsage, showShortcuts } from '@renderer/stores/view'
+import { openSettings, openSettingsRow, openUsage, showShortcuts } from '@renderer/stores/view'
 import { useWebHostStore } from '@renderer/stores/web-host'
 import { triggerWebLock, useWebLockStore } from '@renderer/stores/web-lock'
 import { systemName, type Identity } from './model'
@@ -73,6 +73,17 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
   const connection = useClock((now) => (webHost ? connectionText(ts, webHost, now) : ''))
   const info = useAppInfo()
   const help = useHelpItems(close)
+  if (!isWeb) {
+    help.unshift({
+      id: 'media-accounts',
+      label: ts('sections.media-accounts'),
+      icon: <MenuIcon icon={News01Icon} />,
+      onSelect: () => {
+        close()
+        openSettings('media-accounts')
+      },
+    })
+  }
   useOverlayPresence(true, { dismissible: true })
   useMenuClose(close)
   useEffect(() => {

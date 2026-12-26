@@ -27,6 +27,7 @@ import type { ComponentData } from '@shared/theme-components/catalog'
 import { Dropdown, Icon, type MenuItem } from '@renderer/components/affect/app-shell'
 import { Kbd } from '@renderer/components/ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
+import { ArticlePublishing } from '@renderer/features/media-publishing/article-publishing'
 import { TopBar } from '@renderer/features/shell/top-bar'
 import {
   useSlotActions,
@@ -45,6 +46,7 @@ import { longAgo } from '@renderer/lib/format'
 import { useNow } from '@renderer/lib/use-now'
 import type { ViewerMode } from '@renderer/stores/artifact-viewer'
 import { prefersReducedMotion } from '@renderer/stores/settings'
+import { articleActions, type ArticleActions } from './article-actions'
 import { useBarFit, type BarFit, type RulerKey } from './bar-fit'
 import { ExportButton } from './export-button'
 import { useExportItems, type ExportProps } from './use-export-items'
@@ -114,6 +116,7 @@ export interface BarProps {
   onVersion: () => void
   mode: ViewerMode
   onMode: (mode: ViewerMode) => void
+  article?: ArticleActions | null
   comments: OpenComments
   /** Opens and closes the list of comments. */
   onComments: (() => void) | null
@@ -182,6 +185,7 @@ function Bar(props: BarProps) {
   const actions = useSlotActions('artifact.action', props.slot)
   const now = useNow()
   const [sharing, setSharing] = useState(false)
+  const [publishing, setPublishing] = useState<string | null>(null)
   const [sharedWith, setSharedWith] = useState<SharedWith>(null)
   const wide = tier === 'wide'
   const { fit, tight, bar, ruler } = useBarFit({
@@ -201,6 +205,10 @@ function Bar(props: BarProps) {
   const words = fit.words
   // Plugins' buttons need the room of a bar at least as wide as the middle tier.
   const roomy = tier !== 'narrow'
+  const article = props.article && articleActions(props.article, !roomy)
+  const cover = article?.toggle
+  const publish = article?.publish
+  const openPublishing = () => publish && setPublishing(publish.id)
   const backLabel = props.backLabel ?? t('page.backToArtifacts')
 
   const entries = useMemo(
@@ -305,6 +313,8 @@ function Bar(props: BarProps) {
       : null
 
   const extra: MenuItem[] = [
+    ...(cover && tight ? [cover] : []),
+    ...(article?.items ?? []),
     ...(yieldVersion && version
       ? [
           {
@@ -342,6 +352,8 @@ function Bar(props: BarProps) {
     ['saving', t('edit.saving')],
     ['saved', version ? t('edit.saved', { version: version.number }) : null],
     ['present', t('viewer.present')],
+    ['cover', cover?.label],
+    ['publish', publish?.label],
     ['export', t('doc.export.button')],
     // The word on Share changes with who can open the page: the longest one sets its room.
     ...SHARE_WORDS.map((key) => [`share-${key}`, t(key)] as const),
@@ -425,9 +437,11 @@ function Bar(props: BarProps) {
   const buttons: PartButton[] = [
     ...(onBack ? [{ id: 'back', label: backLabel, run: onBack }] : []),
     ...(onPresent && !tight ? [{ id: 'present', label: t('viewer.present'), run: onPresent }] : []),
+    ...(cover && !tight ? [{ id: 'cover', label: cover.label, run: cover.onSelect }] : []),
+    ...(publish ? [{ id: 'publish', label: publish.label, run: openPublishing }] : []),
     ...(onChat ? [{ id: 'chat', label: t('viewer.chat'), run: onChat }] : []),
   ]
-  return (
+  const toolbar = (
     <ThemePart
       id="artifacts.bar"
       draw={() => ({
@@ -568,6 +582,15 @@ function Bar(props: BarProps) {
               {faces}
             </div>
           )}
+          {cover && !tight && (
+            <BarButton
+              icon={cover.icon}
+              label={cover.label}
+              word="cover"
+              words={words}
+              onClick={cover.onSelect}
+            />
+          )}
           {onPresent && !tight && (
             <BarButton
               icon={PlayIcon}
@@ -578,12 +601,36 @@ function Bar(props: BarProps) {
             />
           )}
           {shareButton}
+          {publish && (
+            <BarButton
+              icon={publish.icon}
+              label={publish.label}
+              word="publish"
+              words={words && !tight}
+              onClick={openPublishing}
+            />
+          )}
           {exportButton}
           {plugins}
           {more}
         </div>
       </div>
     </ThemePart>
+  )
+  return (
+    <>
+      {toolbar}
+      {publish && version && (
+        <ArticlePublishing
+          key={publish.id + version.number}
+          id={publish.id}
+          title={title}
+          version={version.number}
+          open={publishing === publish.id}
+          onClose={() => setPublishing(null)}
+        />
+      )}
+    </>
   )
 }
 

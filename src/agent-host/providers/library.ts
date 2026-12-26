@@ -3,6 +3,8 @@
 
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
+import { ClaudeGateway } from './claude-gateway'
 import path from 'node:path'
 import { addLogSecret, removeLogSecret } from '@shared/log/process-log'
 import { hostFetch } from '../network'
@@ -276,6 +278,7 @@ export class ProviderLibrary implements ProviderLibraryService {
   readonly modelFacts: ModelFactsFeed
   readonly unreadable: UnreadableEntries
   private readonly readRetryMs: readonly number[]
+  private readonly gateway?: ClaudeGateway
   private readonly now: () => number
   private readonly log: (level: 'info' | 'warn' | 'error', message: string) => void
 
@@ -356,6 +359,8 @@ export class ProviderLibrary implements ProviderLibraryService {
     this.manifestUrl = deps.manifestUrl ?? PROVIDERS_MANIFEST_URL
     this.fetchFn = deps.fetch ?? hostFetch
     this.readRetryMs = deps.readRetryMs ?? READ_RETRY_MS
+    const gateway = BUNDLED_CLAUDE && process.env.ANTHROPIC_BASE_URL?.trim()
+    if (gateway) this.gateway = new ClaudeGateway(gateway, this.fetchFn, () => this.notify())
     this.now = deps.now ?? (() => Date.now())
     this.log = deps.log ?? (() => {})
     this.unreadable = new UnreadableEntries(this.providersFile, 'providers', this.log, this.now)
@@ -374,6 +379,7 @@ export class ProviderLibrary implements ProviderLibraryService {
   async load(): Promise<void> {
     await Promise.all([this.loadManifestCache(), this.loadProvidersFile(), this.modelFacts.load()])
     await this.reconcileLoadedProviders()
+    void this.gateway?.refresh().catch((error: Error) => this.log('warn', error.message))
   }
 
   /** Fills in what newer public data says, and tells the clients. */
@@ -790,16 +796,19 @@ export class ProviderLibrary implements ProviderLibraryService {
   }
 
   list(): ModelProvider[] {
+    if (this.gateway) return this.gateway.list()
     return [...this.entries.values()].map((entry) => this.toPublicView(entry))
   }
 
   get(providerId: string): ModelProvider | null {
+    if (this.gateway) return this.gateway.get(providerId)
     const entry = this.entries.get(providerId)
     return entry ? this.toPublicView(entry) : null
   }
 
   /** The key to use with the provider's addresses, or null while it was entered for others. */
   getSecretKey(providerId: string): string | null {
+    if (this.gateway) return this.gateway.secret(providerId)
     const entry = this.entries.get(providerId)
     if (entry && this.isHeld(entry)) return null
     return this.secretKeys.get(providerId) ?? null
@@ -2243,6 +2252,14 @@ export class ProviderLibrary implements ProviderLibraryService {
    */
   async refreshModels(input?: ProviderRefreshModelsInput): Promise<ProviderRefreshModelsResult> {
     if (this.stopped || this.readOnlyReason !== null) return { updatedIds: [] }
+    if (this.gateway) {
+      const previous = this.gateway.list()[0]
+      await this.gateway.refresh()
+      const current = this.gateway.list()[0]
+      return { updatedIds: current && current !== previous ? [current.id] : [] }
+    }
+    // A managed provider list is already the host's selection. Discovery would expand it.
+    if (BUNDLED_CLAUDE) return { updatedIds: [] }
     const force = input?.force === true
     const targetIds = input?.providerIds
       ? [...new Set(input.providerIds)].filter((id) => this.entries.has(id))
@@ -2414,6 +2431,7 @@ export class ProviderLibrary implements ProviderLibraryService {
 
   /** Asks the providers that were last asked a while ago, whoever has the app open. */
   async refreshDueModels(localMs: number, remoteMs: number): Promise<void> {
+    if (BUNDLED_CLAUDE) return this.gateway?.refresh()
     if (!this.secretKeysHydrated) return
     const due = [...this.entries.values()].filter((entry) => {
       if (entry.disabled || this.isHeld(entry)) return false

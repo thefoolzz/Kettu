@@ -70,19 +70,18 @@ export function ViewerDock({
   const trailing = after ?? commentDock?.control ?? null
   const { tier, width, targets } = useShell()
   const rawTools = tools.filter((tool): tool is DockTool => !!tool)
-  const commentHintText =
-    commentDock?.kind === 'document'
-      ? t('comments.dockHint.document')
-      : commentDock?.kind === 'sheet'
-        ? t('comments.dockHint.sheet')
-        : commentDock?.kind === 'diagram'
-          ? t('comments.dockHint.diagram')
-          : t('comments.dockHint.default')
-  // In Comment mode, keep only the slide pager on Slides plus the one-line hint; all other kinds
-  // show only the hint and the right-hand Ask / Hand-over button so nothing shifts horizontally.
+  const kind = commentDock?.kind
+  const hint =
+    kind === 'document' || kind === 'sheet' || kind === 'diagram' || kind === 'article'
+      ? kind
+      : 'default'
+  const commentHintText = t(`comments.dockHint.${hint}`)
+  // Keep navigation between slides and article previews available while placing comments.
   const all: DockTool[] = inCommentMode
     ? [
-        ...(commentDock.kind === 'slides' ? rawTools.filter((tool) => tool.id === 'pager') : []),
+        ...(kind === 'slides' || kind === 'article'
+          ? rawTools.filter((tool) => tool.group === 'pager')
+          : []),
         ...(!(commentHasDrafts && tier === 'narrow')
           ? [
               {

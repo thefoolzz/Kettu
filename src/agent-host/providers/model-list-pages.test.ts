@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ProviderEndpoints } from '@shared/providers'
+import { ClaudeGateway } from './claude-gateway'
 import { ProviderLibrary } from './library'
 import { fetchProviderModels, testProviderConnection } from './probe'
 
@@ -39,6 +40,26 @@ const list = (endpoints: ProviderEndpoints, fetch: never, timeoutMs?: number) =>
   })
 
 describe('Anthropic model lists', () => {
+  it('uses one v1 prefix for gateway discovery and Claude requests across catalog changes', async () => {
+    const { urls, fetch } = service((_, request) =>
+      json({
+        data: [
+          { id: request === 1 ? 'first' : 'next' },
+          { id: 'hidden', enabled: false },
+          { id: 'disabled', disabled: true },
+        ],
+      }),
+    )
+    const gateway = new ClaudeGateway('https://models.example.com/team/v1/', fetch, () => {})
+    await gateway.refresh()
+    const provider = gateway.list()[0]!
+    expect(urls).toEqual(['https://models.example.com/team/v1/models?limit=1000'])
+    expect(provider.endpoints.anthropic).toBe('https://models.example.com/team')
+    expect(provider.models.map((model) => model.id)).toEqual(['first'])
+    await gateway.refresh()
+    expect(gateway.get(provider.id)?.models.map((model) => model.id)).toEqual(['next'])
+  })
+
   it('asks for the largest page and follows the cursor to the end', async () => {
     const { urls, fetch } = service((query) =>
       query.get('after_id') ? page(ids(20, 25)) : page(ids(0, 20), true),

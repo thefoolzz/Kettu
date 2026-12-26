@@ -153,6 +153,10 @@
   background: var(--kind-diagram-tint);
   color: var(--kind-diagram);
 }
+.k-al-mark[data-kind='article'] {
+  background: var(--kind-article-tint);
+  color: var(--kind-article);
+}
 .k-al-mark[data-kind='web'] {
   background: var(--kind-web-tint);
   color: var(--kind-web);

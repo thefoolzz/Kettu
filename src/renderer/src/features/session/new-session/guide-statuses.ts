@@ -1,5 +1,6 @@
 import { useShallow } from 'zustand/react/shallow'
 import type { AgentStatus } from '@shared/agent-host'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { useAgentsStore } from '@renderer/stores/agents'
 
 /** The harnesses the install guide offers, which the guide describes by these ids. */
@@ -10,7 +11,7 @@ export type GuideHarness = (typeof GUIDE_HARNESSES)[number]
 export function useGuideStatuses(): AgentStatus[] | null {
   return useAgentsStore(
     useShallow((s) => {
-      if (!s.loaded) return null
+      if (BUNDLED_CLAUDE || !s.loaded) return null
       return GUIDE_HARNESSES.flatMap((id) => (s.byId[id] ? [s.byId[id]] : []))
     }),
   )

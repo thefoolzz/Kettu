@@ -97,7 +97,7 @@ export function useCommentSurface(): CommentSurfaceValue {
   return useContext(CommentSurfaceContext)
 }
 
-/** Builds the `ToolContent` reveal adapter for any of the six artifact viewer kinds. */
+/** Builds the `ToolContent` reveal adapter for each artifact kind. */
 export function viewerToolContent(input: {
   id: string
   doc: CanvasDoc | null
@@ -107,6 +107,7 @@ export function viewerToolContent(input: {
   focusLegacy: (index: number) => void
   revealCanvasThread?: (thread: CommentThread) => Promise<ViewportBox | null>
   isDocument: boolean
+  isArticle: boolean
   isDeck: boolean
   isBook: boolean
   isDiagram: boolean
@@ -126,6 +127,22 @@ export function viewerToolContent(input: {
       focusLegacy: input.focusLegacy,
       revealCanvasThread: input.revealCanvasThread,
     })
+  }
+  if (input.isArticle) {
+    return {
+      reveal: (thread) => {
+        if (
+          !input.latest ||
+          !input.commentsShown ||
+          thread.anchor.missing ||
+          !thread.anchor.blockId ||
+          thread.resolvedAt !== null
+        )
+          return null
+        input.focusInline(thread.id)
+        return 'inline'
+      },
+    }
   }
   if (input.isDocument) {
     return {

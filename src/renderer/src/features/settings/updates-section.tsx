@@ -37,6 +37,7 @@ import {
   skippableVersion,
 } from '@shared/updates'
 import { harnessOf } from '@shared/thread'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { CommandLine } from '@renderer/components/command-line'
 import { useRefresh } from '@renderer/components/refresh'
@@ -295,7 +296,7 @@ export function UpdatesHero() {
       setCheckingLocal(true)
       const tasks: Promise<unknown>[] = [checkForUpdates().catch(() => {})]
       // Turned off, they are checked only from the Harnesses page.
-      if (!agentChecksOff(useAgentsStore.getState().byId)) {
+      if (!BUNDLED_CLAUDE && !agentChecksOff(useAgentsStore.getState().byId)) {
         tasks.push(
           useAgentsStore
             .getState()
@@ -318,9 +319,9 @@ export function UpdatesHero() {
   return (
     <div className="k-updates-head">
       <PageHeader id="settings-updates" title={t('settings:sections.updates')}>
-        {t('settings:pages.updates', onHost)}
+        {BUNDLED_CLAUDE ? t('settings:pages.bundledUpdates') : t('settings:pages.updates', onHost)}
       </PageHeader>
-      {(showActions || (!isWeb && fleet.harnesses.items.length > 0)) && (
+      {(showActions || (!BUNDLED_CLAUDE && !isWeb && fleet.harnesses.items.length > 0)) && (
         <div className="k-updates-head__actions">
           <SetButton
             variant="secondary"
@@ -698,7 +699,8 @@ export function UpdatesOverview() {
     !harnessRows.some((item) => fleetHarnessRowId(item.hostId, item.agentId) === flash)
       ? flash
       : undefined
-  const harnessGroupSection = !isWeb ? (
+  const showHarnesses = !BUNDLED_CLAUDE && !isWeb
+  const harnessGroupSection = showHarnesses ? (
     <section className="k-group" aria-label={t('updates:fleet.harnessGroupTitle')}>
       <GroupLabel
         group={{

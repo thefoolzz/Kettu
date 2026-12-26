@@ -140,6 +140,8 @@ export type RulerKey =
   | 'saving'
   | 'saved'
   | 'present'
+  | 'cover'
+  | 'publish'
   | `share-${string}`
   | 'export'
   | `mode-${string}`

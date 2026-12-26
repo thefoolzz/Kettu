@@ -254,3 +254,29 @@ export interface CopyImageOptions {
   /** Target CSS pixel dimensions when rasterizing a vector image such as SVG. */
   size?: { width: number; height: number } | null
 }
+
+export interface MediaFileInvokes {
+  // A media URL main still grants, never a path; copy and save also take the bytes the thread
+  // carries. `media:save-as` is false when the save dialog was cancelled.
+  'media:copy-image': {
+    args: [source: string | CarriedMedia, options: CopyImageOptions | null]
+    result: void
+  }
+  'media:save-as': { args: [source: string | CarriedMedia]; result: boolean }
+  'media:reveal': { args: [url: string]; result: void }
+  'media:open-external': { args: [url: string]; result: void }
+}
+
+export interface MediaFilePart {
+  /** Actions on a file served on the media scheme, by its URL, or on bytes the thread carries. */
+  media: {
+    /** Puts the picture on the clipboard as an image. */
+    copyImage(source: string | CarriedMedia, options?: CopyImageOptions): Promise<void>
+    /** Saves a copy where the save dialog says; false when cancelled. */
+    saveAs(source: string | CarriedMedia): Promise<boolean>
+    /** Shows the file in the system file manager. */
+    reveal(url: string): Promise<void>
+    /** Opens the file in the system's default app for it. */
+    openExternal(url: string): Promise<void>
+  }
+}

@@ -12,6 +12,7 @@ import type {
   ModelApiReason,
   UnusedProgramReason,
 } from '@shared/agent-host'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import type { NodeRuntime } from '@shared/host-control'
 import type { Platform } from '@shared/platform'
 import type { HostSettings } from '@shared/settings'
@@ -457,6 +458,11 @@ export {
 
 /** The catalog; the fake agent exists only when main passes its path. */
 export function buildCatalog(fakeAgentPath: string | null): AgentDefinition[] {
+  if (BUNDLED_CLAUDE) {
+    const claude = { ...CLAUDE_CODE }
+    delete claude.installs
+    return [claude]
+  }
   const catalog = [
     CLAUDE_CODE,
     CODEX,

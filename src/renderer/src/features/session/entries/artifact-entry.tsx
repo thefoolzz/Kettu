@@ -21,6 +21,7 @@ import type { ArtifactEntry as Entry } from '@shared/thread'
 import { ArtifactCard, type CardForm } from '@renderer/features/artifacts/artifact-card'
 import { cardPart } from '@renderer/features/artifacts/change-walk'
 import { changesLabel } from '@renderer/features/artifacts/change-words'
+import { articleLabel } from '@renderer/features/artifacts/kinds'
 import { artifactKind } from '@renderer/features/artifacts/model'
 import { usePartThumbnails } from '@renderer/features/artifacts/artifact-host'
 import {
@@ -265,16 +266,16 @@ function EntryCard({
       openArtifact(entry.artifactId)
     }
   }
+  const kindName = articleLabel(summary) ?? (kind && t(`artifacts:page.kinds.${kind}`))
   let what: string[] = []
   if (entry.action !== 'delete' && entry.version !== null) {
     what =
       entry.action === 'restore' && restoredFrom !== null && entry.writes === 1
-        ? [
-            kind && t(`artifacts:page.kinds.${kind}`),
-            t('artifactEntry.restoredVersion', { version: restoredFrom }),
-          ].filter((w): w is string => !!w)
+        ? [kindName, t('artifactEntry.restoredVersion', { version: restoredFrom })].filter(
+            (w): w is string => !!w,
+          )
         : [
-            kind && t(`artifacts:page.kinds.${kind}`),
+            kindName,
             t(DONE[entry.action]),
             from === null
               ? t('artifactEntry.version', { version: entry.version })
@@ -435,6 +436,12 @@ function ChangedLine({
   } else if (changes.kind === 'nodes') {
     label = changesLabel(changes)
     chips = changes.nodes.map((node) => ({ key: `${node.page}/${node.id}`, text: node.name }))
+  } else if (changes.kind === 'blocks') {
+    label = changesLabel(changes)
+    chips = changes.blocks.map((block) => ({
+      key: `${block.channel ?? ''}:${block.id}`,
+      text: block.summary || block.id,
+    }))
   } else {
     label = t('artifactEntry.changes.slides', { count: changes.slides.length })
     chips = changes.slides.map((slide) => ({

@@ -2,6 +2,7 @@
 // starting a session now, or would soon.
 
 import type { AgentStatus, PlanLimit, ProviderBalance } from '@shared/agent-host'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { holdingLimit } from '@shared/plan-limits'
 import type { ConfigOption } from '@shared/thread'
 import { harnessProblem } from '@renderer/features/agents/harness-problem'
@@ -181,7 +182,11 @@ export function agentTag(
       return tag(
         t('session:newSession.picker.tag.noModelSources'),
         'attention',
-        t('session:newSession.picker.noModelSources'),
+        t(
+          BUNDLED_CLAUDE
+            ? 'composer:agentPicker.catalogEmpty'
+            : 'session:newSession.picker.noModelSources',
+        ),
       )
     }
     return null

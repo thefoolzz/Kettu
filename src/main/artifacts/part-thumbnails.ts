@@ -1,5 +1,5 @@
 // What a thumbnail of one part of a version shows and the name it is kept under: a canvas frame,
-// a slide, a document in one theme, a workbook's sheet, or a web page's file. The name says what
+// a slide, a document or article in one theme, a workbook's sheet, or a web page's file. The name says what
 // the image is drawn from, so a part a new version leaves alone keeps its image.
 
 import { createHash } from 'node:crypto'
@@ -178,12 +178,12 @@ export async function partPlan(
     }
   }
   if ('theme' in part) {
-    if (type.name !== 'document') return null
+    if (type.name !== 'document' && type.name !== 'article') return null
     return {
       kind: 'viewer',
       viewer: { theme: part.theme },
       name: digest([
-        'document',
+        type.name,
         found.key,
         ...(embeddedDigest ? [embeddedDigest] : []),
         type.format,

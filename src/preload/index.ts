@@ -227,6 +227,18 @@ const api: KettuApi = {
     quitByShortcut: () => send('app:quit-shortcut'),
     onShortcut,
   },
+  publishing: {
+    accounts: () => invoke('publishing:accounts'),
+    login: (request) => invoke('publishing:login', request),
+    remove: (id) => invoke('publishing:remove', id),
+    openAccount: (id) => invoke('publishing:open-account', id),
+    review: (selection) => invoke('publishing:review', selection),
+    confirm: (id) => invoke('publishing:confirm', id),
+    history: (id) => invoke('publishing:history', id),
+    openEditor: (id) => invoke('publishing:open-editor', id),
+    verify: (id) => invoke('publishing:verify', id),
+    onChanged: subscribe('publishing:changed'),
+  },
   artifacts: {
     open: (id) => invoke('artifact:open', id),
     close: (url) => invoke('artifact:close', url),

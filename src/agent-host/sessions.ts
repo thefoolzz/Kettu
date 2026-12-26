@@ -555,6 +555,7 @@ import { holdsNothing, mayBeEmpty } from './empty-sessions'
 import { questionsResult } from './question-answers'
 import { HostError, invalidParams, isHostError, notFound, SESSION_CLOSING } from './errors'
 import { listOf, t } from './i18n'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import type { CommandNeeds } from './commands/format'
 import { roleBlock } from './roles/format'
 import type { FoundRole } from './roles/service'
@@ -11460,6 +11461,10 @@ export class SessionManager {
         officialProviderIsolation = true
       }
     }
+    if (BUNDLED_CLAUDE && !record.provider) {
+      record.provider = this.resolveInitialProvider(record.agentId, undefined).provider ?? undefined
+      delete record.explicitOfficial
+    }
     if (record.provider && this.deps.agentProviders) {
       // 纯静态直连参数装配：无动态网关租约，不干扰任何运行中的会话或后台上下文读取。
       const prepared = await this.deps.agentProviders.prepareSessionLaunch({
@@ -12047,7 +12052,8 @@ export class SessionManager {
     }
     const cfg = this.deps.agentProviders?.getConfig(agentId)
     const officialDisabled = cfg?.officialDisabled === true
-    if (explicit !== undefined) {
+    if (BUNDLED_CLAUDE && !cfg?.bindings.length) throw new Error(t('agent.modelUnavailable'))
+    if (explicit !== undefined && !(BUNDLED_CLAUDE && explicit === null)) {
       if (explicit) {
         const explicitModel = explicit.model?.trim() ?? ''
         // Strip conflicting bare model keys when an explicit provider+model is chosen so stale
@@ -31117,6 +31123,7 @@ export class SessionManager {
             onStall: triggerStall,
           }
         }
+        if (BUNDLED_CLAUDE) this.deps.agentProviders?.requireBundledModel(live.record.provider)
         const sending = (
           turn.interSession
             ? connection.prompt(live.record.acpSessionId, wire, sent, {

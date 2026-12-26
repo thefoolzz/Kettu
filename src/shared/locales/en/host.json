@@ -766,6 +766,8 @@
     "pluginGone": "The plugin that added this agent is off or was removed. Turn it on again to continue, or switch this session to another agent.",
     "providerBusy": "A provider account is being changed",
     "noProviders": "This agent has no provider accounts",
+    "modelCatalogFailed": "Could not load models from the server. Try again.",
+    "modelUnavailable": "This model is unavailable. Choose an available model and try again.",
     "disabled": "{{agent}} is turned off. Turn it on in Settings › Agents to use it.",
     "uninstall": {
       "busy": "{{agent}} is being installed or updated. Wait for it to finish, then uninstall."

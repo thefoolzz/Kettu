@@ -14,6 +14,7 @@ import {
 import { summarizeAgentPlanLimits } from '@shared/plan-limits'
 import { harnessProblem, programCopy, shortLabel } from '@renderer/features/agents/harness-problem'
 import { limitPhrase } from '@renderer/lib/format'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { i18n } from '@renderer/lib/i18n'
 import { limitPercent, type LimitView } from '@renderer/lib/plan-limit'
 import { isSessionInArchivedProject } from '@renderer/stores/projects'
@@ -83,7 +84,14 @@ export function agentLine(
   }
   if (need === 'failed') return { text: i18n.t('session:newSession.picker.failed'), tone: 'danger' }
   if (sourceStatus === 'no_model_source') {
-    return { text: i18n.t('session:newSession.picker.noModelSources'), tone: 'attention' }
+    return {
+      text: i18n.t(
+        BUNDLED_CLAUDE
+          ? 'composer:agentPicker.catalogEmpty'
+          : 'session:newSession.picker.noModelSources',
+      ),
+      tone: 'attention',
+    }
   }
   if (sourceStatus === 'needs_sign_in')
     return { text: i18n.t('session:newSession.picker.signedOut'), tone: 'attention' }

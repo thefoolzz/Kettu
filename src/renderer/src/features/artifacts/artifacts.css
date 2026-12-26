@@ -165,6 +165,10 @@
 .k-arts__make-mark[data-kind='diagram'] {
   --k-mark: var(--kind-diagram);
 }
+[data-kind='article'] > .k-arts__make-mark,
+.k-arts__make-mark[data-kind='article'] {
+  --k-mark: var(--kind-article);
+}
 .k-arts__make-text {
   display: grid;
   min-width: 0;

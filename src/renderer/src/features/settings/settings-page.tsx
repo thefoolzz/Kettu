@@ -41,6 +41,7 @@ import { isAway, useOtherHost, useOtherHosts } from '@renderer/stores/hosts'
 import { prefersReducedMotion } from '@renderer/stores/settings'
 import { sortAgentsForSettingsList } from '@shared/agent-availability'
 import { FLEET_UPDATE_ROW } from '@shared/fleet-harness-updates'
+import { BUNDLED_CLAUDE, visibleSettingsSection } from '@shared/bundled-claude'
 import { arrange } from '@shared/theme-components/layout'
 import { queryWords } from '@shared/word-match'
 import {
@@ -172,7 +173,11 @@ function SettingsLayout({
   // The list and the page come from the same sections, so the web client lists only its own.
   // Another host's sections leave out what is this computer's own.
   const { sections, groups } = useMemo(() => {
-    const listed = isWeb ? webClusters(all) : all
+    const listed = isWeb
+      ? webClusters(all)
+      : BUNDLED_CLAUDE
+        ? all.map((group) => group.filter((s) => visibleSettingsSection(s.id)))
+        : all
     const clusters =
       scope.hostId === null
         ? listed
@@ -228,7 +233,9 @@ function SettingsLayout({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the rows' words gain their English names
   }, [searching, needle, sections, hasEnglish])
   const shown = useViewStore((s) => s.settings.section)
-  const active = shown ?? 'general'
+  const requestedItem = useViewStore((s) => s.settings.item)
+  const active = shown && visibleSettingsSection(shown) ? shown : 'general'
+  const item = shown === active ? requestedItem : null
   const phone = usePhoneWindow()
   // A phone shows one screen at a time: the list, the search over it with its results, or a page.
   const phoneView = searching ? 'results' : shown ? 'page' : 'list'
@@ -238,7 +245,6 @@ function SettingsLayout({
   const waiting = scope.useSettingsStore((s) => !s.loaded) && hostPage && scope.hostId !== null
   const readError = scope.useSettingsStore((s) => s.error ?? null)
   const unread = hostPage && scope.hostId !== null ? readError : null
-  const item = useViewStore((s) => (s.settings.section === active ? s.settings.item : null))
   const scroller = useRef<HTMLDivElement>(null)
   const navList = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)

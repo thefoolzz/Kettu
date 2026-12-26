@@ -2020,6 +2020,10 @@
   background: color-mix(in srgb, var(--kind-diagram-tint) 50%, transparent);
   color: var(--kind-diagram);
 }
+.kb-mark[data-kind='article'] {
+  background: color-mix(in srgb, var(--kind-article-tint) 50%, transparent);
+  color: var(--kind-article);
+}
 
 .kb-mark[data-kind='web'] {
   background: color-mix(in srgb, var(--kind-web-tint) 50%, transparent);

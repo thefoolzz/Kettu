@@ -223,6 +223,16 @@
 .avs-btn:is(:hover, [aria-pressed='true'], [aria-expanded='true']) > svg {
   color: var(--text-primary);
 }
+.avs-bar .avs-btn[data-word='publish'] {
+  background: var(--primary-gradient);
+  color: var(--primary-foreground);
+}
+.avs-bar .avs-btn[data-word='publish'] > svg {
+  color: currentColor;
+}
+.avs-bar .avs-btn[data-word='publish']:hover {
+  background: var(--primary-gradient-hover);
+}
 .avs-btn:focus-visible,
 .avs-bar__switch:focus-visible {
   outline: calc(var(--border-width-focus) + 0.5px) solid var(--focus-ring-color);
@@ -360,6 +370,10 @@ button.avs-bar__switch:hover,
 :is(.avs-bar__mark, .avs-switcher__mark)[data-kind='diagram'] {
   background: var(--kind-diagram-tint);
   color: var(--kind-diagram);
+}
+:is(.avs-bar__mark, .avs-switcher__mark)[data-kind='article'] {
+  background: var(--kind-article-tint);
+  color: var(--kind-article);
 }
 .avs-bar__title {
   flex: 0 1 auto;

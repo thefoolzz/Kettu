@@ -75,6 +75,7 @@ import {
   useWindowHosts,
 } from '@renderer/stores/window-host'
 import { useWorkflowsStore, workflowsKey } from '@renderer/stores/workflows'
+import { visibleSettingsSection } from '@shared/bundled-claude'
 import { SETTINGS_SECTIONS } from '@shared/settings-catalog'
 import type { GitMenuAction, GitMenuState } from '@shared/git-menu'
 import { runGitMenuAction, useFrontGitMenuSnapshot } from '@renderer/features/git/git-menu'
@@ -1194,7 +1195,11 @@ function useSectionEntries(): SearchEntry[] {
   const hasEnglish = useHasEnglish()
   return useMemo(() => {
     const english = i18n.getFixedT('en', ['settings', 'usage'])
-    return SETTINGS_SECTIONS.filter((id) => !(isWeb && id === 'account')).map((id): SearchEntry => {
+    const visible = SETTINGS_SECTIONS.filter(
+      (id) =>
+        visibleSettingsSection(id) && !(isWeb && (id === 'account' || id === 'media-accounts')),
+    )
+    return visible.map((id): SearchEntry => {
       const title = t(`settings:sections.${id}`)
       const inEnglish = hasEnglish ? english(`settings:sections.${id}`) : null
       const description = t(

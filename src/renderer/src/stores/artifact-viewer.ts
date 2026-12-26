@@ -53,6 +53,8 @@ export interface ViewerState {
   page: string | null
   /** The frame opened at reading size, by its id; for a canvas of one file, its page index. */
   opened: string | null
+  /** The article's channel covers instead of the reading views. */
+  articleCovers: boolean
   /** A web page's HTML file on screen, kept across reloads and new versions; null for its entry. */
   file: string | null
   /** The frames selected on the canvas. */
@@ -70,6 +72,7 @@ export const VIEWER_DEFAULTS: ViewerState = {
   compare: null,
   page: null,
   opened: null,
+  articleCovers: false,
   file: null,
   selection: [],
   pagesFilter: 'all',
@@ -102,6 +105,8 @@ export function setViewerState(
     const file =
       'file' in partial ? normalizeWebPageFile(partial.file) : normalizeWebPageFile(was.file)
     const next: ViewerState = { ...was, ...partial, ...normalized, file }
+    if (next.mode === 'comment' || next.opened === 'base') next.articleCovers = false
+    if (was.articleCovers && was.opened && !next.opened && next.mode === 'edit') next.mode = 'view'
     const same = (Object.keys(next) as Array<keyof ViewerState>).every((k) => next[k] === was[k])
     return same ? s : { byId: { ...s.byId, [id]: next } }
   })

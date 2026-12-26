@@ -80,6 +80,7 @@ import {
   type OwnPackage,
 } from './update-channel'
 import { UpdateCheckScheduler } from './update-check-scheduler'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import {
   clearUpdateHandoff,
   isSafeWindowsExecutableName,
@@ -652,7 +653,7 @@ export class Updater {
     this.mode = updateMode(this.platform, import.meta.env.MAIN_VITE_UPDATE_MODE)
     this.lastCheckedAt = this.stableUpToDateToday()?.at ?? null
     this.status = this.compose({
-      state: offReason(app.isPackaged, this.platform, process.env) ?? {
+      state: offReason(app.isPackaged && !BUNDLED_CLAUDE, this.platform, process.env) ?? {
         kind: 'idle',
         checkedAt: this.lastCheckedAt,
       },

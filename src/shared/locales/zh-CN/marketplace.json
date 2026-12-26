@@ -830,7 +830,8 @@
         "document": "文档",
         "slides": "幻灯片",
         "sheet": "表格",
-        "diagram": "图"
+        "diagram": "图",
+        "article": "文章"
       },
       "templateFiles_other": "{{count}} 个起始文件",
       "templateSummaryFiles": "{{summary}} · {{files}}",
