@@ -26,6 +26,9 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useTasksStore } from '@renderer/stores/tasks'
 import { useViewStore } from '@renderer/stores/view'
 
+// The host hover card loads repositories only on web clients.
+vi.hoisted(() => Object.assign(window.kettu, { client: 'web' }))
+
 afterEach(cleanup)
 
 describe('useActiveWorkspaceNewSessionScope', () => {

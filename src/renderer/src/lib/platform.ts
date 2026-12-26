@@ -1,12 +1,12 @@
 import type { Platform } from '@shared/platform'
 import { i18n } from './i18n'
 
-export const platform = window.kettu.platform
+export const platform = globalThis.window?.kettu?.platform
 export const isMac = platform === 'darwin'
 export const isWindows = platform === 'win32'
 
 /** The web client in a browser: no main process, no window of its own to frame. */
-export const isWeb = window.kettu.client === 'web'
+export const isWeb = globalThis.window?.kettu?.client === 'web'
 
 /** The hosted web client, which signs in to a Kettu account and reaches its hosts through the relay. */
 export const isHosted = isWeb && window.kettu.hosted === true
