@@ -12,6 +12,7 @@ import {
   type MediaOutcome,
   type MediaReceipt,
   type MediaReview,
+  type MediaPreview,
   type MediaSelection,
   type MediaStage,
 } from '@shared/media-publishing'
@@ -20,6 +21,8 @@ import { canReconcile, checkedOutcome, closedEditor, stages } from './lifecycle'
 import { snapshot, type ArticleSource, type MediaPost } from './source'
 import { MediaStore, type Binding } from './store'
 import { receiptFor } from './validation'
+
+export const REVIEW_TTL = 10 * 60_000
 
 export type Identity = Pick<Binding, 'identity' | 'name' | 'avatar'>
 export type Advance = (stage: Exclude<MediaStage, 'preparing'>) => Promise<void>
@@ -85,7 +88,7 @@ function check(selection: MediaSelection, accounts: Binding[], deliveries: Media
 }
 
 export class PublishingService {
-  private readonly reviews = new Map<number, Review>()
+  private readonly reviews = new Map<number | symbol, Review>()
   private signingIn = false
 
   constructor(
@@ -200,13 +203,55 @@ export class PublishingService {
         accounts,
         sourceKey: source.key,
         selection,
-        expires: Date.now() + 10 * 60_000,
+        expires: Date.now() + REVIEW_TTL,
       })
       return { state: 'ready', id }
     })
   }
 
-  async confirm(owner: number, id: string) {
+  // A symbol cannot be supplied by a renderer's numeric window id. Only the desktop
+  // proposal that owns it may consume this review, even if an agent knows its id.
+  async inspect(selection: MediaSelection, owner?: symbol) {
+    return this.store.run(async (state) => {
+      const accounts = check(selection, state.accounts, state.deliveries)
+      if (!Array.isArray(accounts)) return { state: accounts } as const
+      const { articleId, version, targets } = selection
+      const source = await this.source(articleId, version)
+      if (!source) return { state: 'changed' } as const
+      const posts = await snapshot(source, new Set(targets.map((target) => target.platform)))
+      const previews: MediaPreview[] = []
+      for (const [index, target] of targets.entries()) {
+        const post = posts.get(target.platform)
+        if (!post) return { state: 'invalid_content', platform: target.platform } as const
+        const manual =
+          target.platform === 'wechat' &&
+          !post.parts.some((part) => 'image' in part && part.image === post.cover)
+        previews.push({
+          ...target,
+          name: accounts[index]!.name,
+          title: post.title,
+          imageCount: post.images.length,
+          cover: manual ? 'manual' : post.cover === null ? 'first_image' : 'selected',
+        })
+      }
+      const id = randomUUID()
+      if (owner)
+        this.reviews.set(owner, {
+          id,
+          accounts,
+          selection,
+          sourceKey: source.key,
+          expires: Date.now() + REVIEW_TTL,
+        })
+      return { state: 'ready', proposal: { id, articleId, version, targets: previews } } as const
+    })
+  }
+
+  discard(owner: symbol) {
+    this.reviews.delete(owner)
+  }
+
+  async confirm(owner: number | symbol, id: string) {
     const work = await this.store.run(async (state) => {
       if (state.deliveries.some((d) => d.reviewId === id)) return 'accepted' as const
       const review = this.reviews.get(owner)
@@ -221,6 +266,8 @@ export class PublishingService {
       const source = await this.source(articleId, version)
       if (!source || source.key !== review.sourceKey) return 'changed' as const
       const posts = await snapshot(source, new Set(targets.map((t) => t.platform)))
+      if (typeof owner === 'symbol' && [...posts.values()].some((post) => !post))
+        return 'changed' as const
       if ((await this.source(articleId, version))?.key !== review.sourceKey)
         return 'changed' as const
       const jobs = targets.map((target, i): MediaJob => ({

@@ -99,6 +99,7 @@ import {
   withArguments,
   withTextFallback,
 } from '../tool-gateway'
+import { MEDIA_NAMES, MEDIA_TOOLS, REQUEST_MEDIA, type MediaTools } from '../media-publishing/tools'
 import {
   CHANGE_SETTINGS,
   isSettingsToolName,
@@ -262,7 +263,7 @@ import {
   type ArtifactToolsDeps,
   type Caller,
 } from './tools'
-import { TOOL_GROUPS } from './tool-groups'
+import { TOOL_GROUPS, TOPIC_GROUPS } from './tool-groups'
 
 export { SERVICE_NAME }
 export const SERVICE_PATH = '/mcp'
@@ -304,6 +305,7 @@ const INFRA_TOOLS: ReadonlySet<string> = new Set([
  * own ask, since each that changes something waits for Kettu's card, so the gateway does too.
  */
 const TIERED_TOOLS: ReadonlySet<string> = new Set([
+  ...MEDIA_NAMES,
   ...MARKET_AUTO_ALLOW,
   ...EXTENSION_TOOL_NAMES,
   ...SETTINGS_TOOL_NAMES,
@@ -312,25 +314,9 @@ const TIERED_TOOLS: ReadonlySet<string> = new Set([
   // Attaching files is part of a reply to a channel, not something the user asks for by name.
   ...BOT_AUTO_ALLOW_TOOLS.filter((name) => name !== ATTACH_REPLY_FILES),
 ])
-/** The group of tools each guide topic is about, for the tools it lists to call by the gateway. */
-const TOPIC_GROUPS: Partial<Record<GuideTopic, McpToolGroup>> = {
-  artifacts: 'artifacts',
-  sessions: 'sessions',
-  workflows: 'workflows',
-  browser: 'browser',
-  devices: 'devices',
-  terminals: 'terminal',
-  computer: 'computer',
-  marketplace: 'marketplace',
-  settings: 'settings',
-  routines: 'routines',
-  mcp: 'mcp',
-  bots: 'bots',
-  genui: 'genui',
-  ssh: 'ssh',
-}
 /** The tools that wait for the user's answer in the session before they act. */
 const ASKING_TOOLS: ReadonlySet<string> = new Set([
+  REQUEST_MEDIA,
   MARKET_PUBLISH,
   MARKET_UNLIST,
   MARKET_DELETE,
@@ -518,6 +504,7 @@ export interface ArtifactServiceDeps extends ArtifactToolsDeps {
   extensions?: ExtensionTools
   /** Kettu's settings tools; without them the service lists none. */
   settings?: SettingsTools
+  publishing?: Pick<MediaTools, 'available' | 'call'>
   /** The Routine tools of the host's Routines; without them the service lists none. */
   routines?: RoutineTools
   /** The tools of the host's MCP library; without them the service lists none. */
@@ -718,6 +705,7 @@ function entry(
         ...(plan ? [PLAN_TOOL] : []),
         ...(suggestMode === 'marker' ? [] : [SUGGEST_TOOL]),
         ...ARTIFACT_READ_TOOLS,
+        ...MEDIA_NAMES,
         ...DATA_READ_TOOLS,
         ...TERMINAL_READ_TOOLS,
         ...BROWSER_READ_TOOLS,
@@ -1468,6 +1456,8 @@ export class ArtifactService {
       ssh: (this.deps.ssh?.listed().length ?? 0) > 0,
       devices: this.devicesOn,
       fileAccess: this.deps.fileAccess !== undefined,
+      publishing:
+        !!this.deps.publishing && (sessionId === null || this.deps.publishing.available(sessionId)),
       ...(disabledGroups.length > 0 ? { disabledGroups } : {}),
       ...(disabledTools.length > 0 ? { disabledTools } : {}),
       ...(disabledSkills && disabledSkills.length > 0 ? { disabledSkills } : {}),
@@ -1787,6 +1777,9 @@ export class ArtifactService {
       ...(this.deps.decision ? DECISION_TOOLS : []),
       ...(this.deps.inbox ? INBOX_TOOLS : []),
       ...(this.deps.fileAccess ? FILE_ACCESS_TOOLS : []),
+      ...(this.deps.publishing && (sessionId === null || this.deps.publishing.available(sessionId))
+        ? MEDIA_TOOLS
+        : []),
       ...(this.deps.ssh?.listed() ?? []),
       ...(this.deps.plugins?.listed(sessionId) ?? []),
     ]
@@ -1923,6 +1916,7 @@ export class ArtifactService {
       hasTieredHeld,
       revision,
       (name) =>
+        (MEDIA_NAMES.has(name) && !flags.publishing) ||
         (!hasGuideTopics && name === GUIDE_TOOL) ||
         (this.deps.computer?.enabled?.() === false && isComputerToolName(name)) ||
         (this.memoryTools !== null &&
@@ -3153,7 +3147,7 @@ export class ArtifactService {
     input: unknown,
     flags: GuideFlags,
   ): CallToolResult {
-    const result = callGuide(input, flags)
+    const result = callGuide(input, grant ? flags : { ...flags, publishing: false })
     const topic = result.structuredContent?.topic as GuideTopic | undefined
     const group = topic === undefined ? undefined : TOPIC_GROUPS[topic]
     if (result.isError || topic === undefined) return result
@@ -3415,6 +3409,14 @@ export class ArtifactService {
         this.deps.log('error', `${name} failed: ${(error as Error).message}`)
         throw new McpError(ErrorCode.InternalError, `${name} failed: ${(error as Error).message}`)
       }
+    }
+    if (MEDIA_NAMES.has(name)) {
+      if (!grant || !this.deps.publishing || caller.external || caller.subagent)
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Media tools require a desktop user session.' }],
+        }
+      return this.deps.publishing.call(caller, name, input, signal)
     }
     // A plugin that was turned off since the agent listed its tools answers that it is off.
     if (this.deps.plugins && isPluginToolName(name)) {

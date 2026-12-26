@@ -9,12 +9,13 @@ import { DECISION_TOOLS } from '../decision/tools'
 import { DEVICE_TOOLS } from '../devices/tools'
 import { FILE_ACCESS_TOOLS } from '../file-access/service'
 import { GENUI_TOOLS } from '../genui/tools'
-import { GUIDE_TOOL } from '../guide/guide'
+import { GUIDE_TOOL, type GuideTopic } from '../guide/guide'
 import { INBOX_TOOLS } from '../inbox/tools'
 import { EXTENSION_TOOLS } from '../marketplace/extension-tools'
 import { MCP_TOOLS } from '../marketplace/mcp-tools'
 import { MARKET_TOOLS } from '../marketplace/publish-tools'
 import { SKILL_TOOLS } from '../marketplace/skill-tools'
+import { MEDIA_TOOLS } from '../media-publishing/tools'
 import { MEMORY_TOOLS } from '../memory/tools'
 import { SUGGEST_TOOLS } from '../next-message'
 import { PLAN_TOOLS } from '../plan-tool'
@@ -37,6 +38,7 @@ const GROUPS: readonly (readonly [readonly Pick<Tool, 'name'>[], McpToolGroup])[
   [SUGGEST_TOOLS, 'sessions'],
   [TOOLS, 'artifacts'],
   [DATA_TOOLS, 'artifacts'],
+  [MEDIA_TOOLS, 'artifacts'],
   [GENUI_TOOLS, 'genui'],
   [DECISION_TOOLS, 'sessions'],
   [INBOX_TOOLS, 'sessions'],
@@ -60,3 +62,21 @@ const GROUPS: readonly (readonly [readonly Pick<Tool, 'name'>[], McpToolGroup])[
 export const TOOL_GROUPS: ReadonlyMap<string, McpToolGroup> = new Map(
   GROUPS.flatMap(([tools, group]) => tools.map((tool) => [tool.name, group] as const)),
 )
+
+/** The group of tools each guide topic is about, for the tools it lists to call by the gateway. */
+export const TOPIC_GROUPS: Partial<Record<GuideTopic, McpToolGroup>> = {
+  artifacts: 'artifacts',
+  sessions: 'sessions',
+  workflows: 'workflows',
+  browser: 'browser',
+  devices: 'devices',
+  terminals: 'terminal',
+  computer: 'computer',
+  marketplace: 'marketplace',
+  settings: 'settings',
+  routines: 'routines',
+  mcp: 'mcp',
+  bots: 'bots',
+  genui: 'genui',
+  ssh: 'ssh',
+}

@@ -867,6 +867,8 @@ import {
 } from './sessions/constants'
 import { sanitizedTitle, fallbackTitle, isIgnoredCodexTitle } from './sessions/titles'
 import {
+  isMediaSession,
+  isOwnRecord,
   sessionWithPage,
   isConversationEntry,
   prepareEntryImagesForWrite,
@@ -2405,6 +2407,17 @@ export class SessionManager {
   runningTurn(sessionId: string): object | null {
     const turn = this.live.get(sessionId)?.turn
     return turn && !turn.ended ? turn : null
+  }
+
+  canPublishMedia(sessionId: string): boolean {
+    return isMediaSession(this.live.get(sessionId)?.record ?? this.records.get(sessionId))
+  }
+
+  /** Only the window that prompted this turn can authorize a media request. */
+  localTurnPort(sessionId: string): string | null {
+    if (!this.isDirectUserSessionTurn(sessionId)) return null
+    const sender = this.live.get(sessionId)?.sender
+    return sender?.device === null && !sender.followed ? sender.portId : null
   }
 
   /**
@@ -8831,22 +8844,10 @@ export class SessionManager {
     return record.parentId != null || record.startedBy != null || record.remoteStartedBy != null
   }
 
-  /**
-   * Whether the session is the user's own, whose agent, model and level the next one starts with:
-   * never a Bot's, a routine's or a workflow's, nor a sub-session.
-   */
+  /** Only the user's own sessions set the next session's agent, model and level. */
   isOwnSession(sessionId: string): boolean {
     const record = this.live.get(sessionId)?.record ?? this.records.get(sessionId)
-    return record !== undefined && this.isOwnRecord(record)
-  }
-
-  private isOwnRecord(record: SessionRecord): boolean {
-    return (
-      record.origin === 'user' &&
-      record.parentId == null &&
-      record.startedBy == null &&
-      record.remoteStartedBy == null
-    )
+    return record !== undefined && isOwnRecord(record)
   }
 
   /**
@@ -17719,7 +17720,7 @@ export class SessionManager {
     } = {},
   ): Promise<ConfigOption[]> {
     const { agentId } = live.record
-    const own = this.isOwnRecord(live.record)
+    const own = isOwnRecord(live.record)
     const canRemember = (id: string, option: ConfigOption): boolean =>
       !restore && remember && !skipRemember?.has(id) && (own || option.category === 'mode')
     let held = from
@@ -20187,7 +20188,7 @@ export class SessionManager {
   /** Whether a manual `setConfigOption` on `live` should persist to `AgentOptionsStore.remembered`. */
   private shouldRememberOption(live: Live, option: ConfigOption): boolean {
     if (live.record.provider !== undefined && option.category === 'model') return false
-    if (option.category !== 'mode') return this.isOwnRecord(live.record)
+    if (option.category !== 'mode') return isOwnRecord(live.record)
     return (
       live.routineScope === null &&
       live.routineMode === null &&
@@ -20218,7 +20219,7 @@ export class SessionManager {
   private rememberTakeover(live: Live, carry: PendingCarry): void {
     const { record } = live
     if (!live.userTurn || record.provider !== undefined || carry.maxRank !== undefined) return
-    if (!this.isOwnRecord(record)) return
+    if (!isOwnRecord(record)) return
     const { config } = live.thread.session
     const asked = { ...carry.fallbackValues, ...carry.values }
     for (const id of startOrder(config, Object.keys(asked))) {

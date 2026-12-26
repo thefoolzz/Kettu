@@ -50,7 +50,17 @@ export const PLUGIN_TOOL_GROUPS = {
   browser: { all: { permission: 'browser.control' }, except: { browser_ask_user: AGENT } },
   devices: { all: { permission: 'devices.control' } },
   computer: { all: { permission: 'computer.control' } },
-  artifacts: { all: { permission: 'artifacts' } },
+  artifacts: {
+    all: { permission: 'artifacts' },
+    except: {
+      get_media_capabilities: AGENT,
+      list_media_accounts: AGENT,
+      prepare_media_publish: AGENT,
+      request_media_publish: { closed: 'name' },
+      get_media_publish_status: AGENT,
+      list_media_publish_history: AGENT,
+    },
+  },
   memory: { all: { permission: 'memory' } },
   routines: { all: { permission: 'automation' } },
   workflows: {

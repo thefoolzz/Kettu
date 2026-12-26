@@ -294,6 +294,14 @@
       "group": "bots",
       "permission": "bots.manage"
     },
+    "get_media_capabilities": {
+      "group": "artifacts",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
+    },
+    "get_media_publish_status": {
+      "group": "artifacts",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
+    },
     "get_session": {
       "group": "sessions",
       "permission": "sessions.content"
@@ -345,6 +353,14 @@
     "list_mcp_servers": {
       "group": "mcp",
       "permission": "extensions.register"
+    },
+    "list_media_accounts": {
+      "group": "artifacts",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
+    },
+    "list_media_publish_history": {
+      "group": "artifacts",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
     },
     "list_memories": {
       "group": "memory",
@@ -419,6 +435,10 @@
       "group": "sessions",
       "permission": "tools",
       "session": true
+    },
+    "prepare_media_publish": {
+      "group": "artifacts",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
     },
     "read_artifact": {
       "group": "artifacts",
@@ -509,6 +529,10 @@
     "request_file_access": {
       "group": "sessions",
       "closed": "it is the user’s own answer to whether something may happen"
+    },
+    "request_media_publish": {
+      "group": "artifacts",
+      "closed": "it publishes or reports something under the user’s own name"
     },
     "resolve_comment": {
       "group": "artifacts",

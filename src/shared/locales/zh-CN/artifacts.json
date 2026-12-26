@@ -1469,6 +1469,16 @@
     "history": "发布记录",
     "emptyHistory": "这篇文章还没有发布记录。",
     "current": "第 {{version}} 版",
+    "requestTitle": "确认媒体发布请求",
+    "previewVersion": "预览第 {{version}} 版",
+    "decline": "拒绝",
+    "imageCount": "{{amount}} 张图片",
+    "singleImage": "1 张图片",
+    "cover": {
+      "selected": "已选封面",
+      "first_image": "首图作封面",
+      "manual": "需在公众号后台选封面并保存"
+    },
     "publicWarning": "「{{names}}」将公开发布这篇内容。",
     "confirmEmpty": "确认",
     "confirm": "确认 {{total}} 项操作",

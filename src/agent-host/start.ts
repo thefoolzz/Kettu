@@ -313,6 +313,9 @@ export function startAgentHost(control: ControlChannel<MainToHost, HostToMain>):
           )
         }
         break
+      case 'publishing-result':
+        withCreatedHost((h) => h.publishing?.answer(message))
+        break
       case 'file-access-probe-result':
         if (Number.isSafeInteger(message.callId)) {
           withCreatedHost((h) => h.fileAccessProbeResult(message.callId, message.status))

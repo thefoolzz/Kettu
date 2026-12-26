@@ -83,7 +83,28 @@ export function blocksDelivery(result: MediaResult): boolean {
 
 export type MediaReview = { state: 'ready'; id: string } | { state: 'changed' | 'blocked' | 'busy' }
 
+export interface MediaPreview extends MediaTarget {
+  name: string
+  title: string
+  imageCount: number
+  cover: 'selected' | 'first_image' | 'manual'
+}
+
+export interface MediaProposal {
+  id: string
+  articleId: string
+  version: number
+  targets: MediaPreview[]
+}
+
+export type MediaDecision = MediaInvokes['publishing:confirm']['result'] | 'declined'
+
 export interface MediaInvokes {
+  'publishing:pending': { args: [sessionId: string]; result: MediaProposal | null }
+  'publishing:decide': {
+    args: [sessionId: string, id: string, accept: boolean]
+    result: MediaDecision
+  }
   'publishing:accounts': { args: []; result: MediaAccount[] }
   'publishing:login': { args: [request: MediaLogin]; result: MediaLoginResult }
   'publishing:remove': { args: [id: string]; result: void }
@@ -99,6 +120,9 @@ export interface MediaInvokes {
 }
 
 export interface MediaPublishingApi {
+  pending(sessionId: string): Promise<MediaProposal | null>
+  decide(sessionId: string, id: string, accept: boolean): Promise<MediaDecision>
+  onProposal(listener: (sessionId: string) => void): () => void
   accounts(): Promise<MediaAccount[]>
   login(request: MediaLogin): Promise<MediaLoginResult>
   remove(id: string): Promise<void>

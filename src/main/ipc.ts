@@ -1595,7 +1595,7 @@ export function registerIpcHandlers({
   handle('island:retry', 0, () => island.retry())
   registerNativePluginIpc(handle, nativePlugins)
   registerUnreadFilesIpc(handle)
-  registerPublishingIpc(handle, artifacts, settings.dataPath)
+  agentHost.publishing = registerPublishingIpc(handle, artifacts, settings.dataPath)
   registerCaretIpc(handle)
 
   handle('update:get-status', 0, () => updater.getStatus())

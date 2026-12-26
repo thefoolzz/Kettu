@@ -1,6 +1,7 @@
 // What keeps library servers, or tools of theirs, from a session's agent, for its thread to say.
 
-import type { MarketServer } from '@shared/marketplace'
+import { createHash } from 'node:crypto'
+import { runOf, type MarketServer } from '@shared/marketplace'
 import type { McpRunState, McpToolChanges } from '@shared/mcp-insight'
 import type { McpSkip } from '../marketplace/servers'
 import { heldTools } from '../mcp-router/tool-changes'
@@ -65,6 +66,18 @@ export class McpProblems {
   /** The agent runs its own copy, which holds back nothing of what Kettu does by now. */
   outdated(sessionId: string, server: MarketServer): boolean {
     return this.ownRuns.get(sessionId)?.has(server.id) === true && this.holdsBack(sessionId, server)
+  }
+
+  libraryPrint(sessionId: string, servers: MarketServer[]): Record<string, string> {
+    return Object.fromEntries(
+      servers.map((server) => {
+        const data = [server.spec, runOf(server).mode === 'agent', this.outdated(sessionId, server)]
+        return [
+          server.name,
+          createHash('sha256').update(JSON.stringify(data)).digest('hex').slice(0, 16),
+        ]
+      }),
+    )
   }
 
   /** The agent runs copies of its own of a server Kettu holds something back of. */

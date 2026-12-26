@@ -7,6 +7,7 @@ import type { ArticleDocument } from '@shared/article'
 import type { MediaJob, MediaOutcome, MediaReceipt } from '@shared/media-publishing'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MediaStore } from './store'
+import { MediaProposals } from './proposals'
 import {
   PublishingService,
   type Advance,
@@ -436,5 +437,146 @@ describe('local media publishing', () => {
     })
     expect((await service.accounts()).map((account) => account.id)).toEqual([profile])
     expect(provider.forgotten).toHaveLength(1)
+  })
+})
+
+describe('agent media approval boundary', () => {
+  async function setup() {
+    const provider = new Provider()
+    provider.avatar = avatar
+    const original = await source()
+    const service = new PublishingService(
+      new MediaStore(join(root, 'media.json'), () => {}),
+      provider,
+      async () => original,
+    )
+    const result = await service.login({ kind: 'add', platform: 'wechat' })
+    if (!('account' in result)) throw new Error('Missing account')
+    const accountId = result.account.id
+    const input = {
+      articleId,
+      version: 1,
+      targets: [{ accountId, platform: 'wechat' as const, action: 'save_draft' as const }],
+    }
+    const proposals = new MediaProposals(service, () => {})
+    const request = () => proposals.run(7, 'local', { name: 'request_media_publish', input })
+    const card = async () => {
+      await expect.poll(() => proposals.pending(7, 'local')).not.toBeNull()
+      return proposals.pending(7, 'local')!
+    }
+    return { service, proposals, request, card, provider, input, original, accountId }
+  }
+
+  it('shares one approval across retries, keeps private account data local and dispatches once', async () => {
+    const { proposals, service, request, card, input, accountId, provider } = await setup()
+    expect(await proposals.run(7, 'local', { name: 'list_media_accounts', input: {} })).toEqual({
+      accounts: [{ id: accountId, name: 'Author', platform: 'wechat', status: 'connected' }],
+    })
+    expect(await proposals.run(7, 'local', { name: 'prepare_media_publish', input })).toMatchObject(
+      {
+        state: 'ready',
+        targets: [{ name: 'Author', imageCount: 1, cover: 'selected' }],
+      },
+    )
+    expect(proposals.pending(7, 'local')).toBeNull()
+    const first = request()
+    const second = request()
+    const { id } = await card()
+    expect(proposals.pending(8, 'local')).toBeNull()
+    expect(await proposals.decide(8, 'local', id, true)).toBe('changed')
+    expect(await service.confirm(1, id)).toBe('changed')
+    expect(await proposals.decide(7, 'other', id, true)).toBe('changed')
+    expect(await proposals.decide(7, 'local', id, 'true')).toBe('changed')
+    expect(provider.deliveries).toEqual([])
+    expect(await proposals.decide(7, 'local', id, true)).toBe('accepted')
+    expect(await Promise.all([first, second])).toEqual(
+      Array(2).fill({ state: 'accepted', requestId: id }),
+    )
+    expect(await proposals.decide(7, 'local', id, true)).toBe('changed')
+    await expect
+      .poll(() =>
+        proposals.run(7, 'local', {
+          name: 'get_media_publish_status',
+          input: { articleId, requestId: id },
+        }),
+      )
+      .toMatchObject({ state: 'finished', deliveries: [{ result: 'draft_saved' }] })
+    const history = await proposals.run(7, 'local', {
+      name: 'list_media_publish_history',
+      input: { articleId },
+    })
+    expect(history).toMatchObject({ deliveries: [{ requestId: id, result: 'draft_saved' }] })
+    expect(JSON.stringify(history)).not.toContain('draftId')
+    expect(provider.deliveries).toHaveLength(1)
+  })
+
+  it('keeps a declined request declined even if a caller retries after its wait elapsed', async () => {
+    const { proposals, request, card, provider } = await setup()
+    const first = request()
+    const { id } = await card()
+    await proposals.decide(7, 'local', id, false)
+    expect(await first).toMatchObject({ state: 'declined' })
+    expect(await request()).toMatchObject({ state: 'declined' })
+    expect(proposals.pending(7, 'local')).toBeNull()
+    expect(provider.deliveries).toEqual([])
+  })
+
+  it('cancels an unanswered review only when its original window closes', async () => {
+    const { proposals, request, card, provider } = await setup()
+    const waiting = request()
+    const { id } = await card()
+    proposals.windowClosed(8)
+    expect(proposals.pending(7, 'local')?.id).toBe(id)
+    proposals.windowClosed(7)
+    expect(await waiting).toMatchObject({ state: 'cancelled' })
+    expect(proposals.pending(7, 'local')).toBeNull()
+    expect(await proposals.decide(7, 'local', id, true)).toBe('changed')
+    expect(provider.deliveries).toEqual([])
+  })
+
+  it('invalidates approvals on source changes, account changes and session exit', async () => {
+    const { service, proposals, provider, request, card, original, accountId } = await setup()
+    const status = (requestId: string) =>
+      proposals.run(7, 'local', {
+        name: 'get_media_publish_status',
+        input: { articleId, requestId },
+      })
+    const stale = request()
+    const a = await card()
+    expect(await status(a.id)).toMatchObject({ state: 'pending' })
+    original.key = 'revised'
+    expect(await proposals.decide(7, 'local', a.id, true)).toBe('changed')
+    expect(await stale).toMatchObject({ state: 'changed' })
+    expect(await status(a.id)).toMatchObject({ state: 'changed', requestId: a.id })
+    const fresh = request()
+    const b = await card()
+    expect(b.id).not.toBe(a.id)
+    await service.login({ kind: 'reconnect', accountId })
+    expect(await proposals.decide(7, 'local', b.id, true)).toBe('changed')
+    expect(await fresh).toMatchObject({ state: 'changed' })
+    expect(await status(b.id)).toMatchObject({ state: 'changed', requestId: b.id })
+    const stopped = request()
+    const c = await card()
+    proposals.end('local')
+    expect(await stopped).toMatchObject({ state: 'cancelled' })
+    expect(await proposals.decide(7, 'local', c.id, true)).toBe('changed')
+    expect(provider.deliveries).toEqual([])
+  })
+
+  it('rejects unsupported actions and unreadable pictures before offering approval', async () => {
+    const { proposals, provider, request, input, original } = await setup()
+    await expect(
+      proposals.run(7, 'local', {
+        name: 'request_media_publish',
+        input: {
+          ...input,
+          targets: [{ ...input.targets[0]!, action: 'publish' }],
+        },
+      }),
+    ).rejects.toThrow(/Unsupported/)
+    await writeFile(original.files[1]!.file, 'different')
+    expect(await request()).toMatchObject({ state: 'invalid_content' })
+    expect(proposals.pending(7, 'local')).toBeNull()
+    expect(provider.deliveries).toEqual([])
   })
 })

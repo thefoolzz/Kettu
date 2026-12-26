@@ -423,6 +423,10 @@ export class PortHub {
     )
   }
 
+  windowForPort(portId: string): number | null {
+    return this.isInteractivePort(portId) ? (this.windowIds.get(portId) ?? null) : null
+  }
+
   /** The latest open port of `deviceId` that runs browser calls, or null when it has none. */
   browserPort(deviceId: string): string | null {
     let found: string | null = null

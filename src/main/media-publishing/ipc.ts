@@ -1,10 +1,12 @@
 import { join } from 'node:path'
-import type { IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import type { MediaInvokes } from '@shared/media-publishing'
 import type { Artifacts } from '../artifacts'
 import { artifactUrl } from '../artifacts/origins'
-import { broadcast } from '../events'
+import { broadcast, sendEvent } from '../events'
+import { liveContents } from '../live-contents'
 import { LocalMediaProvider } from './local'
+import { MediaProposals } from './proposals'
 import { PublishingService } from './service'
 import { MediaStore } from './store'
 import { localArticle, loginRequest, mediaId, selection } from './validation'
@@ -25,6 +27,15 @@ export function registerPublishingIpc(handle: Register, artifacts: Artifacts, da
   const service = new PublishingService(store, new LocalMediaProvider(), (id, version) =>
     artifacts.publishingSource(id, version),
   )
+  const proposals = new MediaProposals(service, (sessionId, windowId) => {
+    sendEvent(liveContents(BrowserWindow.fromId(windowId)), 'publishing:proposal', sessionId)
+  })
+  handle('publishing:pending', 1, async ({ event }, sessionId) =>
+    proposals.pending(BrowserWindow.fromWebContents(event.sender)?.id ?? -1, sessionId),
+  )
+  handle('publishing:decide', 3, ({ event }, sessionId, id, accept) =>
+    proposals.decide(BrowserWindow.fromWebContents(event.sender)?.id ?? -1, sessionId, id, accept),
+  )
   handle('publishing:accounts', 0, () => service.accounts())
   handle('publishing:login', 1, (_, request) => service.login(loginRequest(request)))
   handle('publishing:remove', 1, (_, id) => service.remove(mediaId(id)))
@@ -44,4 +55,5 @@ export function registerPublishingIpc(handle: Register, artifacts: Artifacts, da
   })
   handle('publishing:open-editor', 1, (_, id) => service.openEditor(mediaId(id)))
   handle('publishing:verify', 1, (_, id) => service.verify(mediaId(id)))
+  return proposals
 }

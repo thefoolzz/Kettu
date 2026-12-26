@@ -1253,6 +1253,7 @@ export interface IpcEventContract extends screens.ScreenWindowEvents, unread.Unr
   'report:recording-changed': ReportRecording | null
   'app:shortcut': ForwardedKey
   'publishing:changed': null
+  'publishing:proposal': string
   'artifact:blocked': ArtifactBlockedEvent
   'artifact:stopped': ArtifactStoppedEvent
   'artifact:frame-failed': ArtifactFrameFailedEvent

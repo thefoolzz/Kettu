@@ -1568,6 +1568,16 @@
     "history": "Publishing history",
     "emptyHistory": "No publishing activity for this article yet.",
     "current": "Version {{version}}",
+    "requestTitle": "Review media publishing",
+    "previewVersion": "Preview version {{version}}",
+    "decline": "Decline",
+    "imageCount": "{{amount}} images",
+    "singleImage": "1 image",
+    "cover": {
+      "selected": "Cover selected",
+      "first_image": "First image as cover",
+      "manual": "Choose a cover and save in WeChat"
+    },
     "publicWarning": "This will post publicly as {{names}}.",
     "confirmEmpty": "Confirm",
     "confirm": "Confirm ({{total}})",

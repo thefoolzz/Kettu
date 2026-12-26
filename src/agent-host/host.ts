@@ -312,6 +312,7 @@ import { FilesWatches } from './files-watch'
 import { HostFsService } from './host-fs'
 import { HtmlPreviews } from './html-preview'
 import { LiveActivityReport } from './live-activity'
+import { MediaTools } from './media-publishing/tools'
 import { MediaService } from './media'
 import { MemoryService } from './memory/service'
 import { isMemoryToolName } from './memory/tools'
@@ -791,6 +792,7 @@ export class AgentHost {
   private readonly sessionFiles: SessionFiles
   /** Grants for the media a thread names and the Files pane opens, which main serves. */
   private readonly media: MediaService
+  readonly publishing?: MediaTools
   /** Archives the sessions left without activity for as long as the user chose. */
   private readonly idleArchiver = new IdleArchiver({
     now: () => Date.now(),
@@ -2647,7 +2649,9 @@ export class AgentHost {
       },
       log,
     })
+    if (options.isDesktopApp) this.publishing = new MediaTools(this, options.send)
     this.artifactService = new ArtifactService({
+      publishing: this.publishing,
       platform,
       workflow: {
         library: this.workflowLibrary,
@@ -3703,25 +3707,12 @@ export class AgentHost {
                 servedInProject(server.projects, record.projectPath))
             )
           })
-          return Object.fromEntries(
-            handed.map((server) => [
-              server.name,
-              createHash('sha256')
-                .update(
-                  JSON.stringify([
-                    server.spec,
-                    runOf(server).mode === 'agent',
-                    this.mcpProblems.outdated(record.id, server),
-                  ]),
-                )
-                .digest('hex')
-                .slice(0, 16),
-            ]),
-          )
+          return this.mcpProblems.libraryPrint(record.id, handed)
         },
         detached: (sessionId) => {
           this.mcpProblems.detached(sessionId)
           this.artifactService.revoke(sessionId)
+          this.publishing?.end(sessionId)
           this.artifacts.stopUsing(sessionId)
           this.computer?.forget(sessionId)
           this.computerRouter.forget(sessionId)
@@ -3753,6 +3744,7 @@ export class AgentHost {
         memoryTools: (sessionId) => this.artifactService.memoryAccessFor(sessionId),
         turnEnded: (sessionId) => {
           this.emitCliSessionEvent({ hostId: null, sessionId, kind: 'turn_ended' })
+          this.publishing?.end(sessionId)
           this.artifacts.stopUsing(sessionId)
           this.computer?.turnEnded(sessionId)
           this.computerRouter.turnEnded(sessionId)

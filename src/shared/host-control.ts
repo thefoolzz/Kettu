@@ -6,6 +6,7 @@ import type { McpInstallEntry } from './mcp-discovery'
 
 import type { ProjectFolderMove } from './project-move'
 import type { DeviceCall, DeviceCallAnswer } from './device-agent'
+import type { MediaControl, MediaAnswer } from './media-requests'
 import type { RuntimeAnswer } from './artifact-capabilities'
 import type { ArtifactImportResult } from './artifacts'
 import type { ArtifactExportFormat, ArtifactTypeInfo, ExportedFile } from './artifact-types'
@@ -283,6 +284,7 @@ export type MainToHost =
   | { type: 'host:log-level'; level: 'debug' | 'info'; verbose: boolean }
   // Allow once, from a request's notification: answered as one of the host's own windows would.
   | { type: 'host:permission-answer'; sessionId: string; requestId: string; optionId: string }
+  | MediaAnswer
   // The answer to a host:browser-call, its result or the error that refused it.
   | { type: 'browser-result'; callId: number; result?: unknown; error?: unknown }
   // The answer to a host:device-call, from the device host.
@@ -766,6 +768,7 @@ export type HostToMain =
       requestId: number
       decision: BrowserOriginDecision
     }
+  | MediaControl
   // A browser tool call for main to run on the session's page; answered by browser-result.
   | {
       type: 'host:browser-call'

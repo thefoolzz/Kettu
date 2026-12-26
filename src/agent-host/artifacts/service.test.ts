@@ -342,6 +342,45 @@ async function everythingOn(
   return service
 }
 
+describe('desktop media tool permissions', () => {
+  it('keeps external and disabled tools out of both direct and gateway calls', async () => {
+    const name = 'list_media_accounts'
+    const disabledTools: string[] = []
+    const call = vi.fn(async () => ({ content: [], structuredContent: { accounts: [] } }))
+    const service = new ArtifactService({
+      log: () => {},
+      plan: {},
+      sessions: {},
+      publishing: { available: (id: string) => id === 's1', call },
+      builtinFilter: () => ({ disabledTools }),
+    } as unknown as ArtifactServiceDeps)
+    services.push(service)
+    await service.start()
+    expect(service.externalTools().some((tool) => tool.name === name)).toBe(false)
+    expect(service.offersTool('s2', name)).toBe(false)
+    const caller = { sessionId: 's1', project: '/repo' }
+    const signal = new AbortController().signal
+    expect(service.toolsForPlugins().some((tool) => tool.name === name)).toBe(false)
+    expect((await service.callForPlugin(caller, name, {}, signal)).isError).toBe(true)
+    const outside = await service.callForPlugin(caller, GUIDE_TOOL, { topic: 'artifacts' }, signal)
+    expect(texts(outside)).not.toContain(name)
+    const direct = () => rpc<CallToolResult>(service, 'tools/call', { name, arguments: {} })
+    const gateway = () => viaGateway(service, { tool: name, arguments: {} })
+    expect((await direct()).structuredContent).toEqual({ accounts: [] })
+    expect((await gateway()).structuredContent).toEqual({ accounts: [] })
+    disabledTools.push(name)
+    expect(service.offersTool('s1', name)).toBe(false)
+    expect((await direct()).isError).toBe(true)
+    expect((await gateway()).isError).toBe(true)
+    expect(call).toHaveBeenCalledTimes(2)
+    const guide = await rpc<CallToolResult>(service, 'tools/call', {
+      name: GUIDE_TOOL,
+      arguments: { topic: 'artifacts' },
+    })
+    expect(texts(guide)).not.toContain(name)
+  })
+})
+
 describe("the service's instructions", () => {
   // Claude Code keeps only the first 4096 characters of a server's instructions.
   it('stay within 4096 characters with memory, the Marketplace and computer use on', async () => {

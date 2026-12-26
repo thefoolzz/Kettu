@@ -308,7 +308,11 @@ Tabs, terminals, simulators, control of the desktop and SSH connections the scri
 | `check_plugin`               | a plugin does not change what plugins may do                                       |
 | `create_plugin`              | a plugin does not change what plugins may do                                       |
 | `escalate_work_request`      | it only does something for the agent of a session, in its own turn or conversation |
+| `get_media_capabilities`     | it only does something for the agent of a session, in its own turn or conversation |
+| `get_media_publish_status`   | it only does something for the agent of a session, in its own turn or conversation |
 | `list_bot_channel_targets`   | it only does something for the agent of a session, in its own turn or conversation |
+| `list_media_accounts`        | it only does something for the agent of a session, in its own turn or conversation |
+| `list_media_publish_history` | it only does something for the agent of a session, in its own turn or conversation |
 | `list_skills`                | it only does something for the agent of a session, in its own turn or conversation |
 | `marketplace_check`          | it publishes or reports something under the user’s own name                        |
 | `marketplace_convert`        | it publishes or reports something under the user’s own name                        |
@@ -318,6 +322,7 @@ Tabs, terminals, simulators, control of the desktop and SSH connections the scri
 | `marketplace_unlist`         | it publishes or reports something under the user’s own name                        |
 | `open_bot_chat`              | it only does something for the agent of a session, in its own turn or conversation |
 | `pick_step_agents`           | it only does something for the agent of a session, in its own turn or conversation |
+| `prepare_media_publish`      | it only does something for the agent of a session, in its own turn or conversation |
 | `read_kettu_guide`           | it only does something for the agent of a session, in its own turn or conversation |
 | `read_skill`                 | it only does something for the agent of a session, in its own turn or conversation |
 | `register_project`           | it only does something for the agent of a session, in its own turn or conversation |
@@ -327,6 +332,7 @@ Tabs, terminals, simulators, control of the desktop and SSH connections the scri
 | `report_step`                | it only does something for the agent of a session, in its own turn or conversation |
 | `request_bot_target_access`  | it only does something for the agent of a session, in its own turn or conversation |
 | `request_file_access`        | it is the user’s own answer to whether something may happen                        |
+| `request_media_publish`      | it publishes or reports something under the user’s own name                        |
 | `revoke_workflow_suggestion` | it only does something for the agent of a session, in its own turn or conversation |
 | `send_bot_channel_message`   | it only does something for the agent of a session, in its own turn or conversation |
 | `set_plan`                   | it only does something for the agent of a session, in its own turn or conversation |

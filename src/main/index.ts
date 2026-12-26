@@ -3822,7 +3822,7 @@ async function start(): Promise<void> {
     window.on('closed', () => {
       browserViews.setHtmlFullscreen(window, false)
       pageHiddenByWindow.delete(window.id)
-      agentHost.forgetWindowPace(window.id)
+      agentHost.windowClosed(window.id)
       remoteHost.forgetWindowPace(window.id)
       if (appWindows().length === 0) {
         const shouldCloseAll =

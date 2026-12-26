@@ -267,6 +267,14 @@ describe("a paired device's requests", () => {
 })
 
 describe('a port that takes only some events', () => {
+  it('routes desktop approvals only to full local window ports', () => {
+    const { hub: h } = hub()
+    expect(h.windowForPort(h.add(new FakePort(), null, null, 7))).toBe(7)
+    expect(h.windowForPort(h.add(new FakePort(), null, ['agent.status'], 8))).toBeNull()
+    expect(h.windowForPort(h.add(new FakePort(), DEVICE, null, 9))).toBeNull()
+    expect(h.windowForPort(h.add(new FakePort()))).toBeNull()
+  })
+
   it('gets only those, broadcast or sent to it, while the others get every event', () => {
     const { hub: h } = hub()
     const panel = new FakePort()

@@ -14,6 +14,7 @@ import { isActivelyRunning, type SessionSummary } from '@shared/agent-host'
 import { isWorktreeUnreadable } from '@shared/git'
 import type { AgentId } from '@shared/thread'
 import { useBotWorkReadOnly } from '@renderer/stores/bots'
+import { MediaRequestCard } from '@renderer/features/media-publishing/request-card'
 import { retrySession } from '@renderer/app/actions'
 import { onAppEvent } from '@renderer/app/events'
 import { SurfaceLight } from '@renderer/components/control/surface-light'
@@ -676,6 +677,11 @@ function SessionBody({
                         hostId={hostId}
                       />
                     )}
+                  {!isWeb &&
+                    hostId === null &&
+                    summary.origin === 'user' &&
+                    !archived &&
+                    running && <MediaRequestCard key={sessionId} sessionId={sessionId} />}
                   <ExtensionWidgets
                     sessionId={sessionId}
                     placement="aboveEditor"

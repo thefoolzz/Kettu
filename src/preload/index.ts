@@ -226,6 +226,9 @@ const api: KettuApi = {
     onShortcut,
   },
   publishing: {
+    pending: (sessionId) => invoke('publishing:pending', sessionId),
+    decide: (sessionId, id, accept) => invoke('publishing:decide', sessionId, id, accept),
+    onProposal: subscribe('publishing:proposal'),
     accounts: () => invoke('publishing:accounts'),
     login: (request) => invoke('publishing:login', request),
     remove: (id) => invoke('publishing:remove', id),

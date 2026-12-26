@@ -63,6 +63,8 @@ export interface GuideFlags {
   browserNavigateOff?: boolean
   /** `request_file_access` 工具在当前主机上是否可用；省略视为可用。 */
   fileAccess?: boolean
+  /** Local article publishing tools are available to an ordinary desktop session. */
+  publishing?: boolean
 }
 
 function groupOn(flags: GuideFlags, group: KettuBuiltinGroup): boolean {
@@ -189,6 +191,29 @@ export const parts = (ref: TopicRef): Record<PartTopic, string> => ({
     'rate_limited, conflict, not_found or failed.',
 })
 
+function publishingGuide(flags: GuideFlags): string {
+  if (!flags.publishing) return ''
+  const on = (name: string) => toolOn(flags, 'artifacts', name)
+  const steps = [
+    on('get_media_capabilities') && 'Check supported actions with get_media_capabilities.',
+    on('list_media_accounts') &&
+      'Use list_media_accounts for local account IDs. Ask the user to choose if the destination is ambiguous.',
+    on('prepare_media_publish') &&
+      'Check the current articleId, version and targets with prepare_media_publish.',
+    on('request_media_publish') &&
+      'When the user asks to publish, call request_media_publish with the exact articleId, version and targets. Default to a WeChat draft or filling the photo editor. Only propose public Xiaohongshu posting when explicitly requested. Wait for the desktop card. If pending, repeat the same request during this turn. Stop on decline or expiry.',
+    on('get_media_publish_status') &&
+      'Check get_media_publish_status with articleId and requestId before reporting per-account results.',
+    on('list_media_publish_history') &&
+      'Use list_media_publish_history to check previous deliveries.',
+  ].filter(Boolean)
+  return steps.length
+    ? ' ' +
+        steps.join(' ') +
+        ' An open editor or a submission does not establish that a post is live.'
+    : ''
+}
+
 const artifacts = (flags: GuideFlags, ref: TopicRef) => {
   const decisionNote = toolOn(flags, 'sessions', 'request_decision')
     ? ` When you want the user to pick between 2-4 visible options and have your session continue with their choice, use \`request_decision\`${topicSkillOn(flags, 'sessions') ? ` (in ${ref('sessions')})` : ''} with each option pointing at a canvas frame, image, or HTML preview; confirming a finished result still uses an artifact.`
@@ -205,6 +230,7 @@ Artifacts are not for the project's own files: write those in the project as usu
 - A page with its own styles, scripts, images or data: \`create_artifact\` with \`files\`. A page loads only the artifact's own files by path, never the project's, so add each image or other file it shows as an entry with \`source\`, its path in your working directory. Paths, limits and where scripts may load from are in ${ref('files')}.
 - Several pages side by side, such as design options or the screens of a flow: a canvas, in ${ref('canvas')}.
 - A document, a slide deck or a spreadsheet (a sheet: numbers and lists with formulas, which the user can sort, edit and take to Excel), which Kettu shows in a viewer of its own and exports to Word, PowerPoint or Excel: \`list_artifact_types\`, \`read_artifact_type\` for the type's format, then \`create_artifact_from_type\`; a plugin's template is listed with them and starts from its own files.
+- An article for WeChat, Xiaohongshu or Douyin: read the \`article\` type and its channels reference, then use \`create_artifact_from_type\` with article.json and local pictures. Keep credentials and publishing state out of the article.${publishingGuide(flags)}
 - A flow, swimlanes, a system and its parts or another picture of boxes and arrows the user will keep, comment on or change: the \`diagram\` type, made the same way from Mermaid text or JSON. Kettu places the nodes, and a change moves only what is new. For designed screens or free drawing use a canvas; for a small picture inside a reply, a Mermaid code block is enough.
 - A page that keeps data, reads the project's files or asks the user's agent a question: declare \`capabilities\` and use \`kettu.use\` with \`db\`, \`files\` or \`sample\`, in ${ref('runtime')}.
 

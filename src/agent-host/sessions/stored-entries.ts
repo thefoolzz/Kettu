@@ -131,6 +131,21 @@ export function isEmptyStoredThread(
   )
 }
 
+export function isOwnRecord(record: SessionRecord): boolean {
+  return (
+    record.origin === 'user' &&
+    record.parentId == null &&
+    record.startedBy == null &&
+    record.remoteStartedBy == null
+  )
+}
+
+export function isMediaSession(record: SessionRecord | undefined): boolean {
+  return (
+    !!record && isOwnRecord(record) && !record.startedOutside && record.archivedAt === undefined
+  )
+}
+
 /**
  * The record of the session whose page a browser call drives: a subagent's own record has no
  * page, so the call uses the top-level session it runs under, which does.

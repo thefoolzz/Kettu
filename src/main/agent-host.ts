@@ -112,6 +112,7 @@ import { createLogger } from './log'
 import { ChangeHandover } from './sync/change-handover'
 import { readRecallList } from '../agent-host/plugins/recall-match'
 import { protocolBridgeFailure } from './native-plugins/protocol-bridge'
+import type { MediaProposals } from './media-publishing/proposals'
 import type { PluginSystem } from './plugin-system'
 import type { SettingsStore } from './settings'
 import type { TerminalHost } from './terminal-host'
@@ -546,6 +547,7 @@ export function followProjectMoves(
 
 /** Main's side of the agent host: supervision, ports, and what the host asks main to do. */
 export class AgentHost {
+  publishing?: MediaProposals
   private readonly host: UtilityHost<MainToHost, HostToMain>
   private agentProcesses: ProcessId[] = []
   private readonly busyRequests = new Map<number, (result: BusyQueryResult<BusySession>) => void>()
@@ -736,8 +738,8 @@ export class AgentHost {
     this.host.post({ type: 'host:window-pace', windowId, paceMs: next })
   }
 
-  /** 窗口销毁后清理对应的节拍缓存，并通知宿主释放记录。 */
-  forgetWindowPace(windowId: number): void {
+  windowClosed(windowId: number): void {
+    this.publishing?.windowClosed(windowId)
     if (this.windowPaces.delete(windowId)) {
       this.host.post({ type: 'host:window-pace', windowId, paceMs: 0 })
     }
@@ -1370,6 +1372,10 @@ export class AgentHost {
 
   private receive(message: HostToMain): void {
     switch (message.type) {
+      case 'host:publishing-ended':
+      case 'host:publishing-call':
+        this.publishing?.receive(message, (answer) => this.host.post(answer))
+        break
       case 'host:browser-call': {
         this.browserCall(message)
         break
@@ -2146,6 +2152,7 @@ export class AgentHost {
   }
 
   private exited(clean: boolean): void {
+    this.publishing?.reset()
     this.botRemoteEventsNeeded = false
     this.hostBridgeEventsNeeded = false
     // The plugins it woke are gone with it; its next process asks again.
