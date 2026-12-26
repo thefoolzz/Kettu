@@ -8,7 +8,7 @@ import { TooltipProvider } from '@renderer/components/ui/tooltip'
 import Onboarding from '@renderer/features/onboarding/onboarding'
 import { NewSessionView } from '@renderer/features/session/new-session'
 import { focusedPane } from '@renderer/features/split/layout'
-import { applyLanguage } from '@renderer/lib/i18n'
+import { applyLanguage, i18n } from '@renderer/lib/i18n'
 import { useAgentsStore } from '@renderer/stores/agents'
 import { useSessionsStore } from '@renderer/stores/sessions'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -114,11 +114,11 @@ describe('the first run with an agent that failed to start (#10648)', () => {
   it('calls them ready only once one has started', async () => {
     setAgents({ [FIRST]: 'failed', [SECOND]: 'starting' })
     await openStep()
-    expect(heading()).toBe('Found your agents')
+    expect(heading()).toBe(i18n.t('onboarding:agents.foundTitle'))
     act(() => setAgents({ [FIRST]: 'failed', [SECOND]: 'ready' }))
-    expect(heading()).toBe('Your agents are ready')
+    expect(heading()).toBe(i18n.t('onboarding:agents.title'))
     act(() => setAgents({ [FIRST]: 'failed', [SECOND]: 'failed' }))
-    expect(heading()).toBe("Your agents couldn't start")
+    expect(heading()).toBe(i18n.t('onboarding:agents.unstartedTitleAll'))
   })
 })
 

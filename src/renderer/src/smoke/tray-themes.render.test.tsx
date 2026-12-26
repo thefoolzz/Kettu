@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, type SettingsFile } from '@shared/settings'
 import type { ThemeComponentSource } from '@shared/theme-components/files'
 import type { InstalledTheme, ThemesState } from '@shared/themes'
 import type { TrayPanelApi, TrayWidgetItem } from '@shared/tray'
-import { showLanguage } from '@renderer/features/tray/i18n'
+import { showLanguage, t } from '@renderer/features/tray/i18n'
 import { useTrayStore, type TrayController } from '@renderer/features/tray/store'
 import { followThemeParts, useThemeParts } from '@renderer/features/tray/theme-parts'
 import { TrayRoot } from '@renderer/features/tray/tray-panel'
@@ -87,7 +87,7 @@ it('takes no element a template may not hold, and keeps its own widget then', as
   ]) {
     const panel = await show([{ html: `<p>theme</p>${html}` }])
     expect(panel.querySelector('[data-kc], script, iframe, a, [onclick]'), html).toBeNull()
-    expect(part(panel, 'new-session').textContent).toContain('New session')
+    expect(part(panel, 'new-session').textContent).toContain(t('newSession'))
     expect(readComponents).toHaveBeenLastCalledWith('demo')
     leave()
   }
