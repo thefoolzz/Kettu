@@ -122,14 +122,23 @@ function markAgyAlwaysLoad(tool: Tool): Tool {
   }
 }
 
+function coreSelector(tools: readonly Tool[], extra?: (name: string) => boolean) {
+  const allowed = tools.some((tool) => tool.name === 'report_step') ? STEP_CORE_TOOLS : CORE_TOOLS
+  return (tool: Tool) => allowed.has(tool.name) || extra?.(tool.name)
+}
+
 /**
  * Whether a gateway list has any tool held behind `call_kettu_tool` (either a non-core Kettu tool
  * or a gated third-party MCP server).
  */
-export function gatewayHasHidden(tools: readonly Tool[], servers = false): boolean {
+export function gatewayHasHidden(
+  tools: readonly Tool[],
+  servers = false,
+  extra?: (name: string) => boolean,
+): boolean {
   if (servers) return true
-  const allowed = tools.some((tool) => tool.name === 'report_step') ? STEP_CORE_TOOLS : CORE_TOOLS
-  return tools.some((tool) => !allowed.has(tool.name))
+  const isCore = coreSelector(tools, extra)
+  return tools.some((tool) => !isCore(tool))
 }
 
 /**
@@ -138,9 +147,12 @@ export function gatewayHasHidden(tools: readonly Tool[], servers = false): boole
  * the search. Every returned tool is marked `antigravity/alwaysLoad` so agy 1.5.26+ loads Kettu's
  * curated core tools eagerly instead of hiding them behind `call_mcp_tool`.
  */
-export function gatewayList(tools: readonly Tool[], servers = false): Tool[] {
-  const allowed = tools.some((tool) => tool.name === 'report_step') ? STEP_CORE_TOOLS : CORE_TOOLS
-  const core = tools.filter((tool) => allowed.has(tool.name))
+export function gatewayList(
+  tools: readonly Tool[],
+  servers = false,
+  extra?: (name: string) => boolean,
+): Tool[] {
+  const core = tools.filter(coreSelector(tools, extra))
   const list = servers
     ? [...core, GATEWAY_WITH_SERVERS, FIND]
     : core.length < tools.length

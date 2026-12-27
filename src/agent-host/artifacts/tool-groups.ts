@@ -15,6 +15,7 @@ import { EXTENSION_TOOLS } from '../marketplace/extension-tools'
 import { MCP_TOOLS } from '../marketplace/mcp-tools'
 import { MARKET_TOOLS } from '../marketplace/publish-tools'
 import { SKILL_TOOLS } from '../marketplace/skill-tools'
+import { SPEECH_TOOLS } from './speech-tools'
 import { MEDIA_TOOLS } from '../media-publishing/tools'
 import { MEMORY_TOOLS } from '../memory/tools'
 import { SUGGEST_TOOLS } from '../next-message'
@@ -39,6 +40,7 @@ const GROUPS: readonly (readonly [readonly Pick<Tool, 'name'>[], McpToolGroup])[
   [TOOLS, 'artifacts'],
   [DATA_TOOLS, 'artifacts'],
   [MEDIA_TOOLS, 'artifacts'],
+  [SPEECH_TOOLS, 'artifacts'],
   [GENUI_TOOLS, 'genui'],
   [DECISION_TOOLS, 'sessions'],
   [INBOX_TOOLS, 'sessions'],

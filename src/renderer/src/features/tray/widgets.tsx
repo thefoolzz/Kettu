@@ -24,7 +24,6 @@ import {
   matchingTrayPreset,
   pluginWidgetMeta,
   TRAY_WIDGET_CATALOG,
-  visibleTrayWidget,
   type KettuTrayWidgetKind,
   type TrayPresetId,
   type TraySwitch,
@@ -1032,7 +1031,7 @@ export function AddWidgetDrawer({
   const tiles = useTrayStore((s) => s.tiles)
   const placed = new Set(items.map((x) => x.kind))
   const available = [
-    ...TRAY_WIDGET_CATALOG.filter(visibleTrayWidget).map(({ kind, sizes }) => ({
+    ...TRAY_WIDGET_CATALOG.map(({ kind, sizes }) => ({
       kind: kind as TrayWidgetKind,
       sizes,
       icon: WIDGET_ICON[kind],

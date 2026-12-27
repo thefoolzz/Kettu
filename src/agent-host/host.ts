@@ -126,6 +126,7 @@ import type {
   HostThemeSummary,
   HostToMain,
   MainToHost,
+  PlatformCatalog,
   ReportBuildResult,
   SettingFacts,
   SettingsCall,
@@ -2648,6 +2649,7 @@ export class AgentHost {
     if (options.isDesktopApp) this.publishing = new MediaTools(this, options.send)
     this.artifactService = new ArtifactService({
       publishing: this.publishing,
+      speech: () => this.agentProviders?.platformModels.speech() ?? null,
       platform,
       workflow: {
         library: this.workflowLibrary,
@@ -3299,7 +3301,7 @@ export class AgentHost {
       log: (level, message) => this.diagnostics.log(level, message),
     })
     this.agentProviders = new AgentProviderManager({
-      bundledLibrary: BUNDLED_CLAUDE ? this.providerLibrary : undefined,
+      managedClaude: BUNDLED_CLAUDE,
       agents: {
         harnessOf: (agentId) => (this.agents.has(agentId) ? harnessOf(agentId) : null),
         nameOf: (agentId) => this.agents.name(agentId),
@@ -6099,6 +6101,14 @@ export class AgentHost {
     } else {
       this.webhookConnector.setRoute(null)
     }
+  }
+
+  setPlatformModels(catalog: PlatformCatalog | null): void {
+    const affected = this.agentProviders.platformModels.update(catalog)
+    if (!affected.length) return
+    void this.artifactService.notifyBuiltinConfigChanged()
+    this.hub.broadcast({ type: 'providers.changed' })
+    for (const agentId of affected) this.hub.broadcast({ type: 'agentProviders.changed', agentId })
   }
 
   /** `host:account`: updates the active Kettu account scoping artifact ownership and isolation. */

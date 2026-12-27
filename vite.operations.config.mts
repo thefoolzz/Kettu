@@ -1,0 +1,35 @@
+import { resolve } from 'node:path'
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+import { cn } from 'cn/vite'
+
+export default defineConfig(({ mode }) => {
+  const server = mode === 'service'
+  return {
+    root: server ? process.cwd() : resolve('src/renderer/operations'),
+    publicDir: false,
+    plugins: server
+      ? []
+      : [
+          react(),
+          tailwindcss(),
+          cn({ full: true, out: 'src/lib/cn-tables.ts', cwd: resolve('src/renderer') }),
+        ],
+    resolve: {
+      alias: { '@renderer': resolve('src/renderer/src'), '@shared': resolve('src/shared') },
+    },
+    build: server
+      ? {
+          ssr: resolve('src/operations/start.ts'),
+          target: 'node22',
+          outDir: resolve('out/operations'),
+          emptyOutDir: false,
+          rollupOptions: { output: { entryFileNames: 'service.mjs' } },
+        }
+      : {
+          outDir: resolve('out/operations/site'),
+          emptyOutDir: true,
+        },
+  }
+})

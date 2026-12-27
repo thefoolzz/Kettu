@@ -1,15 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Settings02Icon } from '@hugeicons/core-free-icons'
 import type { AgentStatus } from '@shared/agent-host'
-import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
+import { harnessProblem } from './harness-problem'
+import { openHarnessPage } from './problem-fix'
+import { openInstall } from '@renderer/features/settings/harness-install'
 import { AgentMark } from '@renderer/components/agents/agent-mark'
 import { Button } from '@renderer/components/ui/button'
-import { Skeleton } from '@renderer/components/ui/skeleton'
 import { Spinner } from '@renderer/components/ui/spinner'
 import { Glyph } from '@renderer/features/shell/glyph'
-import { hostAt } from '@renderer/lib/host'
-import { loadHostModelProviders } from '@renderer/stores/agent-providers'
+import { signIn, useAccountStore } from '@renderer/stores/account'
 import { openAgentSettings } from '@renderer/stores/view'
 
 /** Loading placeholder shown while initial agents/options are still being discovered. */
@@ -26,45 +26,75 @@ export function ModelMenuLoading() {
   )
 }
 
-/** The host refreshes a managed catalog even if the previous read returned no models. */
-function BundledModels() {
-  const [state, setState] = useState<'loading' | 'error' | 'ready'>('loading')
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    let active = true
-    void hostAt(null, 'providers.refreshModels', {})
-      .then(async () => {
-        if (active) await loadHostModelProviders(null, { force: true })
-        if (active) setState('ready')
-      })
-      .catch(() => {
-        if (active) setState('error')
-      })
-    return () => {
-      active = false
-    }
-  }, [attempt])
+export function ModelSignIn() {
+  const { t } = useTranslation('sidebar')
+  const signingIn = useAccountStore((s) => s.status?.state === 'signing-in')
+  return (
+    <button
+      type="button"
+      className="kettu-agent-picker__head-link"
+      disabled={signingIn}
+      onClick={() => void signIn()}
+    >
+      {t(signingIn ? 'account.signingInShort' : 'account.signIn')}
+    </button>
+  )
+}
+
+export function CatalogUnavailable({ error, retry }: { error: boolean; retry: () => void }) {
   const { t } = useTranslation('composer')
   return (
     <div className="kettu-agent-picker__state">
-      {state === 'loading' ? (
-        <Skeleton className="h-5 w-32" aria-label={t('controls.readingModels')} />
-      ) : (
-        <>
-          <div className="kettu-agent-picker__state-title">
-            {state === 'error' ? t('agentPicker.catalogFailed') : t('agentPicker.catalogEmpty')}
-          </div>
-          <Button
-            variant="outline"
-            size="xs"
-            onClick={() => {
-              setState('loading')
-              setAttempt((value) => value + 1)
-            }}
-          >
-            {t('agentPicker.retry')}
-          </Button>
-        </>
+      <div className="kettu-agent-picker__state-title">
+        {t(error ? 'agentPicker.catalogFailed' : 'agentPicker.catalogEmpty')}
+      </div>
+      <Button variant="outline" size="xs" onClick={retry}>
+        {t('agentPicker.retry')}
+      </Button>
+    </div>
+  )
+}
+
+export function AgentSetup({
+  status,
+  missing,
+  subtitle,
+  hostId,
+  close,
+}: {
+  status: AgentStatus
+  missing: boolean
+  subtitle?: string | null
+  hostId: string | null
+  close: () => void
+}) {
+  const { t } = useTranslation('composer')
+  const { t: tAgents } = useTranslation('agents')
+  const { t: tSession } = useTranslation('session')
+  const problem = harnessProblem(status)
+  return (
+    <div className="kettu-agent-picker__state">
+      <AgentMark agent={status.id} size={28} hostId={hostId} />
+      <div className="kettu-agent-picker__state-title">
+        {missing ? status.name : t('agentPicker.blockedTitle', { agent: status.name })}
+      </div>
+      <div className="kettu-agent-picker__state-desc">
+        {missing ? tAgents('problem.notInstalled') : (problem?.text ?? subtitle ?? '')}
+      </div>
+      {hostId === null && (
+        <button
+          type="button"
+          className="kettu-agent-picker__state-btn"
+          onClick={() => {
+            close()
+            if (missing) void openInstall(status.harnessId)
+            else openHarnessPage(status, hostId)
+          }}
+        >
+          <span>
+            {missing ? tAgents('problem.fix.install') : tSession('newSession.picker.tag.fix')}
+          </span>
+        </button>
       )}
     </div>
   )
@@ -84,7 +114,6 @@ export function EmptyModelSources({
   close: () => void
 }) {
   const { t } = useTranslation('composer')
-  if (BUNDLED_CLAUDE && hostId === null) return <BundledModels />
   return (
     <div className="kettu-agent-picker__state">
       <AgentMark agent={status.id} size={28} hostId={hostId} />

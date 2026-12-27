@@ -1,0 +1,370 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { pipeline } from 'node:stream/promises'
+import type { AccountFetch } from '@shared/account-api'
+import type { PlatformCatalog } from '@shared/host-control'
+import { textProtocols, type ModelPreview, type Protocol } from '@shared/operations'
+import type { Account } from './index'
+
+export interface PlatformOptions {
+  base: string
+  account: () => Pick<Account, 'withAccessToken'> | null
+  fetch: AccountFetch
+}
+
+type Grant = { token: string; expires: number }
+type Publish = (catalog: PlatformCatalog | null) => void
+const routes = new Map<string, Protocol>([
+  ['/v1/messages', 'messages'],
+  ['/v1/messages?beta=true', 'messages'],
+  ['/v1/chat/completions', 'chat'],
+  ['/v1/responses', 'responses'],
+])
+
+const modelId = /^[a-zA-Z0-9_.:-]{1,160}$/
+
+async function previewModels(base: string, fetch: AccountFetch): Promise<ModelPreview[]> {
+  const response = await fetch(base + '/api/models', {
+    method: 'GET',
+    credentials: 'omit',
+    redirect: 'error',
+    signal: AbortSignal.timeout(10000),
+  })
+  if (!response.ok) throw new Error('Catalog unavailable')
+  const data: unknown = await response.json()
+  if (!Array.isArray(data)) throw new Error('Invalid catalog')
+  const models: ModelPreview[] = []
+  for (const item of data) {
+    if (
+      typeof item?.id !== 'string' ||
+      !modelId.test(item.id) ||
+      typeof item.name !== 'string' ||
+      item.name.length > 160
+    )
+      continue
+    const size = item.contextWindow
+    models.push({
+      id: item.id,
+      name: item.name,
+      contextWindow: Number.isSafeInteger(size) && size > 0 && size <= 100000000 ? size : null,
+    })
+  }
+  return models
+}
+
+function readModels(data: unknown, token: string) {
+  if (!Array.isArray(data)) throw new Error('Invalid platform catalog')
+  const models: PlatformCatalog['models'] = []
+  const speech: NonNullable<PlatformCatalog['speech']> = { token }
+  for (const entry of data) {
+    if (
+      entry?.ready === true &&
+      entry.simulated === false &&
+      Number.isSafeInteger(entry.version) &&
+      entry.version > 0
+    ) {
+      if (entry.id === 'deepseek-tts' && entry.protocol === 'speech') speech.tts = entry.version
+      if (entry.id === 'deepseek-asr' && entry.protocol === 'transcription')
+        speech.asr = entry.version
+    }
+    if (entry?.ready !== true || !textProtocols.includes(entry.protocol)) continue
+    const { id, protocol, version, simulated, max_output_tokens: maxOutput } = entry
+    if (
+      typeof id !== 'string' ||
+      !modelId.test(id) ||
+      typeof simulated !== 'boolean' ||
+      !Number.isSafeInteger(version) ||
+      version < 1 ||
+      !Number.isSafeInteger(maxOutput) ||
+      maxOutput < 1
+    )
+      continue
+    const name = typeof entry.display_name === 'string' ? entry.display_name : id
+    const window = entry.context_window
+    const contextWindow =
+      Number.isSafeInteger(window) && window > 0 && window <= 100000000 ? window : undefined
+    models.push({ id, name, protocol, version, simulated, maxOutput, contextWindow })
+  }
+  return { models, speech: speech.tts || speech.asr ? speech : undefined }
+}
+
+class Refused extends Error {}
+
+// A harness keeps its launch credentials until it exits. Only the short-lived loopback
+// capability belongs there. Account and upstream credentials never cross this boundary.
+class ModelSession {
+  private readonly controller = new AbortController()
+  private readonly speechToken = randomBytes(32).toString('base64url')
+  private readonly keys = {
+    test: randomBytes(32).toString('base64url'),
+    live: randomBytes(32).toString('base64url'),
+  }
+  private readonly server = createServer((req, res) => {
+    void this.forward(req, res).catch(() => {
+      if (res.headersSent) res.destroy()
+      else res.writeHead(502).end()
+    })
+  })
+  private grant?: Promise<Grant>
+  private refreshing?: Promise<void>
+  private timer?: NodeJS.Timeout
+  catalog: PlatformCatalog | null = null
+
+  constructor(
+    readonly id: string,
+    private readonly options: PlatformOptions,
+    private readonly publish: Publish,
+  ) {}
+
+  close(): void {
+    this.controller.abort()
+    clearTimeout(this.timer)
+    this.server.close()
+    this.server.closeAllConnections()
+    this.catalog = null
+    this.publish(null)
+  }
+
+  private async issue(): Promise<Grant> {
+    const account = this.options.account()
+    if (!account) throw new Refused()
+    return account.withAccessToken(
+      async (token) => {
+        const response = await this.request(
+          '/api/member/gateway',
+          token,
+          AbortSignal.any([this.controller.signal, AbortSignal.timeout(15000)]),
+          '{}',
+        )
+        if (response.status === 401) throw new Refused()
+        if (!response.ok) throw new Error('Grant unavailable')
+        const result = (await response.json()) as Partial<Grant> | null
+        if (
+          typeof result?.token !== 'string' ||
+          !result.token ||
+          typeof result.expires !== 'number' ||
+          !Number.isSafeInteger(result.expires)
+        )
+          throw new Error('Invalid grant')
+        return { token: result.token, expires: result.expires }
+      },
+      (error) => error instanceof Refused,
+    )
+  }
+
+  private request(
+    path: string,
+    token: string,
+    signal: AbortSignal,
+    body?: RequestInit['body'],
+    requestId?: string,
+    version?: number,
+  ) {
+    signal.throwIfAborted()
+    return this.options.fetch(this.options.base + path, {
+      method: body ? 'POST' : 'GET',
+      body,
+      signal,
+      redirect: 'error',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: {
+        authorization: 'Bearer ' + token,
+        'content-type': path === '/v1/tools/asr' ? 'application/octet-stream' : 'application/json',
+        ...(version && { 'x-model-version': String(version) }),
+        ...(requestId && { 'idempotency-key': requestId }),
+      },
+    })
+  }
+
+  private async gateway(
+    path: string,
+    signal: AbortSignal,
+    body?: RequestInit['body'],
+    requestId?: string,
+    version?: number,
+  ): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      const pending = (this.grant ??= this.issue())
+      const lease = await pending.catch((error) => {
+        if (this.grant === pending) this.grant = undefined
+        throw error
+      })
+      if (!attempt && lease.expires <= Date.now() + 30_000) {
+        if (this.grant === pending) this.grant = undefined
+        continue
+      }
+      const response = await this.request(path, lease.token, signal, body, requestId, version)
+      // Only the gateway's pre-dispatch refusal is safe to replay.
+      if (response.status !== 401 || attempt) return response
+      await response.body?.cancel()
+      if (this.grant === pending) this.grant = undefined
+    }
+  }
+
+  refresh(): Promise<void> {
+    if (this.refreshing) return this.refreshing
+    clearTimeout(this.timer)
+    this.refreshing = this.readCatalog().finally(() => {
+      this.refreshing = undefined
+      if (!this.controller.signal.aborted) this.timer = setTimeout(() => void this.refresh(), 60000)
+    })
+    return this.refreshing
+  }
+
+  private async readCatalog(): Promise<void> {
+    const { signal } = this.controller
+    try {
+      const result = await this.gateway(
+        '/v1/models',
+        AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      )
+      if (!result.ok) throw new Error('Catalog unavailable')
+      const { models, speech } = readModels(
+        ((await result.json()) as { data?: unknown })?.data,
+        this.speechToken,
+      )
+      signal.throwIfAborted()
+      if (
+        JSON.stringify(models) === JSON.stringify(this.catalog?.models) &&
+        JSON.stringify(speech) === JSON.stringify(this.catalog?.speech)
+      )
+        return
+      if (!this.server.listening) {
+        this.server.listen({ host: '127.0.0.1', port: 0, signal })
+        await once(this.server, 'listening', { signal })
+      }
+      signal.throwIfAborted()
+      const address = this.server.address()
+      if (!address || typeof address === 'string') throw new Error('No local listener')
+      const scope = createHash('sha256')
+        .update(this.options.base + '\n' + this.id)
+        .digest('hex')
+        .slice(0, 24)
+      this.catalog = {
+        scope,
+        origin: 'http://127.0.0.1:' + address.port,
+        keys: this.keys,
+        models,
+        speech,
+      }
+      this.publish(this.catalog)
+    } catch {
+      if (!signal.aborted && this.catalog) {
+        this.catalog = null
+        this.publish(null)
+      }
+    }
+  }
+
+  private async forward(req: IncomingMessage, res: ServerResponse) {
+    const catalog = this.catalog
+    const path = req.url ?? ''
+    const protocol = routes.get(path)
+    const audio = path === '/v1/tools/asr' ? 'asr' : path === '/v1/tools/tts' ? 'tts' : null
+    const version = audio && catalog?.speech?.[audio]
+    const headers = req.headers
+    const bearer =
+      headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1] ?? headers['x-api-key']
+    if (
+      !catalog ||
+      (!protocol && !version) ||
+      req.method !== 'POST' ||
+      'http://' + headers.host !== catalog.origin ||
+      headers.origin !== undefined ||
+      headers['sec-fetch-site'] !== undefined ||
+      (audio ? bearer !== this.speechToken : bearer !== this.keys.test && bearer !== this.keys.live)
+    )
+      return res.writeHead(403).end()
+    if (
+      headers['content-type']?.split(';')[0] !==
+      (audio === 'asr' ? 'application/octet-stream' : 'application/json')
+    )
+      return res.writeHead(415).end()
+    const cancelled = new AbortController()
+    res.on('close', () => cancelled.abort())
+    const signal = AbortSignal.any([this.controller.signal, cancelled.signal])
+    const chunks: Buffer[] = []
+    let bytes = 0
+    for await (const chunk of req) {
+      bytes += chunk.length
+      if (bytes > (audio === 'asr' ? 8 * 1024 * 1024 : audio ? 65536 : 1_500_000))
+        return res.writeHead(413).end()
+      chunks.push(chunk)
+    }
+    if (version) {
+      if (this.catalog !== catalog || !bytes) return res.writeHead(409).end()
+      const response = await this.gateway(path, signal, Buffer.concat(chunks), undefined, version)
+      return this.relay(response, res, signal)
+    }
+    let body
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString())
+    } catch {
+      return res.writeHead(400).end()
+    }
+    const model = catalog.models.find((m) => m.protocol === protocol && m.id === body?.model)
+    if (!model || this.catalog !== catalog) return res.writeHead(409).end()
+    // A simulation becoming a live route must require a new launch.
+    if (model.simulated !== (bearer === this.keys.test)) return res.writeHead(403).end()
+    body.version = model.version
+    const limit =
+      protocol === 'responses'
+        ? 'max_output_tokens'
+        : protocol === 'chat' && body.max_completion_tokens !== undefined
+          ? 'max_completion_tokens'
+          : 'max_tokens'
+    if (body[limit] > model.maxOutput) body[limit] = model.maxOutput
+    const id = headers['idempotency-key']
+    const response = await this.gateway(
+      path.split('?')[0]!,
+      signal,
+      JSON.stringify(body),
+      typeof id === 'string' ? id : undefined,
+    )
+    return this.relay(response, res, signal)
+  }
+
+  private async relay(response: Response, res: ServerResponse, signal: AbortSignal) {
+    res.writeHead(response.status, {
+      'content-type': response.headers.get('content-type') ?? 'application/json',
+      'cache-control': 'no-store',
+    })
+    if (!response.body) return res.end()
+    await pipeline(response.body, res, { signal })
+  }
+}
+
+export class PlatformModels {
+  private session?: ModelSession
+  constructor(
+    private readonly options: PlatformOptions,
+    private readonly publish: Publish,
+  ) {}
+
+  /** Only names, IDs and context sizes may cross into the renderer. */
+  async models(): Promise<ModelPreview[]> {
+    const session = this.session
+    if (!session) return previewModels(this.options.base, this.options.fetch)
+    await session.refresh()
+    if (session !== this.session || !session.catalog) throw new Error('Catalog unavailable')
+    return session.catalog.models.map(({ id, name, contextWindow }) => ({
+      id,
+      name,
+      contextWindow: contextWindow ?? null,
+    }))
+  }
+
+  async connect(id: string | null): Promise<void> {
+    if (this.session?.id === id) {
+      this.publish(this.session.catalog)
+      return
+    }
+    this.session?.close()
+    this.session = undefined
+    if (!id) return
+    this.session = new ModelSession(id, this.options, this.publish)
+    await this.session.refresh()
+  }
+}

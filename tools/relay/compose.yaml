@@ -1,0 +1,20 @@
+name: kettu-relay-test
+services:
+  relay:
+    image: alpine@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+    restart: unless-stopped
+    user: '65532:65532'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: ['/app/kettu-relay']
+    environment:
+      KETTU_RELAY_IP: '192.168.1.19'
+      KETTU_RELAY_LISTEN: ':4393'
+      KETTU_RELAY_DATA: /data
+      KETTU_RELAY_WEB: 'off'
+    ports:
+      - '192.168.1.19:4393:4393'
+    volumes:
+      - ./current/app:/app:ro
+      - ./data:/data

@@ -152,6 +152,23 @@ export interface BusyTerminal {
 /** What the floating label and the stop shortcut ask of the session holding the computer. */
 export type ComputerControlAction = 'take-over' | 'hand-back' | 'stop'
 
+/** Private launch material. Only model metadata reaches a window or a paired client. */
+export interface PlatformCatalog {
+  scope: string
+  origin: string
+  keys: { test: string; live: string }
+  speech?: { token: string; tts?: number; asr?: number }
+  models: {
+    id: string
+    name: string
+    protocol: import('./operations').Protocol
+    version: number
+    simulated: boolean
+    contextWindow?: number
+    maxOutput: number
+  }[]
+}
+
 export type MainToHost =
   | {
       type: 'host:init'
@@ -299,6 +316,7 @@ export type MainToHost =
   // The active Kettu account id for account-scoped state (such as artifact ownership/isolation),
   // null when signed out or when Kettu's services are off.
   | { type: 'host:account'; accountId: string | null }
+  | { type: 'host:platform-models'; catalog: PlatformCatalog | null }
   // Records Kettu account ownership for an unowned local artifact once published to Kettu.
   | { type: 'host:artifact-claim-owner'; id: string; accountId: string }
   // The answer to a host:market-call.

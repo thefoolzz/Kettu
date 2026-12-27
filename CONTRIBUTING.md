@@ -82,6 +82,7 @@ On macOS the Dynamic Island runs a native helper, `kettu-island`, written in Swi
 | ----------------------------------------------------- | ---------------------------------------------------- |
 | `pnpm dev`                                            | Start the app in development mode with hot reload    |
 | `pnpm dev:web`                                        | Serve the web client with hot reload                 |
+| `pnpm dev:operations`                                 | Run the [local operations pilot](docs/operations.md) |
 | `pnpm test`                                           | Run the core tests                                   |
 | `pnpm lint` / `pnpm typecheck` / `pnpm format`        | Lint, type-check and format the code                 |
 | `pnpm build`                                          | Type-check and build the app into `out/`             |

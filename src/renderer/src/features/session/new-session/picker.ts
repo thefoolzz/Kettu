@@ -84,12 +84,9 @@ export function agentLine(
   }
   if (need === 'failed') return { text: i18n.t('session:newSession.picker.failed'), tone: 'danger' }
   if (sourceStatus === 'no_model_source') {
+    if (BUNDLED_CLAUDE && status.id === 'claude-code') return null
     return {
-      text: i18n.t(
-        BUNDLED_CLAUDE
-          ? 'composer:agentPicker.catalogEmpty'
-          : 'session:newSession.picker.noModelSources',
-      ),
+      text: i18n.t('session:newSession.picker.noModelSources'),
       tone: 'attention',
     }
   }

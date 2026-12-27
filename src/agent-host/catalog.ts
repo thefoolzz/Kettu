@@ -23,6 +23,7 @@ import { ANTIGRAVITY } from './agents/antigravity'
 import { AUGGIE } from './agents/auggie'
 import { AUTOHAND } from './agents/autohand'
 import { BOB } from './agents/bob'
+import { directSdk } from './claude/managed-sdk'
 import { CLAUDE_CODE } from './agents/claude-code'
 import { CLINE } from './agents/cline'
 import { CODEBUDDY } from './agents/codebuddy'
@@ -431,9 +432,14 @@ export {
 /** The catalog; the fake agent exists only when main passes its path. */
 export function buildCatalog(fakeAgentPath: string | null): AgentDefinition[] {
   if (BUNDLED_CLAUDE) {
-    const claude = { ...CLAUDE_CODE }
+    const claude = {
+      ...CLAUDE_CODE,
+      get name() {
+        return t('agent.builtIn')
+      },
+    }
     delete claude.installs
-    return [claude]
+    return [claude, CODEX]
   }
   const catalog = [
     CLAUDE_CODE,
@@ -1500,10 +1506,11 @@ async function detectInstall(def: AgentDefinition, ctx: DetectContext): Promise<
           effectiveOther = null
         }
       }
-      if (!current && !effectiveOther && (!nodePath || !nodeVersion)) {
+      const needsNpm = !current && !effectiveOther && !directSdk(launch.package, choice.wanted)
+      if (needsNpm && (!nodePath || !nodeVersion)) {
         return nodeMissing(def, ctx.node, 'detect.nodeToInstall')
       }
-      if (!current && !npmPath && !effectiveOther) {
+      if (needsNpm && !npmPath) {
         return {
           state: 'not-installed',
           detail: t('detect.npmMissing', { agent: def.name, hint: t(def.install.hint) }),

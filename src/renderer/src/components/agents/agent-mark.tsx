@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { agentColorVar, agentDotGeometry } from '@shared/agent-color'
 import type { AgentColor } from '@shared/settings'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
+import fox from '@renderer/assets/kettu-fox.svg'
 import { harnessOf, type AgentId } from '@shared/thread'
 import { cn } from '@renderer/lib/utils'
 import { useAgentDot } from './use-agent-dot'
@@ -117,26 +119,41 @@ export function AgentMark({
   const color = dot === undefined ? own : dot
   const pluginIcon = usePluginAgentIcon(id, hostId)
   const Body = icon?.Body
-  const mark = pluginIcon ? (
-    <PluginAgentIcon src={pluginIcon} size={size} mono={mono} className={color ? '' : className} />
-  ) : (
-    <svg
-      width={size}
-      height={size}
-      aria-hidden
-      viewBox={icon?.viewBox ?? '0 0 24 24'}
-      className={cn('block shrink-0', !color && className)}
-    >
-      {Body ? (
-        <Body mono={mono} />
-      ) : (
-        <g fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round">
-          <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z" />
-          <path d="m4 7.5 8 4.5 8-4.5M12 12v9" />
-        </g>
-      )}
-    </svg>
-  )
+  const mark =
+    BUNDLED_CLAUDE && id === 'claude-code' && !hostId ? (
+      <img
+        src={fox}
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+        className={cn('block shrink-0', !color && className)}
+      />
+    ) : pluginIcon ? (
+      <PluginAgentIcon
+        src={pluginIcon}
+        size={size}
+        mono={mono}
+        className={color ? '' : className}
+      />
+    ) : (
+      <svg
+        width={size}
+        height={size}
+        aria-hidden
+        viewBox={icon?.viewBox ?? '0 0 24 24'}
+        className={cn('block shrink-0', !color && className)}
+      >
+        {Body ? (
+          <Body mono={mono} />
+        ) : (
+          <g fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round">
+            <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z" />
+            <path d="m4 7.5 8 4.5 8-4.5M12 12v9" />
+          </g>
+        )}
+      </svg>
+    )
   if (!color) return mark
   return (
     <span aria-hidden data-agent-mark="" className={cn('relative block shrink-0', className)}>

@@ -8,8 +8,8 @@ export const CREATOR_DESKTOP =
   typeof __KETTU_CREATOR_DESKTOP__ !== 'undefined' && __KETTU_CREATOR_DESKTOP__
 
 export const CREATOR_GROUPS = [
-  ['general', 'appearance'],
-  ['conversation', 'roles', 'media-accounts', 'memory'],
+  ['general', 'appearance', 'conversation', 'media-accounts', 'account', 'hosts'],
+  ['roles', 'memory', 'remote'],
   ['permissions', 'storage', 'about'],
 ] as const satisfies readonly (readonly SettingsSection[])[]
 
@@ -26,7 +26,6 @@ export const CREATOR_PARENT: Partial<Record<SettingsSection, SettingsSection>> =
   providers: 'roles',
   harnesses: 'roles',
   browser: 'permissions',
-  hosts: 'permissions',
   artifacts: 'permissions',
 }
 
@@ -41,7 +40,7 @@ const omitted: Partial<Record<SettingsPart, readonly string[]>> = {
     'effort-glow',
     'effort-translated',
   ],
-  layout: ['toolbar-terminal', 'sidebar-remoteDesktop', 'sidebar-arrangement'],
+  layout: ['toolbar-terminal'],
   conversation: [
     'code-block-wrap',
     'code-block-expand',
@@ -55,7 +54,6 @@ const omitted: Partial<Record<SettingsPart, readonly string[]>> = {
   shortcuts: ['shortcut-toggleTerminal'],
   notifications: ['prompt-cache-drop-notice', 'prompt-cache-expiry-notice', 'updates'],
   advanced: ['report', 'record-steps', 'debug-mode'],
-  permissions: ['allow-remote-agent-automation'],
   workflows: ['workflow-auto', 'workflow-default-step-agent'],
   storage: ['scratch-session-subdirs'],
 }
@@ -67,7 +65,6 @@ export function creatorSetting({ section, row }: CatalogEntry): boolean {
   if (!visibleSettingsSection(page)) return false
   if (page === 'about') return false
   if (page === 'updates') return row === 'auto-update-safe-extensions'
-  if (page === 'hosts') return row === 'hosts'
   if (page === 'artifacts') return row === 'document-project-files' || row === 'published-empty'
   if (page === 'storage' && row.startsWith('migration-')) return false
   if (!CREATOR_SECTIONS.includes(page) && !CREATOR_PARENT[page]) return false

@@ -2,12 +2,14 @@
 // used and why, and the ones a search finds that are not in the menu yet.
 
 import type { TFunction } from 'i18next'
-import { encodeProviderModelChoice } from '@shared/agent-providers'
+import { encodeProviderModelChoice, formatContextTokens } from '@shared/agent-providers'
+import type { ModelPreview } from '@shared/operations'
 import { applyProviderModelToggle } from '@shared/provider-mutation-queue'
 import { seriesSuccessor } from '@shared/provider-new-models'
 import type { ModelProvider, ProviderModel, ProviderProtocol } from '@shared/providers'
 import type { PickerModel } from '@renderer/components/affect/model-picker'
 import { ProviderModelMark } from '@renderer/features/session/composer/model-mark'
+import { modelRating } from '@renderer/features/session/composer/model-ratings'
 import { makerRank } from '@renderer/features/settings/providers/model-makers'
 import { providerProblemOf } from '@renderer/features/settings/providers/provider-problem-kind'
 import { hostAt } from '@renderer/lib/host'
@@ -32,6 +34,30 @@ export const LEADING_NEW_MODELS = 2
 
 export function isNewInMenu(provider: ModelProvider, model: ProviderModel, now: number): boolean {
   return model.isNew === true || now - provider.createdAt < JUST_ADDED_MS
+}
+
+/** The public catalog and the account's providers use the same model rows. */
+export function providerPickerRow(model: ModelPreview, provider?: ModelProvider): PickerModel {
+  const { id, name, contextWindow } = model
+  const router = provider?.isLocal && id.toLowerCase() === 'auto'
+  return {
+    id: provider ? encodeProviderModelChoice(provider.id, id) : id,
+    name,
+    description: contextWindow ? formatContextTokens(contextWindow) : undefined,
+    icon: (
+      <ProviderModelMark
+        modelId={id}
+        modelName={name}
+        providerName={provider?.name ?? 'Kettu'}
+        providerIcon={provider?.icon}
+        presetId={provider?.presetId}
+        isLocal={provider?.isLocal}
+      />
+    ),
+    ...(!router && modelRating({ value: id, name })),
+    hideUnratedLabel: true,
+    caption: '',
+  }
 }
 
 export interface ProviderTrouble {

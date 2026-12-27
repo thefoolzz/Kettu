@@ -369,7 +369,6 @@ export class KettuTray {
   }
 
   setRemote(remote: Pick<RemoteStatus, 'state' | 'online' | 'relay'>): void {
-    if (CREATOR_DESKTOP) return
     const same =
       remoteLine(remote) === remoteLine(this.remote) && relayLine(remote) === relayLine(this.remote)
     if (same) return

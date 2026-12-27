@@ -212,7 +212,7 @@ function SettingsLayout({
       ),
     [groups, navLayout],
   )
-  const picker = !isWeb && scope.hostId !== null
+  const picker = !isWeb
   const [query, setQuery] = useState('')
   const needle = query.trim()
   const searching = needle.length > 0

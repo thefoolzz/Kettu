@@ -384,6 +384,7 @@ const api: KettuApi = {
   },
   account: {
     status: () => invoke('account:status'),
+    models: () => invoke('account:models'),
     check: () => invoke('account:check'),
     signIn: () => invoke('account:sign-in'),
     cancelSignIn: () => invoke('account:cancel-sign-in'),

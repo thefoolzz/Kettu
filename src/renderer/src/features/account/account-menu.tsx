@@ -19,6 +19,7 @@ import { ProfileMenu } from '@renderer/components/affect/profile-menu'
 import { RingSpinner } from '@renderer/components/ui/spinner'
 import { useThemeComponent } from '@renderer/features/theme-components/hooks'
 import { connectionText } from '@renderer/features/settings/host-text'
+import { useCloudOff } from '@renderer/lib/cloud'
 import { storageBytes } from '@renderer/lib/format'
 import { formatShortcut, isHosted, isWeb } from '@renderer/lib/platform'
 import { useFormattedShortcut } from '@renderer/lib/shortcuts'
@@ -46,14 +47,16 @@ function openPage(url: string): void {
   window.open(url, '_blank', 'noreferrer')
 }
 
-/** Only the hosted web client manages an app account. Media accounts belong to the desktop. */
 export function AccountMenu({ identity, close }: { identity: Identity; close: () => void }) {
   const { t } = useTranslation(['sidebar', 'usage'])
   const { t: ts } = useTranslation('settings')
   const status = useAccountStore((s) => s.status)
   const webLockEnabled = useWebLockStore((s) => s.enabled)
   const hidden = useSettingsStore((s) => s.settings.privacy.hideAccount)
+  const cloudOff = useCloudOff()
   const selfName = useThisComputerName()
+  const plain = isWeb && !isHosted
+  const noAccount = plain || cloudOff
   const webHost = useWebHostStore((s) => s.host)
   const connection = useClock((now) => (webHost ? connectionText(ts, webHost, now) : ''))
   const info = useAppInfo()
@@ -61,16 +64,16 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
   useOverlayPresence(true, { dismissible: true })
   useMenuClose(close)
   useEffect(() => {
-    if (isHosted) void checkAccount()
-  }, [])
+    if (!noAccount) void checkAccount()
+  }, [noAccount])
 
   const then = (run: () => void) => () => {
     close()
     run()
   }
-  const signedIn = isHosted && status?.state === 'signed-in' ? status : null
-  const signingIn = isHosted && status?.state === 'signing-in'
-  const signedOut = isHosted && status?.state === 'signed-out'
+  const signedIn = !noAccount && status?.state === 'signed-in' ? status : null
+  const signingIn = !noAccount && status?.state === 'signing-in'
+  const signedOut = !noAccount && status?.state === 'signed-out'
   const usage = useUsageItems(signedIn, close)
   const themed = useThemeComponent('menu.account')
 
@@ -146,10 +149,10 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
 
   let name: string
   let line: string
-  if (!isHosted) {
+  if (noAccount) {
     name = selfName
     // Self-hosted, the card names this computer and its system in place of the account.
-    line = isWeb
+    line = plain
       ? connection
       : info
         ? t('account.selfHostedLine', { system: systemName(info.system) })
@@ -162,7 +165,7 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
     line = !identity.email ? t('account.signedOutLine') : hidden ? MASK : identity.email
   }
 
-  const picture = <Avatar identity={identity} hidden={hidden || !isHosted} />
+  const picture = <Avatar identity={identity} hidden={hidden || noAccount} />
   const groups = [prompt.length > 0 ? prompt : usage, actions, leave]
   const own = (
     <div
@@ -191,10 +194,10 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
       name={name}
       line={line}
       state={
-        !isWeb
-          ? 'self-hosted'
-          : !isHosted
-            ? 'host'
+        plain
+          ? 'host'
+          : cloudOff
+            ? 'self-hosted'
             : signingIn
               ? 'signing-in'
               : identity.name

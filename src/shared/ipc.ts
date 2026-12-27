@@ -1,5 +1,6 @@
 import type { ThemeComponentSource } from './theme-components/files'
 import type { AccountStatus } from './account'
+import type { ModelPreview } from './operations'
 import type { AgentsApi, HostMethod } from './agent-host'
 import type { ProviderImportLink, ProviderImportLinkErrorReason } from './provider-links'
 import type {
@@ -732,6 +733,7 @@ export interface IpcInvokeContract
     result: ArtifactImportResult
   }
   'account:status': { args: []; result: AccountStatus }
+  'account:models': { args: []; result: ModelPreview[] }
   // Reads the account again, refreshing the tokens when needed.
   'account:check': { args: []; result: AccountStatus }
   // Opens the browser at the sign-in page; the rest follows as `account:changed`.
@@ -1563,6 +1565,7 @@ export interface KettuApi
   account: {
     /** What main knows, without the network. */
     status(): Promise<AccountStatus>
+    models(): Promise<ModelPreview[]>
     /** Reads the account again; a sign-in the service ended comes back signed out, saying why. */
     check(): Promise<AccountStatus>
     signIn(): Promise<AccountStatus>

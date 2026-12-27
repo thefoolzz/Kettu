@@ -26,6 +26,8 @@
     "tools/build/third-party-notices.ts",
     "vitest.config.mts",
     "vite.daemon.config.mts",
+    "vite.operations.config.mts",
+    "src/operations/**/*",
     "vite.web.config.mts",
     "vite.viewers.config.mts",
     "src/main/**/*",

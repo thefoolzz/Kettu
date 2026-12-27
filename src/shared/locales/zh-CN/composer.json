@@ -134,6 +134,7 @@
     "stopUnknownConfirm": "切换"
   },
   "agentPicker": {
+    "builtIn": "内置",
     "label": "AI 助手和模型：{{agent}}，{{model}}",
     "labelAgentOnly": "AI 助手：{{agent}}",
     "labelEmpty": "选择 AI 助手和模型",

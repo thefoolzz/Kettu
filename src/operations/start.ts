@@ -1,0 +1,77 @@
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
+import { once } from 'node:events'
+import { homedir } from 'node:os'
+import { resolve, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { restore, snapshot } from './reconcile'
+import { Database, int, str } from './database'
+import { operationsServer } from './server'
+import { managedRoutes } from './managed'
+import { channelsFromEnvironment } from './gateway'
+
+process.umask(0o077)
+const data = resolve(process.env.KETTU_OPS_DATA || join(homedir(), '.kettu-operations'))
+await mkdir(data, { recursive: true, mode: 0o700 })
+const env = process.env
+const passwordFile = env.KETTU_OPS_PASSWORD_FILE || join(data, 'pgpassword')
+const db = new Database({
+  hostname: str(env.PGHOST),
+  port: int(Number(env.PGPORT), 1, 65535),
+  database: str(env.PGDATABASE),
+  username: str(env.PGUSER),
+  password: (await readFile(passwordFile, 'utf8')).trim(),
+})
+if (process.argv[2] === 'backup' || process.argv[2] === 'restore') {
+  try {
+    const result =
+      process.argv[2] === 'backup'
+        ? await snapshot(db, join(data, 'backups'))
+        : await restore(db, str(process.argv[3], 4096))
+    console.log(JSON.stringify(result, null, 2))
+    process.exitCode = result.report.differences ? 1 : 0
+  } finally {
+    await db.close()
+  }
+} else {
+  await db.initialize()
+  await start()
+}
+async function start() {
+  const host = env.KETTU_OPS_HOST || '127.0.0.1'
+  const site = fileURLToPath(new URL('./site/', import.meta.url))
+  const port = int(Number(env.KETTU_OPS_PORT ?? 4391), 1, 65535)
+  const channels = channelsFromEnvironment(env)
+  const publishRoutes = env.KETTU_OPS_ENV !== 'local'
+  if (publishRoutes && (env.KETTU_OPS_ENV === 'test' || env.KETTU_OPS_LIVE_USERS !== undefined)) {
+    await db.transaction(async () => {
+      await db.run("DELETE FROM config WHERE name LIKE 'live:%'")
+      for (const user of env.KETTU_OPS_LIVE_USERS?.split(',') ?? []) {
+        if (/^U-[a-f0-9]{20}$/.test(user.trim())) await db.set('live:' + user.trim(), 'yes')
+      }
+    })
+  }
+  const { server } = await operationsServer(db, site, {
+    channels,
+    managed: await managedRoutes(env),
+    gatewayOrigin:
+      env.KETTU_OPS_ENV === 'local' && env.KETTU_OPS_GATEWAY_ORIGIN
+        ? new URL(env.KETTU_OPS_GATEWAY_ORIGIN).origin
+        : undefined,
+    publicHost: host,
+    publishRoutes,
+    async saveInitialPassword(value) {
+      const file = join(data, 'admin-initial-password')
+      const temporary = file + '.' + crypto.randomUUID()
+      await writeFile(temporary, value + '\n', { mode: 0o600, flag: 'wx' })
+      await rename(temporary, file)
+      console.log('Initial password for admin saved to ' + file)
+    },
+  })
+  server.listen(port, host === '127.0.0.1' ? host : '0.0.0.0')
+  await once(server, 'listening')
+  const origin = 'http://' + host + ':' + port
+  console.log('Kettu operations (test payments only) ' + origin + '/admin')
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => server.close(() => db.close()))
+  }
+}

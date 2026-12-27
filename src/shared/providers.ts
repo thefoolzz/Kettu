@@ -18,6 +18,10 @@ export const PROVIDER_PROTOCOLS: readonly ProviderProtocol[] = [
  */
 export type ProviderEndpoints = Partial<Record<ProviderProtocol, string>>
 
+export function isPlatformProvider(id: string): boolean {
+  return /^platform-[a-f0-9]{24}-(test|live)-(messages|chat|responses)$/.test(id)
+}
+
 export type ProviderAuthKind = 'bearer' | 'x-api-key' | 'none'
 
 export type ProviderPresetCategory = 'partner' | 'official' | 'coding_plan' | 'aggregator' | 'local'

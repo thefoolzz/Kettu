@@ -37,7 +37,6 @@ export function creatorPages(all: SectionDef[][]) {
     const rows = section.rows.filter((row) => {
       if (!creatorSetting(CATALOG[row.setting])) return false
       if (id === 'artifacts' && row.id === 'published-empty') return false
-      if (id === 'hosts' && !row.open) return false
       return true
     })
     pages.set(id, { ...section, rows })

@@ -1,3 +1,4 @@
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import type { McpInstallEntry } from '@shared/mcp-discovery'
 import { isProjectMoves, type ProjectFolderMove } from '@shared/project-move'
 import type { DeviceCall, DeviceCallAnswer } from '@shared/device-agent'
@@ -63,6 +64,7 @@ import {
 } from '@shared/computer-use'
 import { isControlOutcome, type ControlOutcome } from '@shared/control'
 import type { MarketAccount, MarketCall, MarketCallAnswer } from '@shared/market-publish'
+import { PlatformModels, type PlatformOptions } from './account/platform-models'
 import { isMediaType, MEDIA_TOKEN, type MediaGrantRecord } from '@shared/media'
 import {
   isNotificationSoundScenario,
@@ -203,6 +205,7 @@ export interface AgentHostDeps {
   marketAccount(): MarketAccount | null
   /** The active Kettu account id for artifact ownership and isolation, or null when signed out. */
   accountId?(): string | null
+  platformModels?: PlatformOptions
   /** The window's color mode, which follows init at each start. */
   colorMode(): 'light' | 'dark'
   /** On Windows, whether the computer runs on battery, which follows init at each start. */
@@ -549,6 +552,7 @@ export function followProjectMoves(
 export class AgentHost {
   publishing?: MediaProposals
   private readonly host: UtilityHost<MainToHost, HostToMain>
+  private readonly platformModels?: PlatformModels
   private agentProcesses: ProcessId[] = []
   private readonly busyRequests = new Map<number, (result: BusyQueryResult<BusySession>) => void>()
   private nextBusyId = 1
@@ -622,6 +626,11 @@ export class AgentHost {
   private readonly pluginSystem: PluginSystem | undefined
 
   constructor(private readonly deps: AgentHostDeps) {
+    if ((BUNDLED_CLAUDE || process.env.KETTU_PLATFORM_MODELS === '1') && deps.platformModels) {
+      this.platformModels = new PlatformModels(deps.platformModels, (catalog) => {
+        this.host.post({ type: 'host:platform-models', catalog })
+      })
+    }
     this.liveActivityEnabled = deps.liveActivityEnabled?.() ?? true
     this.pluginSystem = deps.pluginSystem?.((event) =>
       this.host.post({ type: 'plugin-system-event', event }),
@@ -702,7 +711,10 @@ export class AgentHost {
       slowStartType: 'host:slow-start',
       stuckType: 'host:stuck',
       onMessage: (message) => this.receive(message),
-      onReady: () => this.deps.onReady?.(),
+      onReady: () => {
+        void this.platformModels?.connect(deps.accountId?.() ?? null)
+        this.deps.onReady?.()
+      },
       onExit: (clean) => this.exited(clean),
     })
   }
@@ -839,6 +851,11 @@ export class AgentHost {
   pushAccount(accountId: string | null): void {
     this.contents.clear()
     this.host.post({ type: 'host:account', accountId })
+    void this.platformModels?.connect(accountId)
+  }
+
+  accountModels() {
+    return BUNDLED_CLAUDE ? (this.platformModels?.models() ?? []) : []
   }
 
   /** Records Kettu account ownership onto an unowned local artifact once published to Kettu. */
@@ -1367,6 +1384,7 @@ export class AgentHost {
   }
 
   stop(): Promise<void> {
+    void this.platformModels?.connect(null)
     return this.host.stop()
   }
 

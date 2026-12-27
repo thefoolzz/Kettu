@@ -9,6 +9,7 @@ import {
 } from '@shared/provider-mutation-queue'
 import {
   presetIconSvgDataUrl,
+  isPlatformProvider,
   withProviderModels,
   type ModelProvider,
   type ProviderBalance,
@@ -219,7 +220,7 @@ export async function loadHostProviders(
             mHostKey,
             listToken,
             prev.providers,
-            providersRes.value,
+            providersRes.value.filter((p) => !isPlatformProvider(p.id)),
             (p) => p.id,
           ) ?? prev.providers)
         : prev.providers,
@@ -257,7 +258,7 @@ export function receiveProvidersChanged(hostId: string | null): void {
               mHostKey,
               listToken,
               prev.providers,
-              listRes.value,
+              listRes.value.filter((p) => !isPlatformProvider(p.id)),
               (p) => p.id,
             ) ?? prev.providers)
           : prev.providers,
@@ -418,7 +419,7 @@ export function useProvidersActions(): ProvidersScopeActions {
                 mHostKey,
                 listToken,
                 prev.providers,
-                providers,
+                providers.filter((p) => !isPlatformProvider(p.id)),
                 (p) => p.id,
               )
               return merged ? { ...prev, providers: merged, loaded: true } : prev

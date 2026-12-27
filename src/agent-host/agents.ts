@@ -90,6 +90,7 @@ import {
   type HostSettings,
 } from '@shared/settings'
 import { harnessOf, type AgentId, type ConfigOption, type HarnessId } from '@shared/thread'
+import { directSdk } from './claude/managed-sdk'
 import { DELEGATED_SIGN_IN } from './acp/sign-in'
 import { checkedHidden } from './acp/hidden-sessions'
 import {
@@ -2461,7 +2462,7 @@ export class AgentManager {
     const started = Date.now()
     diagnostics.event(slot.id, 'install', `${adapter.package}@${version}`)
     try {
-      if (!adapter.npm) throw new Error(t('agent.noNpm'))
+      if (!adapter.npm && !directSdk(adapter.package, version)) throw new Error(t('agent.noNpm'))
       await (this.deps.install ?? installAdapter)({
         root: this.deps.adaptersDir,
         agentId: harnessId,

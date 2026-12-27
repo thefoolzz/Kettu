@@ -2,7 +2,6 @@ import { ComputerPhoneSyncIcon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
-import { isWeb } from '@renderer/lib/platform'
 import { barTipOffset } from '@renderer/lib/ui-scale'
 import { useRemoteStore } from '@renderer/stores/remote'
 import { openSettings } from '@renderer/stores/view'
@@ -18,7 +17,6 @@ export function RemoteButton({
   const { t } = useTranslation('sidebar')
   const devices = useRemoteStore((s) => s.status?.devices.length ?? 0)
   const online = useRemoteStore((s) => (s.status?.online.length ?? 0) > 0)
-  if (!isWeb) return null
   const label = t('account.remote', { count: devices })
   if (placement === 'activity-bar') {
     return (

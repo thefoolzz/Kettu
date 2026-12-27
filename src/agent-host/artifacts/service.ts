@@ -99,6 +99,7 @@ import {
   withArguments,
   withTextFallback,
 } from '../tool-gateway'
+import { callSpeech, isSpeechTool, speechTools } from './speech-tools'
 import { MEDIA_NAMES, MEDIA_TOOLS, REQUEST_MEDIA, type MediaTools } from '../media-publishing/tools'
 import {
   CHANGE_SETTINGS,
@@ -504,6 +505,7 @@ export interface ArtifactServiceDeps extends ArtifactToolsDeps {
   extensions?: ExtensionTools
   /** Kettu's settings tools; without them the service lists none. */
   settings?: SettingsTools
+  speech?: () => Parameters<typeof callSpeech>[0]
   publishing?: Pick<MediaTools, 'available' | 'call'>
   /** The Routine tools of the host's Routines; without them the service lists none. */
   routines?: RoutineTools
@@ -1535,7 +1537,7 @@ export class ArtifactService {
     const hasTools = !this.noBuiltins(tools)
     const hasGatewayTools =
       listing === 'core'
-        ? gatewayHasHidden(tools, hasGated)
+        ? gatewayHasHidden(tools, hasGated, this.extraCore(sessionId))
         : listing === 'tiered'
           ? grant
             ? tools.some((tool) => this.heldBack(grant, tool.name, resolvedSessionId))
@@ -1546,11 +1548,7 @@ export class ArtifactService {
       (resolvedSessionId !== null
         ? Boolean(this.skillTools?.listed(resolvedSessionId))
         : this.skillTools !== null)
-    const text = guidePrompt(flags, skills, listing, {
-      hasTools,
-      hasGatewayTools,
-      hasSkillsTool,
-    })
+    const text = guidePrompt(flags, skills, listing, { hasTools, hasGatewayTools, hasSkillsTool })
     if (!hasTools) return text
     // set_plan 的描述不再携带规则，所以凡是列出它的会话都在这里收到完整的 plan 规则（plan 组或 set_plan 关闭时同步省略）。
     const planActive = plan && !this.isToolDisabledForSession(PLAN_TOOL, resolvedSessionId)
@@ -1561,13 +1559,19 @@ export class ArtifactService {
     return withPlan
   }
 
-  /**
-   * What `tools/list` answers now: for an agent that drops tools, the core and the gateway; for
-   * one with a tiered list, all but the tools it holds back and the gateway to those.
-   */
+  // Claude's ToolSearch cannot discover tools behind call_kettu_tool.
+  private extraCore(sessionId?: string) {
+    if (sessionId && this.deps.sessions?.info?.(sessionId)?.agentId === 'claude-code')
+      return isSpeechTool
+    return undefined
+  }
+
   private listedTools(grant?: Grant): Tool[] {
     const tools = this.allTools(grant)
-    if (grant?.gateway) return gatewayList(tools, grant.gated.size > 0)
+    if (grant?.gateway) {
+      const extra = 'sessionId' in grant ? this.extraCore(grant.sessionId) : undefined
+      return gatewayList(tools, grant.gated.size > 0, extra)
+    }
     if (grant?.tiered) return tieredList(tools, (tool) => this.heldBack(grant, tool.name))
     return tools
   }
@@ -1777,6 +1781,7 @@ export class ArtifactService {
       ...(this.deps.decision ? DECISION_TOOLS : []),
       ...(this.deps.inbox ? INBOX_TOOLS : []),
       ...(this.deps.fileAccess ? FILE_ACCESS_TOOLS : []),
+      ...speechTools(this.deps.speech?.()),
       ...(this.deps.publishing && (sessionId === null || this.deps.publishing.available(sessionId))
         ? MEDIA_TOOLS
         : []),
@@ -3409,6 +3414,9 @@ export class ArtifactService {
         this.deps.log('error', `${name} failed: ${(error as Error).message}`)
         throw new McpError(ErrorCode.InternalError, `${name} failed: ${(error as Error).message}`)
       }
+    }
+    if (isSpeechTool(name)) {
+      return callSpeech(grant ? (this.deps.speech?.() ?? null) : null, caller, name, input, signal)
     }
     if (MEDIA_NAMES.has(name)) {
       if (!grant || !this.deps.publishing || caller.external || caller.subagent)

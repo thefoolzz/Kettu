@@ -7,6 +7,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import path from 'node:path'
 import type { Platform } from '@shared/platform'
 import { spawnArguments, type SpawnImpl } from './agent-process'
+import { directSdk, installManagedSdk } from './claude/managed-sdk'
 import { failureLine } from './failure-output'
 import { needsShell, type Env } from './find-command'
 import { staleInstalls } from './harness-versions'
@@ -514,7 +515,7 @@ export interface InstallOptions {
   version: string
   /** What `package.json` asks npm for: the version, or a local tarball in tests. */
   spec?: string
-  npm: string
+  npm: string | null
   nodeVersion: string | null
   platform: Platform
   env: Env
@@ -541,40 +542,12 @@ export async function installAdapter(options: InstallOptions): Promise<Installed
   await removeStalePartials(agentDir, options.timeoutMs)
   const partial = path.join(agentDir, `${PARTIAL_PREFIX}${randomBytes(6).toString('hex')}`)
   await mkdir(partial)
-  const run = (args: readonly string[], timeoutMs: number, progress: boolean): Promise<NpmRun> =>
-    runNpm({
-      npm: options.npm,
-      args,
-      cwd: partial,
-      env: options.env,
-      platform,
-      timeoutMs,
-      ...(options.signal ? { signal: options.signal } : {}),
-      ...(progress && options.onOutput ? { onOutput: options.onOutput } : {}),
-    })
   try {
-    const probe = await run(['--version'], 30_000, false)
-    if (probe.aborted) throw new Error(t('agent.installStopped'))
-    if (probe.error) {
-      throw new Error(t('agent.program.notStarted', { name: 'npm', error: probe.error }))
-    }
-    const npmVersion = probe.code === 0 ? probe.stdout.trim() || null : null
-    await writeFile(
-      path.join(partial, 'package.json'),
-      `${JSON.stringify(
-        {
-          name: `kettu-${agentId}`,
-          private: true,
-          dependencies: { [options.package]: options.spec ?? options.version },
-        },
-        null,
-        2,
-      )}\n`,
-    )
-    const args = options.withoutCli ? [...NPM_INSTALL_ARGS, OMIT_CLI_ARG] : NPM_INSTALL_ARGS
-    const result = await run(args, options.timeoutMs, true)
-    const failure = programFailure('npm', result, options.timeoutMs)
-    if (failure) throw new Error(failure)
+    const npmVersion = directSdk(options.package, options.version)
+      ? await installManagedSdk(partial, options.env, options.timeoutMs, options.signal).then(
+          () => null,
+        )
+      : await installWithNpm(options, partial)
     if (!(await binEntry(partial, options.package))) {
       throw new Error(t('agent.noProgram', { name: options.package }))
     }
@@ -618,4 +591,43 @@ export async function installAdapter(options: InstallOptions): Promise<Installed
     await removeTree(partial).catch(() => {})
     throw error
   }
+}
+
+async function installWithNpm(options: InstallOptions, partial: string) {
+  const { npm, agentId, platform } = options
+  if (!npm) throw new Error(t('agent.noNpm'))
+  const run = (args: readonly string[], timeoutMs: number, progress: boolean): Promise<NpmRun> =>
+    runNpm({
+      npm,
+      args,
+      cwd: partial,
+      env: options.env,
+      platform,
+      timeoutMs,
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(progress && options.onOutput ? { onOutput: options.onOutput } : {}),
+    })
+  const probe = await run(['--version'], 30_000, false)
+  if (probe.aborted) throw new Error(t('agent.installStopped'))
+  if (probe.error) {
+    throw new Error(t('agent.program.notStarted', { name: 'npm', error: probe.error }))
+  }
+  const npmVersion = probe.code === 0 ? probe.stdout.trim() || null : null
+  await writeFile(
+    path.join(partial, 'package.json'),
+    `${JSON.stringify(
+      {
+        name: `kettu-${agentId}`,
+        private: true,
+        dependencies: { [options.package]: options.spec ?? options.version },
+      },
+      null,
+      2,
+    )}\n`,
+  )
+  const args = options.withoutCli ? [...NPM_INSTALL_ARGS, OMIT_CLI_ARG] : NPM_INSTALL_ARGS
+  const result = await run(args, options.timeoutMs, true)
+  const failure = programFailure('npm', result, options.timeoutMs)
+  if (failure) throw new Error(failure)
+  return npmVersion
 }

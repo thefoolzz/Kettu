@@ -9,10 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { SOURCE as LITELLM } from './update-prices.mjs'
 
 const MODELS_DEV = 'https://models.dev/api.json'
-export const TARGET = resolve(
-  import.meta.dirname,
-  '../../src/agent-host/providers/model-facts.json',
-)
+export const TARGET = resolve(import.meta.dirname, '../../src/shared/model-facts.json')
 
 /** The services on models.dev run by the companies that make the models, whose numbers go first. */
 const MAKERS = new Set([
@@ -68,6 +65,8 @@ function common(counts) {
 export function cutFacts(litellm, modelsDev, asOf) {
   const makers = new Map()
   const others = new Map()
+  const makerOutput = new Map()
+  const otherOutput = new Map()
   const chat = new Set()
   const media = new Set()
   const vote = (map, key, value) => {
@@ -86,6 +85,8 @@ export function cutFacts(litellm, modelsDev, asOf) {
         continue
       }
       chat.add(key)
+      const limit = tokens(model.limit?.output)
+      if (limit !== null) vote(MAKERS.has(service) ? makerOutput : otherOutput, key, limit)
       const context = tokens(model.limit?.context)
       if (context !== null) vote(MAKERS.has(service) ? makers : others, key, context)
     }
@@ -98,6 +99,8 @@ export function cutFacts(litellm, modelsDev, asOf) {
       continue
     }
     chat.add(key)
+    const limit = tokens(entry.max_output_tokens)
+    if (limit !== null) vote(otherOutput, key, limit)
     const context = tokens(entry.max_input_tokens) ?? tokens(entry.max_tokens)
     if (context !== null) vote(others, key, context)
   }
@@ -108,7 +111,12 @@ export function cutFacts(litellm, modelsDev, asOf) {
   }
   const notChat = [...media].filter((key) => !chat.has(key)).sort()
   for (const key of notChat) delete context[key]
-  return { asOf, context, notChat }
+  const output = {}
+  for (const key of Object.keys(context)) {
+    const votes = makerOutput.get(key) ?? otherOutput.get(key)
+    if (votes) output[key] = common(votes)
+  }
+  return { asOf, context, notChat, output }
 }
 
 async function read(url) {

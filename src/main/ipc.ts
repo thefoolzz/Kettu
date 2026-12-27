@@ -1641,6 +1641,7 @@ export function registerIpcHandlers({
   )
 
   handle('account:status', 0, () => account.status())
+  handle('account:models', 0, () => agentHost.accountModels())
   handle('account:check', 0, () => account.check())
   handle('account:sign-in', 0, () => account.signIn())
   handle('account:cancel-sign-in', 0, () => {

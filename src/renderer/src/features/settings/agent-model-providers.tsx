@@ -20,6 +20,7 @@ import {
 import { createAndBindAgentProvider } from '@shared/provider-agent-bind'
 import {
   freeProviderName,
+  isPlatformProvider,
   type ModelProvider,
   type ProviderImportInput,
   type ProviderImportResult,
@@ -96,7 +97,10 @@ export function AgentModelProvidersSection({ status }: { status: AgentStatus }) 
   const { config } = sources
   // One that is off everywhere is on the providers page only.
   const providers = useMemo(
-    () => sources.providers.filter((provider) => !provider.disabled),
+    () =>
+      sources.providers.filter(
+        (provider) => !provider.disabled && !isPlatformProvider(provider.id),
+      ),
     [sources.providers],
   )
   const pendingRows = useAgentProviderPendingRows(hostId, status.id)

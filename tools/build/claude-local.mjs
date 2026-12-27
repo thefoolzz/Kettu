@@ -53,6 +53,12 @@ await build({
     afterPack: async ({ appOutDir, packager }) => {
       const app = packager.appInfo.productFilename + '.app'
       const dir = join(appOutDir, app, 'Contents', 'Resources', 'claude-code')
+      const plugins = join(dir, '..', 'native-plugins')
+      await mkdir(plugins, { recursive: true })
+      await copyFile(
+        'out/native-plugins/kettu-protocol-bridge',
+        join(plugins, 'kettu-protocol-bridge'),
+      )
       await mkdir(dir, { recursive: true })
       for (const name of ['source.json', 'LICENSE.md']) {
         await copyFile(join('resources/claude-code', name), join(dir, name))

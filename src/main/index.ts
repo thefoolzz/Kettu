@@ -26,6 +26,7 @@ import { BROWSER_PARTITION, isDraftBrowserSession, sessionBrowserTabsOf } from '
 import { inferExtensionDownloadTarget } from '@shared/browser-extension-updates'
 import { browserHostFile } from '@shared/browser-host'
 import { IDLE_CONTROL } from '@shared/control'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { CREATOR_DESKTOP } from '@shared/creator-settings'
 import { guardKettuFetch } from '@shared/kettu-hosts'
 import { matchLocale, resolveLocale, type Locale } from '@shared/locale'
@@ -45,8 +46,7 @@ import {
   normalizeHostDisplayName,
   type HostsStatus,
 } from '@shared/remote/hosts'
-import { PUSH_URL, PUSH_URL_ENV, pushUrlFrom } from '@shared/remote/push'
-import { RELAY_TOKENS_FEATURE, RELAY_URL, RELAY_URL_ENV, relayUrlFrom } from '@shared/remote/relay'
+import { RELAY_TOKENS_FEATURE } from '@shared/remote/relay'
 import type { RemoteStatus } from '@shared/remote/status'
 import type { HostInboxStatus, InboxRecentItem } from '@shared/remote/inbox'
 import type { UserForwardsStatus } from '@shared/remote/user-forwards'
@@ -81,11 +81,10 @@ import {
 import { AGENTS_FOLDER, KETTU_HOME_FOLDER } from '@shared/storage'
 import { Account, NotSignedIn } from './account'
 import {
-  ACCOUNT_URL,
   AccountApi,
   AccountNetworkError,
   AccountServiceError,
-  accountBaseUrl,
+  serviceUrls,
   clientInfo,
   DEVICE_LIMIT,
 } from './account/service'
@@ -600,12 +599,7 @@ async function start(): Promise<void> {
   // Off, nothing of this computer reaches Kettu's services: the account, relay, push and sharing.
   const cloudOn = (): boolean => settings.get().cloud.enabled
   const marketCatalogOn = (): boolean => marketplaceCatalogEnabled(settings.get().cloud)
-  let accountBase = ACCOUNT_URL
-  try {
-    accountBase = accountBaseUrl(process.env)
-  } catch (error) {
-    log.error(`Signing in to ${ACCOUNT_URL} instead`, error)
-  }
+  const { accountBase, relayUrl, pushUrl } = serviceUrls(process.env, log)
   // The Kettu account's requests and avatars, on a session of their own for the same reasons.
   const accountSession = session.fromPartition('kettu-account')
   let accountProxy = accountSession.setProxy(sessionProxy(settings.get().proxy))
@@ -1845,6 +1839,8 @@ async function start(): Promise<void> {
       return systemProxySession.resolveProxy(url)
     },
     ensureProtocolBridge: async (onProgress) => {
+      if (BUNDLED_CLAUDE && app.isPackaged)
+        return join(process.resourcesPath, 'native-plugins', protocolBridgeFile(process.platform))
       await nativePluginsReady
       return ensureProtocolBridge(nativePlugins, (progress) => onProgress(progress.percent))
     },
@@ -1858,8 +1854,9 @@ async function start(): Promise<void> {
       if (!quit) throw new Error('Restart controller is not ready')
       return quit.restart(() => ({}), true)
     },
-    marketAccount: () => marketAccount(),
-    accountId: () => activeAccountId(),
+    marketAccount,
+    accountId: activeAccountId,
+    platformModels: { base: accountBase, fetch: accountFetch, account: () => accountRef },
     market: callMarket,
     pluginHost: (run) => pluginHost.setWanted(run),
     device: (call) =>
@@ -1894,18 +1891,6 @@ async function start(): Promise<void> {
       }
     }
     return null
-  }
-  let relayUrl = RELAY_URL
-  try {
-    relayUrl = relayUrlFrom(process.env[RELAY_URL_ENV])
-  } catch (error) {
-    log.error(`Using the relay at ${RELAY_URL} instead`, error)
-  }
-  let pushUrl = PUSH_URL
-  try {
-    pushUrl = pushUrlFrom(process.env[PUSH_URL_ENV])
-  } catch (error) {
-    log.error(`Using the push gateway at ${PUSH_URL} instead`, error)
   }
   const accountLog = createLogger('account')
   const accountDeviceId = (): Promise<string | undefined> =>

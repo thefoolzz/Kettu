@@ -9,6 +9,7 @@ import type {
   EnvironmentInfo,
 } from '@shared/agent-host'
 import { filterValidAgentStatuses, hasValidAgentId } from '@shared/agents'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import {
   awaitsPackage,
   hasProgram,
@@ -24,6 +25,7 @@ import {
   type HarnessId,
 } from '@shared/thread'
 import { errorMessage, host, hostAt, type HostRequest } from '@renderer/lib/host'
+import { i18n } from '@renderer/lib/i18n'
 import { newestReadings, type PlanReading } from '@renderer/lib/plan-readings'
 import {
   useAgentProvidersStore,
@@ -700,6 +702,7 @@ export function agentName(agentId: AgentId, hostId: string | null = null): strin
 }
 
 function configuredAgentName(agentId: AgentId): string | undefined {
+  if (BUNDLED_CLAUDE && agentId === 'claude-code') return i18n.t('composer:agentPicker.builtIn')
   const { settings } = useSettingsStore.getState()
   if (isDefaultAgent(agentId)) return settings.agents[agentId]?.name
   return settings.addedAgents.find((agent) => agent.id === agentId)?.name

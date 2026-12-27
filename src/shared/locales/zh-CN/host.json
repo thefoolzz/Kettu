@@ -724,6 +724,8 @@
     "providerBusy": "有一个厂商账号正在更改",
     "noProviders": "这个智能体没有厂商账号",
     "modelCatalogFailed": "无法从后台获取模型列表，请重试。",
+    "builtIn": "内置",
+    "platformModels": "内置模型",
     "modelUnavailable": "模型暂不可用，请重新选择可用模型后再试。",
     "disabled": "{{agent}} 已停用。到设置 › 智能体里启用后才能使用。",
     "uninstall": {

@@ -121,6 +121,7 @@ export function agentTag(
     view: LimitView
     limits: readonly PlanLimit[]
     model: ConfigOption | undefined
+    hostId: string | null
     officialDisabled?: boolean
     hasBoundProvider?: boolean
   },
@@ -177,16 +178,14 @@ export function agentTag(
       t('session:newSession.agentMenu.setsUp'),
     )
   }
+  // The built-in catalog is visible even before an account supplies its providers.
+  if (BUNDLED_CLAUDE && options.hostId === null && status.id === 'claude-code') return null
   if (officialDisabled) {
     if (!hasBoundProvider) {
       return tag(
         t('session:newSession.picker.tag.noModelSources'),
         'attention',
-        t(
-          BUNDLED_CLAUDE
-            ? 'composer:agentPicker.catalogEmpty'
-            : 'session:newSession.picker.noModelSources',
-        ),
+        t('session:newSession.picker.noModelSources'),
       )
     }
     return null

@@ -739,6 +739,8 @@
     "providerBusy": "A provider account is being changed",
     "noProviders": "This agent has no provider accounts",
     "modelCatalogFailed": "Could not load models from the server. Try again.",
+    "builtIn": "Built-in",
+    "platformModels": "Built-in models",
     "modelUnavailable": "This model is unavailable. Choose an available model and try again.",
     "disabled": "{{agent}} is turned off. Turn it on in Settings › Agents to use it.",
     "uninstall": {

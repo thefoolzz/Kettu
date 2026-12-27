@@ -1476,9 +1476,7 @@ export const HostSection = memo(function HostSection({
             : t('settings:hosts.page.wsl.disconnect')}
         </DropdownMenuItem>
       )}
-      {isWeb && hostId !== null && (
-        <RemoteDesktopMenuItem hostId={hostId} hostName={label} online={!away} />
-      )}
+      {hostId !== null && <RemoteDesktopMenuItem hostId={hostId} hostName={label} online={!away} />}
       <DropdownMenuItem onClick={() => openComputerSettings(hostId)}>
         <MenuGlyph icon={Settings02Icon} />
         {t('rowMenu.hostSettings')}
@@ -2845,12 +2843,14 @@ export const PinnedGroup = memo(function PinnedGroup({
 export function SidebarNotices() {
   const { proxyUnreachable, signIn } = useNotices()
   const insecure = useInsecureState() === 'shown'
+  const offer = useRemoteOffer()
   const idleBots = useIdleBots()
   return (
     <div className="kettu-foot-cards">
       {insecure && <InsecureCard />}
       {proxyUnreachable && <ProxyNoticeCard status={proxyUnreachable} />}
       {signIn.length > 0 && <SignInCard agents={signIn} />}
+      {offer && <RemoteOfferCard offer={offer} />}
       {idleBots.length > 0 && <IdleBotsCard bots={idleBots} />}
       {isWeb && <WebNotices />}
     </div>
@@ -2858,19 +2858,10 @@ export function SidebarNotices() {
 }
 
 function WebNotices() {
-  const offer = useRemoteOffer()
   const { card, items, batch } = useUpdates()
   const fleet = useFleetSidebarSummary()
-  return (
-    <>
-      {offer && <RemoteOfferCard offer={offer} />}
-      {fleet ? (
-        <FleetSidebarCard fleet={fleet} />
-      ) : card ? (
-        <UpdateCardView card={card} items={items} batch={batch} />
-      ) : null}
-    </>
-  )
+  if (fleet) return <FleetSidebarCard fleet={fleet} />
+  return card ? <UpdateCardView card={card} items={items} batch={batch} /> : null
 }
 
 /** One or more agents need sign-in; dismissed agents stay hidden until they sign in again. */

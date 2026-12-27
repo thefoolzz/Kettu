@@ -1,0 +1,512 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { pipeline } from 'node:stream/promises'
+import { readFile } from 'node:fs/promises'
+import { join, extname } from 'node:path'
+import { once } from 'node:events'
+import { Access } from './access'
+import { DesktopAccount } from './desktop-account'
+import { memberModels } from './catalog'
+import { speech } from './speech'
+import { responseText } from './responses'
+import { check, Database, Fault, int, key, object, str, uid } from './database'
+import type { ManagedRoutes } from './managed'
+import { Gateway, type Channels } from './gateway'
+import { Ledger, latestRates } from './ledger'
+import { dailyReport } from './reports'
+import { Operations } from './staff'
+import { isTextModel, type ModelPreview, type Protocol, type Rate } from '@shared/operations'
+
+const protocols = new Map<string, Protocol>([
+  ['/v1/messages', 'messages'],
+  ['/v1/chat/completions', 'chat'],
+  ['/v1/responses', 'responses'],
+])
+
+function json(res: ServerResponse, data: unknown, status = 200) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(data))
+}
+async function bytesOf(req: IncomingMessage, type: string, limit: number) {
+  check(req.headers['content-type']?.split(';')[0] === type, 'invalid', 415)
+  const buffer: Buffer[] = []
+  let len = 0
+  for await (const chunk of req) {
+    len += chunk.length
+    check(len <= limit, 'invalid', 413)
+    buffer.push(chunk)
+  }
+  return Buffer.concat(buffer)
+}
+async function readBody(req: IncomingMessage, type: string, limit: number) {
+  return (await bytesOf(req, type, limit)).toString('utf8')
+}
+async function read(req: IncomingMessage, limit = 1_500_000) {
+  const text = await readBody(req, 'application/json', limit)
+  try {
+    return object(JSON.parse(text))
+  } catch {
+    throw new Fault('invalid')
+  }
+}
+const mime: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml',
+}
+const memberPage = /^\/(?:zh-CN\/)?(?:signin\/app|account(?:\/(?:points|devices))?)\/$/
+async function site(res: ServerResponse, root: string, path: string) {
+  const file =
+    path === '/' || path === '/admin' || memberPage.test(path) ? 'index.html' : path.slice(1)
+  check(file === 'index.html' || /^assets\/[a-zA-Z0-9_.-]+$/.test(file), 'missing', 404)
+  const type = mime[extname(file)]
+  check(type, 'missing', 404)
+  const data = await readFile(join(root, file)).catch(() => null)
+  check(data, 'missing', 404)
+  res.writeHead(200, { 'Content-Type': type })
+  res.end(data)
+}
+function authorization(req: IncomingMessage) {
+  return req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1] ?? ''
+}
+
+export async function operationsServer(
+  db: Database,
+  root: string,
+  options: {
+    saveInitialPassword: (password: string) => Promise<void>
+    channels?: Channels
+    managed?: ManagedRoutes
+    gatewayOrigin?: string
+    transport?: typeof fetch
+    publicHost?: string
+    publishRoutes?: boolean
+  },
+) {
+  const {
+    channels = {},
+    transport = fetch,
+    publicHost = '127.0.0.1',
+    publishRoutes = true,
+  } = options
+  const ledger = new Ledger(db)
+  const access = new Access(db)
+  const desktop = new DesktopAccount(access, ledger)
+  const admin = new Operations(ledger, access)
+  const gateway = new Gateway(ledger, channels, transport, options.managed)
+  await access.initialize(options.saveInitialPassword)
+  if (publishRoutes) await gateway.initialize()
+  await ledger.maintain()
+  const limiter = new Map<string, number>()
+  let windowStart = db.now()
+  const limit = (bucket: string, max: number) => {
+    if (db.now() - windowStart >= 60_000) {
+      limiter.clear()
+      windowStart = db.now()
+    }
+    const count = limiter.get(bucket) ?? 0
+    check(count < max, 'rateLimit', 429)
+    limiter.set(bucket, count + 1)
+  }
+  async function route(req: IncomingMessage, res: ServerResponse) {
+    const host = publicHost + ':' + req.socket.localPort
+    const probe =
+      req.url === '/health' &&
+      req.method === 'GET' &&
+      req.headers.host === '127.0.0.1:' + req.socket.localPort
+    const origin = 'http://' + host
+    check(
+      (req.headers.host === host || probe) &&
+        (!req.headers.origin || req.headers.origin === origin),
+      'forbidden',
+      403,
+    )
+    const url = new URL(req.url ?? '/', origin)
+    check(url.origin === origin, 'forbidden', 403)
+    const path = url.pathname
+    check(
+      !req.headers['sec-fetch-site'] ||
+        ['same-origin', 'none'].includes(req.headers['sec-fetch-site']) ||
+        (req.method === 'GET' &&
+          (req.url === '/admin' || memberPage.test(path)) &&
+          req.headers['sec-fetch-mode'] === 'navigate'),
+      'forbidden',
+      403,
+    )
+    const get = req.method === 'GET'
+    const post = req.method === 'POST'
+    const bearer = authorization(req)
+    const cancel = new AbortController()
+    res.once('close', () => {
+      if (!res.writableFinished) cancel.abort()
+    })
+    const signal = cancel.signal
+    if (get && path === '/health') {
+      await db.get('SELECT 1')
+      return json(res, {
+        ok: true,
+        testPayments: ledger.checkout.test,
+        environment: process.env.KETTU_OPS_ENV,
+      })
+    }
+    if (get && path === '/api/models') {
+      const models = await memberModels(db)
+      const preview: ModelPreview[] = models
+        .filter((m) => isTextModel(m.protocol) && m.ready)
+        .map((m) => ({
+          id: m.model,
+          name: m.name ?? m.model,
+          contextWindow: m.contextWindow ?? null,
+        }))
+      return json(res, preview)
+    }
+    if (post && path === '/api/staff/login') {
+      limit('staff', 20)
+      return json(res, await access.signInStaff(await read(req)))
+    }
+    if (path.startsWith('/api/staff/')) {
+      const body = post ? await read(req) : {}
+      const actor = await access.staff(bearer)
+      if (get && path === '/api/staff/data')
+        return json(res, await admin.read(actor, url.searchParams))
+      if (post && path === '/api/staff/password') {
+        limit('password:' + actor.user, 10)
+        await access.changePassword(bearer, body)
+        return json(res, { ok: true })
+      }
+      if (post && path === '/api/staff/logout') {
+        await access.revoke(actor.id, actor.user, 'staff')
+        return json(res, { ok: true })
+      }
+      if (post && (path === '/api/staff/command' || path === '/api/staff/report')) {
+        try {
+          if (path === '/api/staff/report') {
+            limit('report:' + actor.user, 10)
+            return json(res, await dailyReport(db, actor, body))
+          }
+          if (
+            body.action === 'staff' ||
+            body.action === 'newStaff' ||
+            body.action === 'resetPassword'
+          ) {
+            limit('manageStaff:' + actor.user, 30)
+            await access.manageStaff(bearer, body)
+            return json(res, { ok: true })
+          }
+          const reviewId = await db.transaction(async () =>
+            admin.command(await access.staff(bearer), body),
+          )
+          return json(res, { ok: true, reviewId })
+        } catch (error) {
+          if (error instanceof Fault) await db.audit(actor.user, 'denied', actor.id, error.message)
+          throw error
+        }
+      }
+    }
+    if (post && path === '/api/oauth/authorize') {
+      limit('login', 30)
+      return json(res, await desktop.authorize(await read(req, 16_384)))
+    }
+    if (post && (path === '/api/oauth/token' || path === '/api/oauth/revoke')) {
+      limit('oauth', 120)
+      const form = new URLSearchParams(
+        await readBody(req, 'application/x-www-form-urlencoded', 4096),
+      )
+      for (const field of form.keys()) check(form.getAll(field).length === 1, 'invalid_request')
+      if (path === '/api/oauth/token') return json(res, await desktop.token(form))
+      await desktop.revoke(form)
+      return json(res, { ok: true })
+    }
+    if (path === '/api/v1/me' || path.startsWith('/api/v1/me/')) {
+      const actor = await access.actor(bearer, 'member', 'invalid_token')
+      if (get && path === '/api/v1/me') return json(res, await desktop.profile(actor.user))
+      if (get && path === '/api/v1/me/clients')
+        return json(res, { clients: await desktop.clients(actor) })
+      if (req.method === 'PATCH' && path === '/api/v1/me/clients/current') {
+        await desktop.updateClient(actor, await read(req, 4096))
+        return json(res, { ok: true })
+      }
+    }
+    if (post && path === '/api/member/login') {
+      limit('login', 30)
+      const body = await read(req)
+      const action = key(body.kind)
+      check(action === 'signIn' || action === 'signUp')
+      const token = await access.signIn(
+        action,
+        body.email,
+        body.password,
+        body.device === 'desktop' ? 'desktop' : 'browser',
+      )
+      return json(res, { token })
+    }
+    if (path.startsWith('/api/member/')) {
+      const body = post ? await read(req) : {}
+      const actor = await access.actor(bearer, 'member')
+      const user = actor.user
+      if (get && path === '/api/member/me') return json(res, await admin.snapshot(user))
+      if (post && path === '/api/member/logout') {
+        await access.revoke(actor.id, user)
+        return json(res, { ok: true })
+      }
+      if (post && path === '/api/member/gateway') {
+        limit('token:' + user, 10)
+        return json(res, { token: await access.gateway(actor), expires: db.now() + 1800000 })
+      }
+      if (post && path === '/api/member/action') {
+        limit('member:' + user, 90)
+        const kind = key(body.kind)
+        let output: string | undefined
+        let requestId: string | undefined
+        switch (kind) {
+          case 'spendPack':
+            check(typeof body.enabled === 'boolean')
+            await db.transaction(async () => {
+              await db.set('spendPack:' + user, body.enabled ? 'yes' : '')
+              await db.audit(user, 'spendPack', user, body.enabled ? 'enabled' : 'disabled')
+            })
+            break
+          case 'order':
+            await ledger.order(user, key(body.sku), int(body.version, 1), key(body.key))
+            break
+          case 'pay':
+            await ledger.payLocal(user, key(body.id))
+            break
+          case 'cancel':
+            check(
+              (
+                await db.run(
+                  `UPDATE orders SET state='cancelled' WHERE id=? AND "user"=? AND state='pending'`,
+                  key(body.id),
+                  user,
+                )
+              ).changes,
+              'stale',
+              409,
+            )
+            break
+          case 'revoke': {
+            const id = key(body.id)
+            await access.revoke(id, user)
+            if (id === actor.id) throw new Fault('unauthorized', 401)
+            break
+          }
+          case 'media':
+            requestId = await ledger.media(user, body)
+            break
+          case 'cancelMedia':
+            await ledger.cancelMedia(user, key(body.id))
+            break
+          case 'generate': {
+            const model = key(body.model)
+            const rate = await db.get<Rate>(latestRates + ' AND model=?', model)
+            check(isTextModel(rate.protocol), 'protocol')
+            check(rate.version === body.version, 'estimateChanged', 409)
+            const prompt = str(body.prompt, 32000)
+            const limit = int(body.maxOutput, 1, rate.maxOutput)
+            const run = await gateway.run({
+              user,
+              protocol: rate.protocol,
+              signal,
+              task: key(body.task),
+              requestKey: key(body.key),
+              body:
+                rate.protocol === 'responses'
+                  ? { model, input: prompt, max_output_tokens: limit }
+                  : {
+                      model,
+                      messages: [{ role: 'user', content: prompt }],
+                      max_tokens: limit,
+                    },
+            })
+            requestId = run.id
+            const result = run.result
+            const content =
+              rate.protocol === 'responses'
+                ? responseText(result)
+                : rate.protocol === 'messages'
+                  ? (result?.content as { text?: string }[])?.map((c) => c.text ?? '').join('')
+                  : (result?.choices as { message: { content: string } }[])?.[0]?.message?.content
+            output = typeof content === 'string' ? content : ''
+            break
+          }
+          default:
+            throw new Fault('invalid')
+        }
+        return json(res, { profile: await admin.snapshot(user), output, requestId })
+      }
+    }
+    if (path.startsWith('/v1/')) {
+      const token = bearer || String(req.headers['x-api-key'] ?? '')
+      const actor = await access.actor(token, 'gateway')
+      const user = actor.user
+      limit('gateway:' + user, 90)
+      // The local service shares the test ledger. The test gateway alone owns upstream secrets.
+      if (
+        options.gatewayOrigin &&
+        ((get && path === '/v1/models') ||
+          (post && (protocols.has(path) || path === '/v1/tools/asr' || path === '/v1/tools/tts')))
+      ) {
+        const asr = path === '/v1/tools/asr'
+        const type = asr ? 'application/octet-stream' : 'application/json'
+        const headers = new Headers({ authorization: 'Bearer ' + token, 'content-type': type })
+        for (const name of ['idempotency-key', 'x-task-id', 'x-model-version']) {
+          if (req.headers[name]) headers.set(name, key(req.headers[name]))
+        }
+        const upstream = await transport(options.gatewayOrigin + path, {
+          method: req.method,
+          headers,
+          redirect: 'error',
+          signal,
+          body: post ? await bytesOf(req, type, asr ? 8 * 1024 * 1024 : 1500000) : undefined,
+        })
+        for (const name of ['content-type', 'x-request-id']) {
+          const value = upstream.headers.get(name)
+          if (value) res.setHeader(name, value)
+        }
+        res.statusCode = upstream.status
+        if (!upstream.body) return res.end()
+        return pipeline(upstream.body, res, { signal })
+      }
+      if (post && (path === '/v1/tools/tts' || path === '/v1/tools/asr')) {
+        const input = path.endsWith('/asr')
+          ? await bytesOf(req, 'application/octet-stream', 8 * 1024 * 1024)
+          : await read(req, 65536)
+        const { id, result } = await speech(
+          gateway,
+          transport,
+          user,
+          key(req.headers['idempotency-key'] ?? uid('K')),
+          signal,
+          input,
+          String(req.headers['x-model-version'] ?? ''),
+        )
+        res.setHeader('X-Request-Id', id)
+        if (!Buffer.isBuffer(result)) return json(res, result)
+        res.writeHead(200, { 'content-type': 'audio/wav' })
+        return res.end(result)
+      }
+      const body = post ? await read(req) : {}
+      if (get && path === '/v1/models') {
+        const models = await memberModels(db)
+        const member = await ledger.member(user)
+        const live = (await db.config('live:' + user)) === 'yes'
+        return json(res, {
+          object: 'list',
+          has_more: false,
+          data: await Promise.all(
+            models.map(async (m) => ({
+              id: m.model,
+              type: 'model',
+              display_name: m.name ?? m.model,
+              version: m.version,
+              ready:
+                m.ready &&
+                !member.locked &&
+                (!m.premium || member.memberUntil > db.now()) &&
+                (!!m.simulated ||
+                  (live &&
+                    (isTextModel(m.protocol)
+                      ? !!(await gateway.liveProvider(m.model, m.protocol))
+                      : gateway.managed.get(m.model)?.rate.protocol === m.protocol))),
+              max_output_tokens: m.maxOutput,
+              context_window: m.contextWindow ?? null,
+              simulated: !!m.simulated,
+              object: 'model',
+              owned_by: 'platform',
+              protocol: m.protocol,
+            })),
+          ),
+        })
+      }
+      if (post && path === '/v1/media/jobs') {
+        const id = await ledger.media(user, {
+          ...body,
+          key: key(req.headers['idempotency-key'] ?? uid('K')),
+          task: key(req.headers['x-task-id'] ?? uid('T')),
+        })
+        res.setHeader('X-Request-Id', id)
+        const job = await ledger.mediaReceipt(user, id)
+        return json(res, job, job.state === 'reserved' ? 202 : 200)
+      }
+      const jobPath = /^\/v1\/media\/jobs\/(R-[a-f0-9]{20})(\/cancel)?$/.exec(path)
+      if (jobPath && ((get && !jobPath[2]) || (post && jobPath[2]))) {
+        const id = jobPath[1]!
+        await ledger.finishMedia()
+        if (post) await ledger.cancelMedia(user, id)
+        return json(res, await ledger.mediaReceipt(user, id))
+      }
+      const protocol = protocols.get(path)
+      if (post && protocol) {
+        const requestKey = key(req.headers['idempotency-key'] ?? uid('K'))
+        const task = key(req.headers['x-task-id'] ?? uid('T'))
+        const run = await gateway.run({
+          user,
+          body,
+          protocol,
+          signal,
+          task,
+          requestKey,
+          send: async (event, id) => {
+            if (!res.headersSent)
+              res.writeHead(200, {
+                'Content-Type': 'text/event-stream; charset=utf-8',
+                'X-Request-Id': id,
+              })
+            const chunk =
+              (event.event ? 'event: ' + event.event + '\n' : '') + 'data: ' + event.data + '\n\n'
+            if (!res.write(chunk)) await once(res, 'drain', { signal })
+          },
+        })
+        if (body.stream) return res.end()
+        res.setHeader('X-Request-Id', run.id)
+        return json(res, run.result)
+      }
+    }
+    if (get) return site(res, root, path)
+    throw new Fault('missing', 404)
+  }
+  const server = createServer((req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    )
+    route(req, res).catch((error: unknown) => {
+      if (res.headersSent) {
+        res.destroy()
+        return
+      }
+      const fault = error instanceof Fault ? error : new Fault('internal', 500)
+      if (fault.status === 500)
+        console.error('Operations request failed', error instanceof Error ? error.name : 'Error')
+      json(res, { error: fault.message }, fault.status)
+    })
+  })
+  server.requestTimeout = 30_000
+  server.headersTimeout = 15_000
+  const timer = setInterval(async () => {
+    try {
+      await ledger.maintain()
+    } catch {
+      console.error('Operations reconciliation failed')
+    }
+  }, 60_000)
+  timer.unref()
+  const mediaTimer = setInterval(async () => {
+    try {
+      await ledger.finishMedia()
+    } catch {
+      console.error('Operations video settlement failed')
+    }
+  }, 1000)
+  mediaTimer.unref()
+  server.once('close', () => {
+    clearInterval(timer)
+    clearInterval(mediaTimer)
+  })
+  return { server, access, ledger, admin, gateway }
+}

@@ -626,6 +626,10 @@
       "group": "sessions",
       "permission": "sessions.control"
     },
+    "synthesize_speech": {
+      "group": "artifacts",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
+    },
     "terminal_input": {
       "group": "terminal",
       "permission": "terminal"
@@ -653,6 +657,10 @@
     "terminal_wait": {
       "group": "terminal",
       "permission": "terminal"
+    },
+    "transcribe_audio": {
+      "group": "artifacts",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
     },
     "unarchive_session": {
       "group": "sessions",

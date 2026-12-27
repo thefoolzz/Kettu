@@ -97,7 +97,7 @@ writeFileSync(
     onboarding: { done: false, step: 'welcome' },
     ...(bundledClaude && sidebar === 'activity'
       ? {
-          cloud: { enabled: true },
+          cloud: { enabled: false },
           disabledAgents: ['claude-code'],
           addedAgents: [
             { id: 'claude-code~work', name: 'Work', configDir: join(home, 'work'), created: false },
@@ -190,21 +190,25 @@ try {
       const agents = await page.evaluate(() =>
         /** @type {any} */ (window).kettu.agents.request('agents.list'),
       )
-      const [claude] = agents
+      const [claude, codex] = agents
       const cli = claude?.cli?.installed
       if (
-        agents.length !== 1 ||
+        agents.length !== 2 ||
+        codex.id !== 'codex' ||
+        !codex.registered ||
         claude.id !== 'claude-code' ||
         !claude.registered ||
         cli?.problem ||
         cli?.path !== expected
       )
-        throw new Error('Expected only the bundled Claude Code')
+        throw new Error('Expected bundled Claude Code and the Codex entry')
       if (await page.locator('[data-onboarding-step]').count())
         throw new Error('Unexpected onboarding')
       const settings = await page.evaluate(() => /** @type {any} */ (window).kettu.settings.get())
-      if (settings.cloud.enabled || settings.general.defaultAgent !== 'claude-code')
-        throw new Error('Expected local mode with Claude Code as the default')
+      if (settings.cloud.enabled !== (sidebar !== 'activity'))
+        throw new Error('Expected the saved cloud preference or sign-in enabled by default')
+      if (settings.general.defaultAgent !== 'claude-code')
+        throw new Error('Expected Claude Code as the default')
     })
     await step('local profile menu', async () => {
       await page.locator('[data-ab-item="account"], button.ui-as-user').first().click()
@@ -348,6 +352,7 @@ async function walkSettings() {
       await nav.click()
       await page.locator(`[data-settings-section="${id}"][aria-current="page"]`).waitFor()
     })
+    if (id === 'remote') await walkTopology()
     const children = await page
       .locator('[data-setting-row^="page-"] [data-item-row]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-item-row') ?? ''))
@@ -364,6 +369,32 @@ async function walkSettings() {
     }
   }
   await step('settings: close', () => page.keyboard.press('Escape'))
+}
+
+/** Network topology over Settings: opened from its card, in both of its views. */
+async function walkTopology() {
+  const expand = page.locator('[data-topology-expand]').first()
+  if ((await expand.count()) === 0) return
+  await step('settings: remote › network topology', async () => {
+    await expand.click()
+    await page.locator('.topo-sheet').first().waitFor()
+  })
+  await step('settings: remote › network topology › details', async () => {
+    await page.locator('[data-topology-details]').click()
+    await page.locator('.topo-side').waitFor()
+  })
+  const fleet = page.locator('.topo-head [role="radio"]').nth(1)
+  if ((await fleet.count()) > 0) {
+    await step('settings: remote › network topology › all computers', () => fleet.click())
+  }
+  await step('settings: remote › network topology › close', async () => {
+    await page.keyboard.press('Escape')
+    await page
+      .locator('.topo-sheet')
+      .first()
+      .waitFor({ state: 'detached' })
+      .catch(() => {})
+  })
 }
 
 /** Every title bar keeps room to drag the window by, and no control in it drags the window. */

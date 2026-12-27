@@ -134,6 +134,7 @@
     "stopUnknownConfirm": "Switch"
   },
   "agentPicker": {
+    "builtIn": "Built-in",
     "label": "AI assistant and model: {{agent}}, {{model}}",
     "labelAgentOnly": "AI assistant: {{agent}}",
     "labelEmpty": "Choose an AI assistant and model",

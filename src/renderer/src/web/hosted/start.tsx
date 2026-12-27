@@ -425,6 +425,7 @@ async function showApp(
   }
   const accountApi: KettuApi['account'] = {
     status: async () => account.status(),
+    models: async () => [],
     check: () => account.check(),
     signIn: () => account.signIn('/'),
     cancelSignIn: async () => account.status(),

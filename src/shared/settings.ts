@@ -1,5 +1,7 @@
 import type { BrowserEngineMode, BrowserIdleDetachMode } from './browser'
 import type { ComputerUseSettings } from './computer-use'
+import { BUNDLED_CLAUDE } from './bundled-claude'
+import { CREATOR_DESKTOP } from './creator-settings'
 import {
   DEFAULT_REMOTE_DESKTOP_SETTINGS,
   REMOTE_DESKTOP_QUALITIES,
@@ -1481,7 +1483,7 @@ export const DEFAULT_SETTINGS: SettingsFile = {
   remoteDesktop: { ...DEFAULT_REMOTE_DESKTOP_SETTINGS },
   shortcuts: { overrides: {}, toggleWindow: '', captureArea: '', captureAreaGlobal: false },
   hostWorkspaces: [],
-  cloud: { enabled: true, marketplaceCatalog: false },
+  cloud: { enabled: BUNDLED_CLAUDE || !CREATOR_DESKTOP, marketplaceCatalog: false },
   onboarding: { done: false, step: 'welcome' },
 }
 

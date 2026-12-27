@@ -11202,7 +11202,7 @@ export class SessionManager {
         officialProviderIsolation = true
       }
     }
-    if (BUNDLED_CLAUDE && !record.provider) {
+    if (BUNDLED_CLAUDE && record.agentId === 'claude-code' && !record.provider) {
       record.provider = this.resolveInitialProvider(record.agentId, undefined).provider ?? undefined
       delete record.explicitOfficial
     }
@@ -11791,8 +11791,9 @@ export class SessionManager {
     }
     const cfg = this.deps.agentProviders?.getConfig(agentId)
     const officialDisabled = cfg?.officialDisabled === true
-    if (BUNDLED_CLAUDE && !cfg?.bindings.length) throw new Error(t('agent.modelUnavailable'))
-    if (explicit !== undefined && !(BUNDLED_CLAUDE && explicit === null)) {
+    const managed = BUNDLED_CLAUDE && agentId === 'claude-code'
+    if (managed && !cfg?.bindings.length) throw new Error(t('agent.modelUnavailable'))
+    if (explicit !== undefined && !(managed && explicit === null)) {
       if (explicit) {
         const explicitModel = explicit.model?.trim() ?? ''
         // Strip conflicting bare model keys when an explicit provider+model is chosen so stale
@@ -31086,7 +31087,8 @@ export class SessionManager {
             onStall: triggerStall,
           }
         }
-        if (BUNDLED_CLAUDE) this.deps.agentProviders?.requireBundledModel(live.record.provider)
+        if (BUNDLED_CLAUDE && live.record.agentId === 'claude-code')
+          this.deps.agentProviders?.requireBundledModel(live.record.provider)
         const sending = (
           turn.interSession
             ? connection.prompt(live.record.acpSessionId, wire, sent, {

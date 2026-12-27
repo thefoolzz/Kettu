@@ -610,6 +610,7 @@ export function webApi(link: HostLink, settings: WebSettings, context: WebHostCo
     // Only the desktop app signs in to a Kettu account so far.
     account: {
       status: () => unsupported('sign in to a Kettu account'),
+      models: async () => [],
       check: () => unsupported('sign in to a Kettu account'),
       signIn: () => unsupported('sign in to a Kettu account'),
       cancelSignIn: () => unsupported('sign in to a Kettu account'),

@@ -90,11 +90,17 @@ import { AgentDotWrap, AgentMark } from '@renderer/components/agents/agent-mark'
 import { AgentMarkHost } from '@renderer/components/agents/agent-mark-host'
 import { useAgentDot } from '@renderer/components/agents/use-agent-dot'
 import { SettingsGlyph } from '@renderer/features/account/avatar'
-import { harnessProblem } from '@renderer/features/agents/harness-problem'
 import { EffortAmbientGlow, EffortControl } from '@renderer/features/agents/effort-control'
 import { effortGlowRank } from '@renderer/features/agents/effort-rank'
 import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
-import { EmptyModelSources } from './model-picker-states'
+import {
+  AgentSetup,
+  CatalogUnavailable,
+  EmptyModelSources,
+  ModelSignIn,
+} from './model-picker-states'
+import { useBundledModels } from './use-bundled-models'
+import { signIn, useAccountStore } from '@renderer/stores/account'
 import { ModelRefreshButton } from '@renderer/features/agents/model-refresh'
 import { effortUnavailableNote } from '@renderer/features/agents/effort-note'
 import { useModelNotes } from '@renderer/features/agents/use-model-notes'
@@ -107,6 +113,7 @@ import {
   isNewInMenu,
   modelSuccessor,
   offMenuRows,
+  providerPickerRow,
   providerTrouble,
   putInMenu,
   retryProvider,
@@ -498,7 +505,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
   const effectiveLockedId = lockedAgentId !== undefined ? lockedAgentId : activeAgentId
   const bundled = BUNDLED_CLAUDE && hostId === null
   const hasRoles = Boolean(onChooseRole && (!bundled || roles?.length || activeRoleRef))
-  const showRail = !bundled || hasRoles
+  const showRail = !bundled || agents.length > 1 || hasRoles
 
   const [innerOpen, setInnerOpen] = useState(false)
   const isOpen = controlledOpen ?? innerOpen
@@ -637,8 +644,9 @@ export const AgentModelPicker = memo(function AgentModelPicker({
   const providerCapable = Boolean(
     !isRolesView && shownHarnessId && supportsModelProviders(shownHarnessId),
   )
+  const builtIn = bundled && shownId === 'claude-code'
   const shownOfficialDisabled = Boolean(
-    providerCapable && (bundled || shownProviderConfig.officialDisabled === true),
+    providerCapable && (builtIn || shownProviderConfig.officialDisabled === true),
   )
 
   const shownNeed = shownStatus ? agentNeed(shownStatus) : null
@@ -649,6 +657,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
     ((hostId !== null && !cacheRead) ||
       (isOpen &&
         !signInRequired &&
+        shownNeed !== 'install' &&
         shownNeed !== 'update' &&
         shownNeed !== 'blocked' &&
         shownNeed !== 'failed' &&
@@ -707,6 +716,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
         return [
           status.id,
           agentTag(status, {
+            hostId,
             now,
             view: limitView,
             limits: newestLimits(readings, status),
@@ -719,6 +729,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
     )
   }, [
     popupActive,
+    hostId,
     agents,
     now,
     limitView,
@@ -737,6 +748,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
   // ---------- Current agent state (for the trigger — never changes while previewing other agents) ----------
 
   const activeStatus = activeAgentId ? agents.find((a) => a.id === activeAgentId) : undefined
+  const activeBuiltIn = bundled && activeAgentId === 'claude-code'
   const activeDot = useAgentDot(activeAgentId ?? 'claude-code', hostId)
   const activeHarnessId = activeAgentId ? harnessOf(activeAgentId) : null
   const activeProviderConfig = activeAgentId ? hostProviderConfigs[activeAgentId] : undefined
@@ -773,12 +785,14 @@ export const AgentModelPicker = memo(function AgentModelPicker({
   const activeProviderRecord = effectiveActiveProvider
     ? hostProviders.find((p) => p.id === effectiveActiveProvider.providerId)
     : undefined
+  const awaitingModel = activeBuiltIn && !activeProviderRecord
 
   const currentConfig: readonly ConfigOption[] = useMemo(() => {
+    if (awaitingModel) return []
     if (isBotMode) return ownOptions?.config ?? []
     if (config && config.length > 0) return config
     return ownOptions?.config ?? []
-  }, [isBotMode, config, ownOptions?.config])
+  }, [awaitingModel, isBotMode, config, ownOptions?.config])
 
   // Bot-mode trigger calculations.
   const botOwnModel =
@@ -878,19 +892,18 @@ export const AgentModelPicker = memo(function AgentModelPicker({
     !isBotMode && currentEffortOpt ? dialStops(currentEffortOpt, curEffortVal) : null
 
   // What the session runs on: its provider, or the account where the agent has providers too.
-  const activeSource =
-    bundled && hostProviders.length <= 1
-      ? null
-      : effectiveActiveProvider
-        ? (activeProviderRecord?.name ?? effectiveActiveProvider.providerId)
-        : surface === 'session' && activeProviderConfig?.bindings.length && !activeOfficialDisabled
-          ? activeStatus?.account?.label || t('providers.officialGroup')
-          : null
+  const activeSource = activeBuiltIn
+    ? null
+    : effectiveActiveProvider
+      ? (activeProviderRecord?.name ?? effectiveActiveProvider.providerId)
+      : surface === 'session' && activeProviderConfig?.bindings.length && !activeOfficialDisabled
+        ? activeStatus?.account?.label || t('providers.officialGroup')
+        : null
   const triggerModelName = (() => {
     if (!activeAgentId) return tSession('newSession.chooseAgentShort')
     if (effectiveActiveProvider) {
       const entry = activeProviderRecord?.models.find((m) => m.id === effectiveActiveProvider.model)
-      if (bundled && !entry) return t('controls.chooseModel')
+      if (activeBuiltIn && !entry) return t('controls.chooseModel')
       return resolveProviderModelName(
         effectiveActiveProvider.model,
         entry?.name,
@@ -910,13 +923,13 @@ export const AgentModelPicker = memo(function AgentModelPicker({
         hostProviders,
       )
     }
-    if (bundled) return t('controls.chooseModel')
+    if (activeBuiltIn) return t('controls.chooseModel')
     return currentLists?.chosen?.name ?? activeStatus?.name ?? nameOf(activeAgentId)
   })()
 
   const triggerDial = isBotMode ? botOwnDial : currentDial
   const triggerEffortLabel = (() => {
-    if (!triggerDial) return null
+    if (awaitingModel || !triggerDial) return null
     const stop = triggerDial.stops.find((s) => s.value === triggerDial.shown)
     return stop && !stop.isDefault ? levelName(stop.value, stop.name) : null
   })()
@@ -1505,14 +1518,16 @@ export const AgentModelPicker = memo(function AgentModelPicker({
         })
         const isRouterAuto = provider.isLocal && entry.id.toLowerCase() === 'auto'
         const displayName = resolveProviderModelName(entry.id, entry.name, shownLists.all)
-        const rating = isRouterAuto ? null : modelRating({ value: entry.id, name: displayName })
-        const ctx = entry.contextWindow ? formatContextTokens(entry.contextWindow) : null
+        const row = providerPickerRow(
+          { id: entry.id, name: displayName, contextWindow: entry.contextWindow },
+          provider,
+        )
         const gone = !trouble && entry.missingUpstream === true
         const reason = trouble?.label ?? (gone ? tSettings('providers.models.gone') : null)
         const desc =
           isRouterAuto && !reason
             ? t('providers.routerModelDesc', { name: provider.name })
-            : [provider.name, reason ?? ctx].filter(Boolean).join(' · ')
+            : [provider.name, reason ?? row.description].filter(Boolean).join(' · ')
         const caption = isDown
           ? entry.id
           : switchMode.kind === 'handoff'
@@ -1521,15 +1536,14 @@ export const AgentModelPicker = memo(function AgentModelPicker({
               ? t('providers.nextTurnCaption', { info: entry.id })
               : entry.id
 
-        const rowId = encodeProviderModelChoice(provider.id, entry.id)
+        const rowId = row.id
         const isActiveRow = rowId === activeMenuSelectionId
         const successor = gone && isActiveRow ? modelSuccessor(provider, entry.id) : null
         if (!isDown && !gone && isNewInMenu(provider, entry, openedAt)) newIds.add(rowId)
         if (newIds.has(rowId) && entry.isNew) listedLater.add(rowId)
         allRows.push({
-          id: rowId,
-          name: displayName,
-          description: bundled && boundProviders.length === 1 ? (reason ?? ctx ?? undefined) : desc,
+          ...row,
+          description: bundled ? (reason ?? row.description) : desc,
           ...(reason ? { tone: trouble ? ('bad' as const) : ('gone' as const) } : {}),
           ...(fix ? { action: fix } : {}),
           ...(successor
@@ -1542,20 +1556,8 @@ export const AgentModelPicker = memo(function AgentModelPicker({
                 },
               }
             : {}),
-          icon: (
-            <ProviderModelMark
-              modelId={entry.id}
-              modelName={displayName}
-              providerName={provider.name}
-              providerIcon={provider.icon}
-              presetId={provider.presetId}
-              isLocal={provider.isLocal}
-            />
-          ),
-          ...(rating ?? {}),
-          hideUnratedLabel: true,
           ...(isDown ? { disabled: true } : {}),
-          caption,
+          caption: bundled ? (reason ?? '') : caption,
         })
         disambiguationItems.push({
           key: rowId,
@@ -1638,7 +1640,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
       const row = allRows[i]!
       const source = sources.get(row.id)
       const where =
-        bundled && boundProviders.length === 1
+        bundled && shownId === 'claude-code'
           ? undefined
           : (modelSources.get(row.id) ?? source?.title)
       allRows[i] = {
@@ -1758,8 +1760,11 @@ export const AgentModelPicker = memo(function AgentModelPicker({
     changeOpen,
   })
 
-  const groupedModels = groupedSplit.direct
-  const groupedMore = groupedSplit.more
+  const hasBoundProviders = useGroupedMenu && boundProviders.length > 0
+  const noModelSources = shownOfficialDisabled && !hasBoundProviders
+  const preview = useBundledModels(popupActive && builtIn && noModelSources, focusRail)
+  const groupedModels = preview?.direct ?? groupedSplit.direct
+  const groupedMore = preview?.more ?? groupedSplit.more
   const rowSources = groupedSplit.sources
   // Room the favorites leave goes to the models used last, never to ones the user has not picked.
   const showsPins = Boolean(shownPins.some((id) => groupedModels.some((row) => row.id === id)))
@@ -1979,8 +1984,6 @@ export const AgentModelPicker = memo(function AgentModelPicker({
     changeOpen(false)
   }
 
-  const hasBoundProviders = useGroupedMenu && boundProviders.length > 0
-  const noModelSources = Boolean(providerCapable && shownOfficialDisabled && !hasBoundProviders)
   const signInBlocks = shownNeed === 'sign-in' && !hasBoundProviders && !shownOfficialDisabled
 
   const openRolesFolder = useCallback(() => {
@@ -2135,30 +2138,15 @@ export const AgentModelPicker = memo(function AgentModelPicker({
         </div>
       )
     }
-    if (shownNeed === 'blocked') {
-      const problem = harnessProblem(shownStatus)
+    if (shownNeed === 'install' || shownNeed === 'blocked') {
       return (
-        <div className="kettu-agent-picker__state">
-          <AgentMark agent={shownStatus.id} size={28} hostId={hostId} />
-          <div className="kettu-agent-picker__state-title">
-            {t('agentPicker.blockedTitle', { agent: shownStatus.name })}
-          </div>
-          <div className="kettu-agent-picker__state-desc">
-            {problem?.text ?? shownTag?.title ?? ''}
-          </div>
-          {hostId === null && (
-            <button
-              type="button"
-              className="kettu-agent-picker__state-btn"
-              onClick={() => {
-                changeOpen(false)
-                openHarnessPage(shownStatus, hostId)
-              }}
-            >
-              <span>{tSession('newSession.picker.tag.fix')}</span>
-            </button>
-          )}
-        </div>
+        <AgentSetup
+          status={shownStatus}
+          missing={shownNeed === 'install'}
+          subtitle={shownTag?.title}
+          hostId={hostId}
+          close={() => changeOpen(false)}
+        />
       )
     }
     if (shownNeed === 'failed') {
@@ -2185,6 +2173,10 @@ export const AgentModelPicker = memo(function AgentModelPicker({
           )}
         </div>
       )
+    }
+    if (preview) {
+      if (preview.loading || preview.direct.length) return
+      return <CatalogUnavailable error={preview.error} retry={preview.retry} />
     }
     if (noModelSources && groupedModels.length === 0 && groupedMore.length === 0) {
       return (
@@ -2240,7 +2232,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
   })()
 
   const resolveBotModePick = (pickedId: string): BotAgentChoice | null => {
-    if (!shownId || !isBotMode) return null
+    if (!shownId || !isBotMode || preview) return null
     const wanted = viewingCurrent ? botChoice.effort : (viewBotEffort[shownId] ?? null)
     const decoded = decodeProviderModelChoice(pickedId)
     if (decoded && shownHarnessId) {
@@ -2282,6 +2274,10 @@ export const AgentModelPicker = memo(function AgentModelPicker({
       return
     }
     if (!shownId) return
+    if (preview) {
+      if (useAccountStore.getState().status?.state === 'signed-out') void signIn()
+      return
+    }
     const fromProvider = decodeProviderModelChoice(pickedId)
     const itsProvider = fromProvider && providerById.get(fromProvider.providerId)
     if (itsProvider) putInMenu(hostId, itsProvider, fromProvider.modelId)
@@ -2420,8 +2416,6 @@ export const AgentModelPicker = memo(function AgentModelPicker({
     return t('agentPicker.switchNewSession', { agent: shownStatus.name })
   })()
 
-  const selectedListValue = activeMenuSelectionId
-
   const busyText = reading
     ? shownNeed === 'installing'
       ? tSession('newSession.picker.tag.installing')
@@ -2430,7 +2424,6 @@ export const AgentModelPicker = memo(function AgentModelPicker({
 
   const triggerAriaLabel = (() => {
     if (outOfCredit) return t('controls.modelOutOfCredit')
-    if (bundled) return `${t('controls.model')} · ${triggerModelName}`
     if (!activeAgentId) return t('agentPicker.labelEmpty')
     const agName = nameOf(activeAgentId)
     const base =
@@ -2528,7 +2521,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
               : undefined
           }
           extraSettings={extraSettings}
-          footerAction={footerAction}
+          footerAction={preview && !preview.signedIn ? <ModelSignIn /> : footerAction}
           sidePanel={sidePanel}
           onFlyOpenChange={onFlyOpenChange}
           closeFlyToken={closeFlyToken}
@@ -2543,7 +2536,16 @@ export const AgentModelPicker = memo(function AgentModelPicker({
                     className={glyphAnimGen > 0 ? 'kettu-agent-picker__glyph-in' : undefined}
                   >
                     <AgentDotWrap color={activeDot} size={14}>
-                      <AgentMark agent={activeAgentId} size={14} hostId={hostId} />
+                      {activeBuiltIn && effectiveActiveProvider && activeProviderRecord ? (
+                        <ProviderModelMark
+                          modelId={effectiveActiveProvider.model}
+                          modelName={triggerModelName}
+                          providerName={activeProviderRecord.name}
+                          size={14}
+                        />
+                      ) : (
+                        <AgentMark agent={activeAgentId} size={14} hostId={hostId} />
+                      )}
                     </AgentDotWrap>
                   </span>
                 </span>
@@ -2640,33 +2642,29 @@ export const AgentModelPicker = memo(function AgentModelPicker({
               />
             )
           }
-          head={(row, pointing, anyRated) =>
-            bundled && !isRolesView ? (
-              <span>{t('controls.model')}</span>
-            ) : (
-              <UnifiedHead
-                isRoles={isRolesView}
-                roleCount={roles?.length ?? 0}
-                onManageRoles={() => {
-                  changeOpen(false)
-                  openHostSettingsItem(hostId, 'roles', null)
-                }}
-                status={shownStatus}
-                tag={shownTag}
-                showCols={!isRolesView && !cardBody && !reading && Boolean(anyRated)}
-                source={row ? rowSources.get(row.id) : undefined}
-                aboutRow={pointing}
-                hasProvider={hasBoundProviders}
-                officialDisabled={shownOfficialDisabled}
-                refresh={
-                  shownStatus && !isRolesView && !cardBody && !shownOfficialDisabled ? (
-                    <ModelRefreshButton key={shownStatus.id} hostId={hostId} status={shownStatus} />
-                  ) : undefined
-                }
-              />
-            )
-          }
-          busy={busyText}
+          head={(row, pointing, anyRated) => (
+            <UnifiedHead
+              isRoles={isRolesView}
+              roleCount={roles?.length ?? 0}
+              onManageRoles={() => {
+                changeOpen(false)
+                openHostSettingsItem(hostId, 'roles', null)
+              }}
+              status={shownStatus}
+              tag={shownTag}
+              showCols={!isRolesView && !cardBody && !reading && Boolean(anyRated)}
+              source={row && !builtIn ? rowSources.get(row.id) : undefined}
+              aboutRow={pointing}
+              hasProvider={hasBoundProviders}
+              officialDisabled={shownOfficialDisabled}
+              refresh={
+                shownStatus && !isRolesView && !cardBody && !shownOfficialDisabled ? (
+                  <ModelRefreshButton key={shownStatus.id} hostId={hostId} status={shownStatus} />
+                ) : undefined
+              }
+            />
+          )}
+          busy={preview?.loading ? t('controls.readingModels') : busyText}
           idleCaption={idleCaption}
           models={isRolesView ? roleRows : reading || cardBody ? [] : groupedModels}
           more={
@@ -2689,7 +2687,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
                 )
               : undefined
           }
-          listFooter={isRolesView ? undefined : listFooter}
+          listFooter={isRolesView || preview ? undefined : listFooter}
           moreFilter={(m, query) => {
             const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
             if (words.length === 0) return true
@@ -2711,9 +2709,9 @@ export const AgentModelPicker = memo(function AgentModelPicker({
               .toLocaleLowerCase()
             return words.every((word) => hay.includes(word))
           }}
-          value={selectedListValue}
+          value={preview ? '' : activeMenuSelectionId}
           onChange={handlePick}
-          efforts={shownEfforts}
+          efforts={preview ? [] : shownEfforts}
           effort={shownDial?.shown ?? ''}
           onEffortChange={handleEffortChange}
           effortLabel={names.effort}
@@ -2726,6 +2724,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
             !isRolesView &&
             !reading &&
             !cardBody &&
+            !preview &&
             (shownEfforts.length > 0 || effortUnsupported) ? (
               <EffortControl
                 levels={shownEfforts}
@@ -2769,6 +2768,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
               isRolesView ||
               reading ||
               Boolean(cardBody) ||
+              preview ||
               effortUnsupported ||
               shownEfforts.length === 0
             ) {
@@ -2778,8 +2778,8 @@ export const AgentModelPicker = memo(function AgentModelPicker({
             const rank = effortGlowRank(idx >= 0 ? idx : shownEfforts.length - 1, shownEfforts)
             return rank > 0 ? <EffortAmbientGlow rank={rank} /> : undefined
           })()}
-          selects={shownSelects}
-          toggles={shownToggles}
+          selects={preview ? [] : shownSelects}
+          toggles={preview ? [] : shownToggles}
           onToggle={(id, on) => {
             if (!shownId) return
             const option = shownSwitchOpts.find((o) => o.id === id)
@@ -3068,6 +3068,13 @@ function UnifiedRail({
     })
 
   const tooltipForAgent = (status: AgentStatus, disabled: boolean): RailTooltipData => {
+    if (BUNDLED_CLAUDE && hostId === null && status.id === 'claude-code') {
+      return {
+        key: status.id,
+        l1: status.name,
+        l2: disabled ? t('agentPicker.switchAfterTurn') : undefined,
+      }
+    }
     if (disabled) {
       return {
         key: `disabled:${status.id}`,

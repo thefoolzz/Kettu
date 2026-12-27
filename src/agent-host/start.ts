@@ -181,6 +181,9 @@ export function startAgentHost(control: ControlChannel<MainToHost, HostToMain>):
       case 'host:market-account':
         withHost((h) => h.setMarketAccount(message.account))
         break
+      case 'host:platform-models':
+        withHost((h) => h.setPlatformModels(message.catalog))
+        break
       case 'host:account':
         if (message.accountId === null || typeof message.accountId === 'string') {
           const { accountId } = message

@@ -23,6 +23,7 @@ import type { Platform } from '@shared/platform'
 import {
   defaultProviderModelId,
   freeProviderName,
+  isPlatformProvider,
   providerModelsCleared,
   type ModelProvider,
   type ProviderProtocol,
@@ -32,6 +33,7 @@ import { ProtocolConversionError, type ProtocolBridgeSupervisor } from '../bridg
 import type { SealedConfigBackups, SealedConfigBackupSummary } from '../config-backup'
 import { RefusedLightModels } from '../light-refusals'
 import { t } from '../i18n'
+import { PlatformProviders } from './platform'
 import { claudeCatalog } from './bundled-claude'
 import type { ProviderLibrary } from './library'
 import { getEnv, type Env } from '../find-command'
@@ -87,7 +89,7 @@ export interface AgentProvidersChangeMeta {
 }
 
 export interface AgentProviderManagerDeps {
-  bundledLibrary?: Pick<ProviderLibrary, 'list'>
+  managedClaude?: boolean
   agents: AgentContextResolver
   persistence: AgentProvidersPersistence
   platform: Platform
@@ -169,6 +171,10 @@ function formatBridgeBaseUrl(origin: string, agentProtocol: ProviderProtocol): s
 export class AgentProviderManager {
   /** Small models a provider refused, until it changes or its models are asked for again. */
   private readonly refusedLightModels = new RefusedLightModels()
+  readonly platformModels = new PlatformProviders()
+  private get sessionPort() {
+    return this.platformModels.sessionPort(this.port)
+  }
   private port: ProviderLibraryPort
   private unsubProviders: (() => void) | null = null
   private readonly changeListeners = new Set<
@@ -241,7 +247,7 @@ export class AgentProviderManager {
         for (const agentId of this.deps.agents.listAgentIds()) {
           if (this.deps.agents.harnessOf(agentId) !== 'claude-code') continue
           const config = this.getConfig(agentId)
-          if (!this.deps.bundledLibrary && config.bindings.length === 0) continue
+          if (!this.deps.managedClaude && config.bindings.length === 0) continue
           for (const listener of this.changeListeners) {
             listener(agentId, config, { providerDefinitionChanged: true })
           }
@@ -265,24 +271,26 @@ export class AgentProviderManager {
   }
 
   private bundledCatalog() {
-    const library = this.deps.bundledLibrary
-    if (!library) return null
-    return claudeCatalog(library.list(), this.deps.persistence.read('claude-code'))
+    if (!this.deps.managedClaude) return null
+    return claudeCatalog(this.platformModels.list, this.deps.persistence.read('claude-code'))
   }
 
   catalogProviders(library: Pick<ProviderLibrary, 'list'>): ModelProvider[] {
-    return this.bundledCatalog()?.providers ?? library.list()
+    return this.bundledCatalog()?.providers ?? [...library.list(), ...this.platformModels.list]
   }
 
   configs(): Partial<Record<AgentId, AgentProvidersConfig>> {
     const catalog = this.bundledCatalog()
-    return catalog ? { 'claude-code': catalog.config } : this.deps.persistence.readAll()
+    return catalog
+      ? { 'claude-code': catalog.config }
+      : this.platformModels.configs(this.deps.persistence.readAll())
   }
 
   getConfig(agentId: AgentId): AgentProvidersConfig {
     const catalog = agentId === 'claude-code' ? this.bundledCatalog() : null
     if (catalog) return catalog.config
-    return this.deps.persistence.read(agentId)
+    if (this.deps.managedClaude) return { bindings: [] }
+    return this.platformModels.config(agentId, this.deps.persistence.read(agentId))
   }
 
   /** Whether official/native source is disabled for `agentId`. */
@@ -303,7 +311,7 @@ export class AgentProviderManager {
     if (!harnessId || !supportsModelProviders(harnessId)) return null
     const config = this.getConfig(agentId)
     if (config.bindings.length === 0) return null
-    const getSync = this.port.getProviderSync
+    const getSync = this.sessionPort.getProviderSync
     if (!getSync) {
       const binding =
         config.bindings.find((b) => Boolean(b.mainModel?.trim())) ?? config.bindings[0]
@@ -329,7 +337,7 @@ export class AgentProviderManager {
     const config = this.getConfig(agentId)
     const cleared = new Set<string>()
     for (const { providerId } of config.bindings) {
-      const provider = await this.port.getProvider(providerId).catch(() => null)
+      const provider = await this.sessionPort.getProvider(providerId).catch(() => null)
       if (provider && providerModelsCleared(provider)) cleared.add(providerId)
     }
     if (cleared.size === 0) return config
@@ -345,12 +353,12 @@ export class AgentProviderManager {
 
   /** What the providers list now, and when that changes. */
   get library(): Pick<ProviderLibraryPort, 'getProviderSync' | 'onProvidersChanged'> {
-    return this.port
+    return this.sessionPort
   }
 
   /** Whether the user unticked every model of the provider, so nothing may pick one by itself. */
   isProviderClearedSync(providerId: string): boolean {
-    const provider = this.port.getProviderSync?.(providerId)
+    const provider = this.sessionPort.getProviderSync?.(providerId)
     return provider ? providerModelsCleared(provider) : false
   }
 
@@ -370,7 +378,7 @@ export class AgentProviderManager {
     if (!harnessId || !supportsModelProviders(harnessId)) return null
     const config = this.getConfig(agentId)
     if (config.bindings.length === 0) return null
-    const getSync = this.port.getProviderSync
+    const getSync = this.sessionPort.getProviderSync
     if (!getSync) return null
 
     const matchBinding = (
@@ -422,7 +430,7 @@ export class AgentProviderManager {
     const config = this.getConfig(agentId)
     const binding = config.bindings.find((b) => b.providerId === providerId)
     if (!binding) return false
-    const getSync = this.port.getProviderSync
+    const getSync = this.sessionPort.getProviderSync
     if (!getSync) return true
     const provider = getSync(providerId)
     if (!provider) return false
@@ -442,7 +450,7 @@ export class AgentProviderManager {
     bindings: readonly AgentProviderBinding[],
   ): Promise<AgentDefaultProviderChoice | null> {
     for (const binding of bindings) {
-      const provider = await this.port.getProvider(binding.providerId).catch(() => null)
+      const provider = await this.sessionPort.getProvider(binding.providerId).catch(() => null)
       if (!provider || providerModelsCleared(provider)) continue
       const model = this.resolveBindingDefaultModel(provider, binding)
       const modelMeta = routeModelOf(provider, model)
@@ -483,7 +491,7 @@ export class AgentProviderManager {
     const config = this.getConfig(agentId)
     for (const binding of config.bindings) {
       if (managedProviderKey(binding.providerId) !== target) continue
-      const provider = await this.port.getProvider(binding.providerId).catch(() => null)
+      const provider = await this.sessionPort.getProvider(binding.providerId).catch(() => null)
       if (provider) return { provider, binding }
     }
     const all = await this.port.listProviders().catch(() => [])
@@ -496,7 +504,7 @@ export class AgentProviderManager {
   }
 
   getProvider(providerId: string): Promise<ModelProvider | null> {
-    return this.port.getProvider(providerId).catch(() => null)
+    return this.sessionPort.getProvider(providerId).catch(() => null)
   }
 
   private isAddedCodexAgent(agentId: AgentId): boolean {
@@ -512,13 +520,16 @@ export class AgentProviderManager {
     next: AgentProvidersConfig,
     meta?: AgentProvidersChangeMeta,
   ): Promise<void> {
-    await this.deps.persistence.write(agentId, next)
+    await this.deps.persistence.write(agentId, {
+      ...next,
+      bindings: next.bindings.filter((b) => !isPlatformProvider(b.providerId)),
+    })
     if (this.deps.agents.harnessOf(agentId) === 'opencode') {
       await this.refreshOpenCodeCacheForAgent(agentId, true)
     } else if (this.isAddedCodexAgent(agentId)) {
       await this.syncAddedCodexConfigForAgent(agentId)
     }
-    const effective = this.deps.bundledLibrary ? this.getConfig(agentId) : next
+    const effective = this.getConfig(agentId)
     this.deps.onChange?.(agentId, effective, meta)
     for (const listener of this.changeListeners) {
       listener(agentId, effective, meta)
@@ -984,7 +995,7 @@ export class AgentProviderManager {
     if (!selected || this.deps.agents.harnessOf(agentId) !== 'opencode') return
     await this.runOpenCodeCacheTask(agentId, async () => {
       try {
-        const provider = await this.port.getProvider(selected.providerId)
+        const provider = await this.sessionPort.getProvider(selected.providerId)
         if (!provider) return
         const config = this.getConfig(agentId)
         const binding: AgentProviderBinding = config.bindings.find(
@@ -1023,7 +1034,7 @@ export class AgentProviderManager {
           protocol = resolved.protocol
           endpoint = resolved.baseUrl
         }
-        const apiKey = await this.port.readProviderKey(provider.id)
+        const apiKey = await this.sessionPort.readProviderKey(provider.id)
         if (!provider.isLocal && provider.authKind !== 'none' && !apiKey) return
         const built = buildOpenCodeProviderEntry({
           provider,
@@ -1092,6 +1103,7 @@ export class AgentProviderManager {
     const nextBindings: AgentProviderBinding[] = []
     const mainModelChangedIds: string[] = []
     for (const sel of selections) {
+      if (isPlatformProvider(sel.providerId)) continue
       const provider = await this.port.getProvider(sel.providerId)
       const prev = byId.get(sel.providerId)
       if (!provider) {
@@ -1144,7 +1156,7 @@ export class AgentProviderManager {
     let defaultSelection = current.defaultSelection ?? null
     if (defaultSelection?.kind === 'provider') {
       const defaultProviderId = defaultSelection.providerId
-      if (!nextIds.has(defaultProviderId)) {
+      if (!nextIds.has(defaultProviderId) && !isPlatformProvider(defaultProviderId)) {
         defaultSelection = null
       } else {
         const matchedSel = selections.find((s) => s.providerId === defaultProviderId)
@@ -1185,7 +1197,7 @@ export class AgentProviderManager {
       })
     }
     await this.saveConfig(agentId, next)
-    return next
+    return this.getConfig(agentId)
   }
 
   /**
@@ -1336,7 +1348,7 @@ export class AgentProviderManager {
       })
     }
     await this.saveConfig(agentId, next)
-    return next
+    return this.getConfig(agentId)
   }
 
   /** 断开智能体与某个服务商的绑定并清理 Kettu 曾写入的终端配置项。 */
@@ -1374,7 +1386,7 @@ export class AgentProviderManager {
       ...(current.officialDisabled === true ? { officialDisabled: true } : {}),
     }
     await this.saveConfig(agentId, next, { defaultSelectionOnly: true })
-    return next
+    return this.getConfig(agentId)
   }
 
   /** Toggles whether `agentId` hides and blocks its official/native source. */
@@ -1398,7 +1410,7 @@ export class AgentProviderManager {
       ...(disabled ? { officialDisabled: true } : {}),
     }
     await this.saveConfig(agentId, next)
-    return next
+    return this.getConfig(agentId)
   }
 
   /** Points bindings, default selections and terminal configs at a provider's new id. */
@@ -1631,7 +1643,7 @@ export class AgentProviderManager {
    */
   /** The window Kettu knows for a model of a provider this agent uses, or null. */
   contextWindowOf(agentId: AgentId, view: { providerId: string; model: string }): number | null {
-    const provider = this.port.getProviderSync?.(view.providerId)
+    const provider = this.sessionPort.getProviderSync?.(view.providerId)
     if (!provider) return null
     const { providerId } = view
     const binding = this.getConfig(agentId).bindings.find((b) => b.providerId === providerId)
@@ -1658,8 +1670,9 @@ export class AgentProviderManager {
     if (!harnessId || !supportsModelProviders(harnessId)) {
       throw new Error(`Model providers are not supported for ${params.agentId}`)
     }
-    const provider = await this.port.getProvider(params.providerId)
-    this.requireBundledModel(params)
+    const provider = await this.sessionPort.getProvider(params.providerId)
+    this.platformModels.requireModel(params.agentId, params.providerId, params.model)
+    if (params.agentId === 'claude-code') this.requireBundledModel(params)
     if (!provider) throw providerGoneError(params.providerId)
     if (provider.key?.unconfirmed) throw unconfirmedKeyError(provider.name)
 
@@ -1699,7 +1712,7 @@ export class AgentProviderManager {
       if (!endpoint) {
         throw new Error(`${provider.name} has no ${protocol} endpoint`)
       }
-      const apiKey = await this.port.readProviderKey(provider.id)
+      const apiKey = await this.sessionPort.readProviderKey(provider.id)
       if (!provider.isLocal && provider.authKind !== 'none' && !apiKey) {
         throw new Error(`No API key is stored for ${provider.name}`)
       }
@@ -1746,7 +1759,7 @@ export class AgentProviderManager {
     if (!upstreamEndpoint) {
       throw new Error(`${provider.name} has no ${route.upstreamProtocol} endpoint`)
     }
-    const apiKey = await this.port.readProviderKey(provider.id)
+    const apiKey = await this.sessionPort.readProviderKey(provider.id)
     if (!provider.isLocal && provider.authKind !== 'none' && !apiKey) {
       throw new Error(`No API key is stored for ${provider.name}`)
     }
@@ -1903,7 +1916,8 @@ export class AgentProviderManager {
       providerId: string,
       model: string,
     ): Promise<SessionProviderLaunchSpec | undefined> => {
-      const provider = await this.port.getProvider(providerId).catch(() => null)
+      this.platformModels.requireModel(params.agentId, providerId, model)
+      const provider = await this.sessionPort.getProvider(providerId).catch(() => null)
       if (!provider || (!model && providerModelsCleared(provider))) return undefined
       const prepared = await this.prepareSessionLaunch({
         agentId: params.agentId,
@@ -1925,7 +1939,7 @@ export class AgentProviderManager {
       if (!officialDisabled) {
         if (raw === '') return undefined
         if (cfg.defaultSelection?.kind === 'provider') {
-          const provider = await this.port
+          const provider = await this.sessionPort
             .getProvider(cfg.defaultSelection.providerId)
             .catch(() => null)
           if (
@@ -1937,7 +1951,9 @@ export class AgentProviderManager {
         }
         if (params.missingOfficialSignIn && cfg.defaultSelection?.kind !== 'official') {
           for (const binding of cfg.bindings) {
-            const provider = await this.port.getProvider(binding.providerId).catch(() => null)
+            const provider = await this.sessionPort
+              .getProvider(binding.providerId)
+              .catch(() => null)
             if (provider?.models.some((m) => m.id === raw)) {
               return launchFor(provider.id, raw)
             }
@@ -1955,7 +1971,7 @@ export class AgentProviderManager {
       }
       if (raw !== '') {
         if (cfg.defaultSelection?.kind === 'provider') {
-          const provider = await this.port
+          const provider = await this.sessionPort
             .getProvider(cfg.defaultSelection.providerId)
             .catch(() => null)
           if (provider?.models.some((m) => m.id === raw)) {
@@ -1968,7 +1984,7 @@ export class AgentProviderManager {
           }
         }
         for (const binding of cfg.bindings) {
-          const provider = await this.port.getProvider(binding.providerId).catch(() => null)
+          const provider = await this.sessionPort.getProvider(binding.providerId).catch(() => null)
           if (provider?.models.some((m) => m.id === raw)) {
             try {
               const launch = await launchFor(provider.id, raw)

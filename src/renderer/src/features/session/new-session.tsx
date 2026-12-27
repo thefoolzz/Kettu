@@ -704,7 +704,19 @@ function DraftComposer({
   const railAgents = useAgentsStore(
     useShallow((s) => {
       const { order, byId } = agentsOn(s, hostId)
-      return menuAgents(usableAgents(order, byId), true)
+      const listed = menuAgents(usableAgents(order, byId), true)
+      // The bundled desktop has no separate Harnesses page for installing Codex.
+      const codex = byId.codex
+      if (
+        BUNDLED_CLAUDE &&
+        hostId === null &&
+        codex &&
+        !codex.hidden &&
+        !codex.disabled &&
+        !listed.includes(codex)
+      )
+        listed.push(codex)
+      return listed
     }),
   )
   // The agents that are on, once they are read.
@@ -1113,7 +1125,11 @@ function DraftComposer({
   // Read by the Send button (BoxReads) and as a key comes, so the first character renders no more.
   const canSend = (text: string): boolean =>
     !submitting &&
-    (!BUNDLED_CLAUDE || hostId !== null || inBotMode || !!displayProvider) &&
+    (!BUNDLED_CLAUDE ||
+      agentId !== 'claude-code' ||
+      hostId !== null ||
+      inBotMode ||
+      !!displayProvider) &&
     !(workflowMode && aiPlanning && (aiGenerateMode || selection?.kind === 'ai')) &&
     (inBotMode
       ? !selectedBotAway && !selectedBot.paused && holdsMessage(text) && !held

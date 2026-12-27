@@ -1,15 +1,7 @@
 // The menu bar panel's root: F4 Kettu Ice Flat customizable 4-column bento panel with live-squeeze
 // FLIP reordering, built-in 340px Add drawer, tooltips, keyboard shortcuts and auto-sizing.
 
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import Cancel01Icon from '@hugeicons/core-free-icons/Cancel01Icon'
 import PlusSignIcon from '@hugeicons/core-free-icons/PlusSignIcon'
 import RefreshIcon from '@hugeicons/core-free-icons/RefreshIcon'
@@ -19,7 +11,6 @@ import {
   DEFAULT_TRAY_WIDGETS,
   TRAY_WIDGET_CATALOG,
   TRAY_WIDGET_PRESETS,
-  visibleTrayWidget,
   widgetMetaOf,
   type TrayPanelApi,
   type TrayPresetId,
@@ -61,10 +52,7 @@ function TrayPanel({ api, controller }: { api: TrayPanelApi; controller: TrayCon
   const shown = useTrayStore((s) => s.shown)
   const connection = useTrayStore((s) => s.connection)
   const storedWidgets = useTrayStore((s) => s.settings!.appearance.trayWidgets)
-  const items = useMemo(
-    () => (storedWidgets ?? DEFAULT_TRAY_WIDGETS).filter(visibleTrayWidget),
-    [storedWidgets],
-  )
+  const items: readonly TrayWidgetItem[] = storedWidgets ?? DEFAULT_TRAY_WIDGETS
 
   const [prevShown, setPrevShown] = useState(shown)
   const [editing, setEditing] = useState(false)
@@ -180,7 +168,7 @@ function TrayPanel({ api, controller }: { api: TrayPanelApi; controller: TrayCon
 
   const tiles = useTrayStore((s) => s.tiles)
   const availCount = [
-    ...TRAY_WIDGET_CATALOG.filter(visibleTrayWidget).map(({ kind }) => kind),
+    ...TRAY_WIDGET_CATALOG.map(({ kind }) => kind),
     ...tiles.map(({ key }) => key),
   ].filter((kind) => !items.some((item) => item.kind === kind)).length
 

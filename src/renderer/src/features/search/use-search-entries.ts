@@ -878,7 +878,7 @@ function useActionEntries(): SearchEntry[] {
       ]),
     )
     const listed = (action: SearchAction): boolean =>
-      (isWeb || (action !== 'openRemoteDesktop' && action !== 'importSessions')) &&
+      (isWeb || action !== 'importSessions') &&
       !(isWeb && action === 'openProject') &&
       !(action === 'restartSession' && (!restart || restart.state === 'running')) &&
       !missing.split(' ').includes(action)

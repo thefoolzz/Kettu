@@ -343,6 +343,37 @@ async function everythingOn(
 }
 
 describe('desktop media tool permissions', () => {
+  it('declares only authorized speech tools directly for Claude without auto-approval', async () => {
+    const speech = vi.fn<NonNullable<ArtifactServiceDeps['speech']>>()
+    speech.mockReturnValue({ origin: 'http://localhost', token: 'test', tts: 1, asr: 1 })
+    const disabledTools: string[] = []
+    const service = new ArtifactService({
+      log: () => {},
+      plan: {},
+      sessions: { info: () => ({ id: 's1', agentId: 'claude-code' }) },
+      speech,
+      builtinFilter: () => ({ disabledTools }),
+    } as unknown as ArtifactServiceDeps)
+    services.push(service)
+    await service.start()
+    const list = async () => {
+      const { result } = await answer<{ tools: Tool[] }>(service, 'tools/list', {}, 'core')
+      return result!.tools.map((tool) => tool.name)
+    }
+    const names = ['synthesize_speech', 'transcribe_audio']
+    expect(await list()).toEqual(expect.arrayContaining(names))
+    const [server] = service.servers('s1', '/repo', 'core')
+    if (server?.type !== 'http') throw new Error('No server')
+    for (const name of names) {
+      expect(server.autoAllow).not.toContain(name)
+      expect(server.autoModeAllow).not.toContain(name)
+    }
+    disabledTools.push('synthesize_speech')
+    expect(await list()).not.toContain('synthesize_speech')
+    speech.mockReturnValue({ origin: 'http://localhost', token: 'test', tts: 1 })
+    expect(await list()).not.toContain('transcribe_audio')
+  })
+
   it('keeps external and disabled tools out of both direct and gateway calls', async () => {
     const name = 'list_media_accounts'
     const disabledTools: string[] = []

@@ -86,6 +86,8 @@ import { useOptionNames } from '@renderer/features/session/composer/option-names
 import { SwitchRows } from '@renderer/features/session/composer/switch-rows'
 import { harnessProblem } from '@renderer/features/agents/harness-problem'
 import { FixButton } from '@renderer/features/agents/fix-button'
+import { ModelSignIn } from '@renderer/features/agents/model-picker-states'
+import { useAccountStore } from '@renderer/stores/account'
 import { fixAction, foundBinaryAction } from '@renderer/features/agents/problem-fix'
 import { listedInstalled } from '@renderer/features/agents/readiness'
 import { planReset } from '@renderer/features/sidebar/plan-usage'
@@ -972,6 +974,7 @@ export function AgentMenu({
                         return (
                           <RailRow
                             key={status.id}
+                            hostId={hostId}
                             status={status}
                             model={agents.find((a) => a.agentId === status.id)?.model ?? undefined}
                             officialDisabled={info?.officialDisabled === true}
@@ -1301,11 +1304,13 @@ function ModelButtonLabel({
  */
 function RailRow({
   status,
+  hostId,
   model,
   officialDisabled,
   hasBoundProvider,
 }: {
   status: AgentStatus
+  hostId: string | null
   model: ConfigOption | undefined
   officialDisabled: boolean
   hasBoundProvider: boolean
@@ -1319,6 +1324,7 @@ function RailRow({
   const limits = limitsForModel(limitsOf(status, rawLimits, model), model)
   const limit = tightestLimit(limits, now)
   const tag = agentTag(status, {
+    hostId,
     now,
     view: limitView,
     limits: rawLimits,
@@ -1334,7 +1340,7 @@ function RailRow({
       // The shown agent takes the selected fill, as a menu's rail does.
       className="justify-start gap-2 rounded-md group-data-[variant=rail]/tabs-list:data-active:bg-selected dark:group-data-[variant=rail]/tabs-list:data-active:bg-selected"
     >
-      <AgentMark agent={status.id} size={14} />
+      <AgentMark agent={status.id} hostId={hostId} size={14} />
       <span className="min-w-0 flex-1 truncate text-left">{status.name}</span>
       {nonLimitTag ? (
         <span
@@ -1468,6 +1474,7 @@ function Pane({
 }) {
   const { t } = useTranslation('session')
   const { t: tc } = useTranslation('composer')
+  const signedIn = useAccountStore((s) => s.status?.state === 'signed-in')
   if (!status) return null
   const name = status.name
   const need = agentNeed(status)
@@ -1506,18 +1513,19 @@ function Pane({
     config?.filter((o): o is SelectOption => o.category === 'model_config' && isSelect(o)) ?? []
   const switches = config?.filter((o) => o.type === 'boolean') ?? []
 
-  const install = BUNDLED_CLAUDE ? null : (
-    <Button
-      variant="outline"
-      size="xs"
-      onClick={() => {
-        onLeave()
-        openHarnessSettings(status.harnessId)
-      }}
-    >
-      {t('newSession.agentMenu.install')}
-    </Button>
-  )
+  const install =
+    BUNDLED_CLAUDE && status.id === 'claude-code' ? null : (
+      <Button
+        variant="outline"
+        size="xs"
+        onClick={() => {
+          onLeave()
+          openHarnessSettings(status.harnessId)
+        }}
+      >
+        {t('newSession.agentMenu.install')}
+      </Button>
+    )
   let notice = null
   if (!searching) {
     if (need === 'update') {
@@ -1567,8 +1575,8 @@ function Pane({
           </Button>
         </Notice>
       )
-    } else if (BUNDLED_CLAUDE && hostId === null && noModelSources) {
-      notice = <Notice text={tc('agentPicker.catalogEmpty')} />
+    } else if (BUNDLED_CLAUDE && status.id === 'claude-code' && hostId === null && noModelSources) {
+      notice = signedIn ? <Notice text={tc('agentPicker.catalogEmpty')} /> : <ModelSignIn />
     } else if (noModelSources) {
       notice = (
         <div className="mx-0.5 mt-0.5 mb-1.5 flex flex-col gap-2 rounded-md bg-subtle px-2.5 py-2.5 text-small text-foreground">

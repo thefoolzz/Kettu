@@ -16,6 +16,7 @@ import type files from './locales/en/files.json'
 import type git from './locales/en/git.json'
 import type hosts from './locales/en/hosts.json'
 import type marketplace from './locales/en/marketplace.json'
+import type operations from './locales/en/operations.json'
 import type onboarding from './locales/en/onboarding.json'
 import type pluginViews from './locales/en/plugin-views.json'
 import type remoteDesktop from './locales/en/remoteDesktop.json'
@@ -56,6 +57,7 @@ declare module 'i18next' {
       git: typeof git
       hosts: typeof hosts
       marketplace: typeof marketplace
+      operations: typeof operations
       onboarding: typeof onboarding
       'plugin-views': typeof pluginViews
       remoteDesktop: typeof remoteDesktop
