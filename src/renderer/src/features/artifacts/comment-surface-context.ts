@@ -97,7 +97,7 @@ export function useCommentSurface(): CommentSurfaceValue {
   return useContext(CommentSurfaceContext)
 }
 
-/** Builds the `ToolContent` reveal adapter for any of the six artifact viewer kinds. */
+/** Builds the `ToolContent` reveal adapter for each artifact kind. */
 export function viewerToolContent(input: {
   id: string
   doc: CanvasDoc | null
@@ -107,7 +107,7 @@ export function viewerToolContent(input: {
   focusLegacy: (index: number) => void
   revealCanvasThread?: (thread: CommentThread) => Promise<ViewportBox | null>
   isDocument: boolean
-  isArticle?: boolean
+  isArticle: boolean
   isDeck: boolean
   isBook: boolean
   isDiagram: boolean
@@ -128,21 +128,31 @@ export function viewerToolContent(input: {
       revealCanvasThread: input.revealCanvasThread,
     })
   }
-  if (input.isDocument || input.isArticle) {
+  if (input.isArticle) {
     return {
       reveal: (thread) => {
         if (
-          input.isArticle
-            ? !input.latest ||
-              !input.commentsShown ||
-              thread.anchor.missing ||
-              !thread.anchor.blockId ||
-              thread.resolvedAt !== null
-            : !canInlineDocThread(thread, {
-                latest: input.latest,
-                commentsOpen: input.commentsShown,
-                showResolved: input.isResolvedTab(),
-              })
+          !input.latest ||
+          !input.commentsShown ||
+          thread.anchor.missing ||
+          !thread.anchor.blockId ||
+          thread.resolvedAt !== null
+        )
+          return null
+        input.focusInline(thread.id)
+        return 'inline'
+      },
+    }
+  }
+  if (input.isDocument) {
+    return {
+      reveal: (thread) => {
+        if (
+          !canInlineDocThread(thread, {
+            latest: input.latest,
+            commentsOpen: input.commentsShown,
+            showResolved: input.isResolvedTab(),
+          })
         ) {
           return null
         }

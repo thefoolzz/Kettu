@@ -543,6 +543,9 @@ export function parseSelectMessage(value: unknown): SelectMessage | null {
         'typed',
         'anchor',
         'scroll',
+        'hoverPin',
+        'repinned',
+        'moved',
       ].some((key) => value[key] !== undefined)
     )
       return null

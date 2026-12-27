@@ -1011,6 +1011,7 @@
     "resumeQueue": "Resume",
     "spotChanged": "Original text changed",
     "dockHint": {
+      "article": "Click a block",
       "default": "Click a spot, or drag an area",
       "document": "Select words, or click a block",
       "sheet": "Click a cell, or drag a range",

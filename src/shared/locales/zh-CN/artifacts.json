@@ -950,6 +950,7 @@
     "resumeQueue": "继续",
     "spotChanged": "原处已经改掉",
     "dockHint": {
+      "article": "点一个区块",
       "default": "点一处，或拖出一块",
       "document": "选中几个字，或点一段",
       "sheet": "点一格，或拖出几格",

@@ -749,22 +749,6 @@ describe('how a frame may flood the window', () => {
   })
 })
 
-describe('an article frame report', () => {
-  it('only accepts known previews and bounded block identifiers and coordinates', () => {
-    const article = { t: 'comment', id: 'title_1', n: 4 }
-    expect(parseSelectMessage(keyMessage({ article }))?.article).toEqual(article)
-    expect(parseSelectMessage(keyMessage({ article, key: 'g' }))).toBeNull()
-    for (const bad of [
-      { ...article, n: -1 },
-      { ...article, id: 'a'.repeat(81) },
-      { t: 'preview', name: 'unknown' },
-      { t: 'here', id: 'start', top: Infinity, height: 4 },
-      { t: 'comment', id: 'title/1' },
-    ])
-      expect(parseSelectMessage(keyMessage({ article: bad }))).toBeNull()
-  })
-})
-
 describe('follow movement and held document reports', () => {
   it('accepts moved: true alone and rejects false or mixed payloads', () => {
     expect(parseSelectMessage(keyMessage({ moved: true }))?.moved).toBe(true)
@@ -806,5 +790,23 @@ describe('follow movement and held document reports', () => {
     ]) {
       expect(parseSelectMessage(keyMessage({ doc: { t: 'open-artifact', href: bad } }))).toBeNull()
     }
+  })
+})
+
+describe('an article frame report', () => {
+  it('only accepts known previews and bounded block identifiers and coordinates', () => {
+    const article = { t: 'comment', id: 'title_1', n: 4 }
+    expect(parseSelectMessage(keyMessage({ article }))?.article).toEqual(article)
+    for (const other of [{ key: 'g' }, { moved: true }, { hoverPin: null }, { repinned: null }]) {
+      expect(parseSelectMessage(keyMessage({ article, ...other }))).toBeNull()
+    }
+    for (const bad of [
+      { ...article, n: -1 },
+      { ...article, id: 'a'.repeat(81) },
+      { t: 'preview', name: 'unknown' },
+      { t: 'here', id: 'start', top: Infinity, height: 4 },
+      { t: 'comment', id: 'title/1' },
+    ])
+      expect(parseSelectMessage(keyMessage({ article: bad }))).toBeNull()
   })
 })

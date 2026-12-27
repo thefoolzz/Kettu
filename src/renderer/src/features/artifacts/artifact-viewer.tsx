@@ -141,7 +141,8 @@ import { useComments } from './use-comments'
 import { useArtifactAgentWork, useCommentBatches } from './use-agent-work'
 import { invokeCanvasRevealHandler, registerMountedArtifact } from './comment-stash'
 import { CommentBatchNotice } from './comment-notices'
-import { useDeck, slideName } from './use-deck'
+import { useDeck } from './use-deck'
+import { legacyCanvasPlace, outlinePlace, sheetPlace, slidePlace } from './viewer-places'
 import { useDiagram } from './use-diagram'
 import { useEditedDiagram } from './use-edited-diagram'
 import { staticCanvas, useCanvasDoc } from './use-canvas-doc'
@@ -2061,65 +2062,13 @@ export default function ArtifactViewer(place: ViewerPlace) {
   } else if (showing && diagramWhere) {
     where = diagramWhere
   } else if (showing && pageName && shown?.canvas && canvasState.focused !== null) {
-    const focused = canvasState.focused
-    where = {
-      key: String(focused),
-      name: pageName(focused),
-      count: counted(focused, shown.canvas.pages.length),
-      label: t('pages.title'),
-      items: [
-        ...shown.canvas.pages.map((_, i) => ({
-          label: pageName(i),
-          checked: i === focused,
-          onSelect: () => controls.commands?.focus(i),
-        })),
-        {
-          label: t('canvas.backToCanvas'),
-          divider: true,
-          onSelect: () => controls.commands?.focus(null),
-        },
-      ],
-    }
+    where = legacyCanvasPlace(t, canvasState.focused, shown.canvas.pages.length, pageName, controls)
   } else if (showing && (isDocument || (isArticle && (state.opened || narrow))) && docOutline) {
-    const { sections, current, go } = docOutline
-    where = {
-      key: sections[current]?.slug ?? '',
-      name: sections[current]?.text ?? '',
-      count: counted(current, sections.length),
-      label: t('outline.title'),
-      items: sections.map((section, i) => ({
-        label: section.text,
-        checked: i === current,
-        onSelect: () => go(i),
-      })),
-    }
+    where = outlinePlace(t, docOutline)
   } else if (showing && isDeck && deck && deck.slides.length > 0) {
-    const at = Math.min(Math.max(1, deckSlide), deck.slides.length) - 1
-    where = {
-      key: String(at),
-      name: slideName(deck.slides[at]!),
-      count: counted(at, deck.slides.length),
-      label: t('deck.slides'),
-      items: deck.slides.map((slide, i) => ({
-        label: `${i + 1}  ${slideName(slide)}`,
-        checked: i === at,
-        onSelect: () => setDeckSlide(id, i + 1),
-      })),
-    }
+    where = slidePlace(t, id, deck, deckSlide)
   } else if (showing && isBook && bookPlaces) {
-    const { sheets, current, go } = bookPlaces
-    const at = sheets.findIndex((sheet) => sheet.index === current)
-    where = {
-      key: String(current),
-      name: sheets[at]?.name ?? '',
-      count: counted(at, sheets.length),
-      label: t('sheet.sheets'),
-      items: sheets.map((sheet) => ({
-        label: sheet.name,
-        checked: sheet.index === current,
-        onSelect: () => go(sheet.index),
-      })),
-    }
+    where = sheetPlace(t, bookPlaces)
   } else if (showing && htmlFiles.length > 1 && shown) {
     const current = resolveWebPageFile(state.file, shown.paths)
     where = {
@@ -2391,7 +2340,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
             <ArtifactShell
               where={place.where}
               bar={bar}
-              version={barProps.version?.number ?? null}
+              version={shown?.version ?? null}
               frameYields={kind === 'web' || kind === 'sheet'}
               ground={ground}
               left={leftCard}

@@ -641,12 +641,16 @@ function classifyPlistExtractError(error: unknown): 'missing' | 'non-string' | '
     code?: unknown
     killed?: unknown
     signal?: unknown
+    stdout?: unknown
     stderr?: unknown
     message?: unknown
   }
   if (e.killed || e.signal) return 'fatal'
   if (e.code !== undefined && e.code !== 1) return 'fatal'
-  const detail = `${typeof e.stderr === 'string' ? e.stderr : ''}\n${typeof e.message === 'string' ? e.message : ''}`
+  // With -o -, plutil can report a missing optional key on stdout.
+  const detail = [e.stdout, e.stderr, e.message]
+    .filter((part) => typeof part === 'string')
+    .join('\n')
   if (/expected to be string/i.test(detail)) return 'non-string'
   if (/No value at that key path/i.test(detail)) return 'missing'
   return 'fatal'
