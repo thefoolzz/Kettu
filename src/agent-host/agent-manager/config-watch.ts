@@ -340,7 +340,7 @@ export class ConfigWatch {
     if (slot.runtime && liveSessionCount(slot, this.host.hooks()) === 0) {
       await this.host.stopProcess(slot)
     }
-    const before = meta()?.observedAt ?? 0
+    const before = meta()
     await this.host.readFirstOptions(agentId, true)
     if (
       slot.agyOptionsRefreshPending ||
@@ -351,7 +351,11 @@ export class ConfigWatch {
     ) {
       return 'later'
     }
-    if ((meta()?.observedAt ?? 0) > before) return 'read'
+    const after = meta()
+    if (after && after.observedAt > (before?.observedAt ?? 0)) return 'read'
+    // The store replaces the config array even when two reads share a millisecond.
+    if (after?.config && after.observedAt === before?.observedAt && after.config !== before.config)
+      return 'read'
     return optionsFreshnessOf(slot.def).manualRefreshRead?.(this.freshnessContext(), slot, asked)
       ? 'read'
       : 'unread'

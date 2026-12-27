@@ -46,6 +46,7 @@ async function setupHarness(options: {
   initialModels?: readonly string[]
   rememberedModel?: string
   observedAt?: number
+  now?: () => number
   deletes?: boolean
   detected?: boolean
   version?: string
@@ -100,6 +101,7 @@ async function setupHarness(options: {
   }
 
   const store = new AgentOptionsStore({
+    now: options.now,
     file: {
       load: async () => saved,
       save: (next: AgentOptionsFile) => {
@@ -373,7 +375,9 @@ describe('claude-code options freshness paths', () => {
   })
 
   it('returns later from refreshOptions when claudeRefreshPending or claudeRestartPending is active (#11612)', async () => {
-    const h = await setupHarness({ def: CLAUDE_CODE })
+    // A fast retry can finish in the same millisecond as the deferred read.
+    const now = Date.now()
+    const h = await setupHarness({ def: CLAUDE_CODE, now: () => now })
     const claudeDir = path.join(h.dir, '.claude')
     await mkdir(claudeDir, { recursive: true })
     await writeFile(path.join(claudeDir, 'settings.json'), '{"model":"m-1"}')
@@ -391,8 +395,9 @@ describe('claude-code options freshness paths', () => {
     // Once busy turns finish (idle session still open, no configDir change), refreshOptions completes and reports 'read'.
     h.counts.busySessions = 0
     h.vendor.models = ['m-1', 'm-2', 'm-3']
-    expect(await h.agents.refreshOptions('claude-code')).toBe('read')
+    const result = await h.agents.refreshOptions('claude-code')
     expect(h.models()).toEqual(['m-1', 'm-2', 'm-3'])
+    expect(result).toBe('read')
 
     // 2. CLAUDE_CONFIG_DIR change while an active session is open -> claudeRestartPending -> refreshOptions reports 'later'.
     const altClaudeDir = path.join(h.dir, '.claude-alt')
