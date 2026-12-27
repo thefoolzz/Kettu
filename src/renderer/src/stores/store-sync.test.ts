@@ -32208,6 +32208,7 @@ describe('renderer store async synchronization races', { timeout: 20_000 }, () =
     })
 
     it('skips damaged side panel records and restores the others (#8783)', async () => {
+      vi.stubGlobal('__KETTU_CREATOR_DESKTOP__', true)
       const file = { kind: 'file', id: 'a.ts', preview: false }
       localStorage.setItem(
         'view:v1',

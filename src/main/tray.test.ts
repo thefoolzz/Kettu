@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import type { MenuItemConstructorOptions } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import enMain from '@shared/locales/en/main.json'
 import type { CustomShortcutOverrides } from '@shared/shortcuts'
 
 type ExecFileCallback = (
@@ -331,7 +332,7 @@ describe('KettuTray macOS menu accelerators', () => {
 
       const initial = popUp()
       const openInitial = initial.find((item) => item.label === 'Open Kettu')
-      const newSessionInitial = initial.find((item) => item.label === 'New session')
+      const newSessionInitial = initial.find((item) => item.label === enMain.tray.newSession)
       const quitInitial = initial.find((item) => item.label === 'Quit Kettu')
       expect(openInitial?.accelerator).toBeUndefined()
       expect(newSessionInitial).toMatchObject({
@@ -350,7 +351,7 @@ describe('KettuTray macOS menu accelerators', () => {
 
       const updated = popUp()
       const openUpdated = updated.find((item) => item.label === 'Open Kettu')
-      const newSessionUpdated = updated.find((item) => item.label === 'New session')
+      const newSessionUpdated = updated.find((item) => item.label === enMain.tray.newSession)
       expect(openUpdated).toMatchObject({
         accelerator: 'Alt+Space',
         registerAccelerator: false,
