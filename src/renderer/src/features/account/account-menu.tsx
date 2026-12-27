@@ -12,8 +12,8 @@ import {
 } from '@hugeicons/core-free-icons'
 import type { IconSvgElement } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
-import type { AccountPlan, AccountStatus } from '@shared/account'
-import { accountValues, isPaidPlan, UNLIMITED, type UsageValue } from '@shared/account-usage'
+import type { AccountStatus } from '@shared/account'
+import { accountValues, UNLIMITED, type UsageValue } from '@shared/account-usage'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { ProfileMenu } from '@renderer/components/affect/profile-menu'
 import { RingSpinner } from '@renderer/components/ui/spinner'
@@ -176,7 +176,6 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
       <ProfileMenu
         className="kettu-account__card"
         name={name}
-        tag={signedIn?.plan ? <PlanTag plan={signedIn.plan} /> : undefined}
         email={line}
         avatar={picture}
         items={inGroups(...groups)}
@@ -204,7 +203,6 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
                 ? 'signed-in'
                 : 'signed-out'
       }
-      plan={signedIn?.plan ?? null}
       groups={groups}
       picture={picture}
       profile={editProfile && { label: t('account.editProfile'), onPress: editProfile }}
@@ -223,14 +221,6 @@ function inGroups(...groups: AccountEntry[][]): AccountEntry[] {
     .flatMap((group, at) =>
       group.map((item, i) => (at > 0 && i === 0 ? { ...item, divider: true } : item)),
     )
-}
-
-function PlanTag({ plan }: { plan: AccountPlan }) {
-  return (
-    <span className="kettu-account__plan" data-paid={isPaidPlan(plan) ? '' : undefined}>
-      {plan.name}
-    </span>
-  )
 }
 
 /** Devices, cloud storage and points; a row stays with a dash until its value is read. */

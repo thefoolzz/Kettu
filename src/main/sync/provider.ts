@@ -10,6 +10,7 @@ import {
   type BotAvatar,
   type BotSyncMode,
 } from '@shared/bots'
+import { syncedBotTools } from '@shared/bot-tools'
 import {
   disambiguatedPortableProjectKey,
   isPortableAgent,
@@ -101,6 +102,7 @@ import {
 } from '@shared/theme-tweaks'
 import type { WorkflowDefaultStepAgent } from '@shared/workflow'
 import { keepSplitParts, splitSetting, withoutSplitParts } from './split-settings'
+import { portableAtLimit, withPortableAtLimit } from './at-limit'
 import { portableHostKey, type PortableHostKey } from './ssh-bookmarks'
 
 /** 单个自定义 Skill 文件的体积上限（128 KB）。 */
@@ -143,6 +145,7 @@ export const PORTABLE_SETTINGS_KEYS = [
   // from another archives nothing until its own user saw how many sessions would go.
   'general.archiveInactiveDays',
   'general.documentProjectFiles',
+  'general.replyCards',
   'general.lightModel',
   'general.localizeUpstreamTitles',
   'general.sessionTitleConstraints',
@@ -153,15 +156,18 @@ export const PORTABLE_SETTINGS_KEYS = [
   'appearance.themeComponents',
   'appearance.trustInKettuLook',
   'appearance.appIcon',
+  'appearance.appIcon.choice',
   // Note: appearance.macSyncAppBundleIcon stays local-only because writing custom icon metadata
   // onto a macOS .app bundle affects strict codesign verification and must be opted into per Mac.
   // Note: appearance.trayIconStyle and appearance.trayIconColor stay local-only so a Windows
   // colored tray choice does not overwrite a macOS monochrome template preference across machines.
-  // Note: appearance.backgroundMotion stays local-only: it depends on what each computer can spare.
+  // Note: appearance.backgroundMotion and appearance.powerSaving stay local-only: they depend on
+  // what each computer can spare.
   // Note: appearance.uiSize stays local-only: it depends on each computer's screen.
   'appearance.effortStyle',
   'appearance.effortGlow',
   'appearance.effortTranslated',
+  'appearance.modelLine',
   'appearance.textSize',
   'appearance.codeSize',
   'appearance.codeLigatures',
@@ -204,6 +210,7 @@ export const PORTABLE_SETTINGS_KEYS = [
   'notifications.turnEnded',
   'notifications.error',
   'notifications.routines',
+  'notifications.subSessions',
   'notifications.botWork',
   'notifications.updates',
   'notifications.planLimits',
@@ -212,6 +219,7 @@ export const PORTABLE_SETTINGS_KEYS = [
   'notifications.sound',
   'notifications.soundTiming',
   'notifications.sounds',
+  'notifications.toastDuration',
   'notifications.badge',
   'notifications.island',
   'terminal.fontSize',
@@ -222,6 +230,7 @@ export const PORTABLE_SETTINGS_KEYS = [
   'git.autoFixMaxFailures',
   'browser.defaultEngine',
   'browser.isolateTabs',
+  'browser.autoCloseTabs',
   'browser.idleDetach',
   'workflow.enabled',
   'workflow.maxWorkingSteps',
@@ -229,13 +238,18 @@ export const PORTABLE_SETTINGS_KEYS = [
   'workflow.customModels',
   'workflow.customModelTiers',
   'startModes',
+  'atLimit',
   'idleSessions',
   'idleSessions.compact',
+  'idleSessions.compactMinPercent',
+  'idleSessions.compactLeadMinutes',
+  'idleSessions.compactShortCache',
   'startedSessions',
   'bots',
   'usage.sidebar',
   'usage.limits',
   'usage.tokenUnit',
+  'usage.turnDisplay',
   'usage.indicators',
   'usage.indicators.cacheHit',
   'updates.automatic',
@@ -565,6 +579,8 @@ export interface PortableBotPersonaItem {
   notify?: Bot['notify']
   collab?: Bot['collab']
   showWorkInProjects?: Bot['showWorkInProjects']
+  ownTools?: Bot['ownTools']
+  installedTools?: boolean
   syncMode?: BotSyncMode
   homeHostId?: string | null
   homeHostName?: string | null
@@ -957,6 +973,7 @@ const AGENT_KEYED_SETTINGS: ReadonlyMap<string, (itemKey: string) => string> = n
   (itemKey: string) => string
 >([
   ['startModes', (itemKey) => itemKey],
+  ['atLimit', (itemKey) => itemKey],
   ['workflow.customModels', (itemKey) => itemKey],
   ['workflow.customModelTiers', agentOfModelKey],
 ])
@@ -1055,7 +1072,10 @@ export function extractPortableSettings(
 
     const agentOf = AGENT_KEYED_SETTINGS.get(key)
     if (agentOf) {
-      if (isRecord(raw)) out[key] = cloneJson(agentItems(raw, agentOf, true))
+      if (isRecord(raw)) {
+        out[key] =
+          key === 'atLimit' ? portableAtLimit(raw) : cloneJson(agentItems(raw, agentOf, true))
+      }
       continue
     }
 
@@ -1065,7 +1085,8 @@ export function extractPortableSettings(
       continue
     }
 
-    out[key] = cloneJson(withoutSplitParts(key, raw))
+    const value = withoutSplitParts(key, raw)
+    if (value !== undefined) out[key] = cloneJson(value)
   }
 
   return out
@@ -1094,6 +1115,10 @@ export function applyPortableSettings<T extends Record<string, unknown>>(
     const agentOf = AGENT_KEYED_SETTINGS.get(key)
     if (agentOf && isRecord(value)) {
       const current = getNestedValue(next, key)
+      if (key === 'atLimit') {
+        setNestedValue(next, key, withPortableAtLimit(isRecord(current) ? current : {}, value))
+        continue
+      }
       setNestedValue(next, key, {
         ...agentItems(value, agentOf, true),
         ...(isRecord(current) ? agentItems(current, agentOf, false) : {}),
@@ -1708,6 +1733,7 @@ export function sanitizeBotPersona(
     ...(bot.notify !== undefined ? { notify: cloneJson(bot.notify) } : {}),
     ...(bot.collab !== undefined ? { collab: cloneJson(bot.collab) } : {}),
     ...(bot.showWorkInProjects === true ? { showWorkInProjects: true } : {}),
+    ...syncedBotTools(bot),
     syncMode,
     ...(syncMode === 'single_host' && cleanHostId !== null ? { homeHostId: cleanHostId } : {}),
     ...(syncMode === 'single_host' && cleanHostName !== null

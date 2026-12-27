@@ -2,10 +2,12 @@
 // computer's in the same stores. They are read whenever a new connection to a host opens, followed
 // through its events, and kept in this computer's storage, which lists an offline host's sessions
 // also after a restart. A host forgotten here, or one that removed this computer, takes them along.
+// A browser keeps none of it, only the keys that reach the hosts.
 // Its agents and their cached options are read and followed the same way, but kept in memory only,
 // and its terminals' events go to the terminals, which attach again on each new connection.
 
 import type { HostEvent, Project, ProjectGroup, SessionSummary } from '@shared/agent-host'
+import { rawSessionId, sessionKey } from '@shared/session-keys'
 import type { HostSettingsPart } from '@shared/remote/host-admin'
 import type { HostStatus } from '@shared/remote/hosts'
 import type { TerminalEvent } from '@shared/terminal-host'
@@ -20,6 +22,7 @@ import {
   qualifySessionRoutine,
 } from '@renderer/lib/host'
 import { hostOfPath } from '@renderer/lib/host-paths'
+import { isWeb } from '@renderer/lib/platform'
 import { readJson, removeKey, writeRaw } from '@renderer/lib/storage'
 import { forgetHostAgentOptions, readHostAgentOptions } from '@renderer/stores/agent-options'
 import {
@@ -41,7 +44,12 @@ import {
 import { useHostsStore } from '@renderer/stores/hosts'
 import { useProjectsStore } from '@renderer/stores/projects'
 import { clearHostSessionBrowserTabs } from '@renderer/stores/session-browser-tabs'
-import { remotePersistedSummaries, sameSummary, useSessionsStore } from '@renderer/stores/sessions'
+import {
+  hostOfSession,
+  remotePersistedSummaries,
+  sameSummary,
+  useSessionsStore,
+} from '@renderer/stores/sessions'
 import { endTerminals, reattachTerminals, takeTerminalEvent } from '@renderer/stores/terminals'
 import { listFailed, readList, stopLists } from './list-reads'
 
@@ -85,7 +93,7 @@ export function hostLists(
   const lists: HostLists = {}
   const of = (hostId: string) => (lists[hostId] ??= { sessions: [], projects: [] })
   for (const summary of remotePersistedSummaries(byId)) {
-    const hostId = hostOfPath(summary.projectPath)
+    const hostId = hostOfSession(summary)
     if (hostId !== null) of(hostId).sessions.push(summary)
   }
   for (const project of projects) {
@@ -238,7 +246,7 @@ export function persistedHostLists(
   const lists: HostLists = {}
   const of = (hostId: string) => (lists[hostId] ??= { sessions: [], projects: [] })
   for (const summary of remotePersistedSummaries(byId)) {
-    const hostId = hostOfPath(summary.projectPath)
+    const hostId = hostOfSession(summary)
     if (hostId !== null) of(hostId).sessions.push(persistedSummary(summary))
   }
   for (const project of projects) {
@@ -262,7 +270,7 @@ function changedRemoteSessionHosts(
   if (prevRemote === nextRemote) return null
   const dirty = new Set<string>()
   const note = (summary: SessionSummary): void => {
-    const hostId = hostOfPath(summary.projectPath)
+    const hostId = hostOfSession(summary)
     if (hostId !== null) dirty.add(hostId)
   }
   if (prevRemote.length === nextRemote.length) {
@@ -363,7 +371,7 @@ function persistedHostSlices(
     return entry
   }
   for (const summary of remotePersistedSummaries(byId)) {
-    const hostId = hostOfPath(summary.projectPath)
+    const hostId = hostOfSession(summary)
     if (hostId !== null && targetHosts.has(hostId)) {
       of(hostId).sessions.push(persistedSummary(summary))
     }
@@ -514,6 +522,7 @@ function scheduleSave(): void {
 }
 
 function markHostsDirty(hosts: Iterable<string>): void {
+  if (isWeb) return
   let added = false
   for (const hostId of hosts) {
     if (!hostId) continue
@@ -525,6 +534,7 @@ function markHostsDirty(hosts: Iterable<string>): void {
 
 function readCachedHostLists(): { kept: HostLists; migratedFromLegacy: boolean } {
   savedByHost.clear()
+  if (isWeb) return { kept: {}, migratedFromLegacy: false }
   let indexRaw: string | null
   try {
     indexRaw = localStorage.getItem(CACHE_INDEX_KEY)
@@ -571,14 +581,15 @@ export function initHostSessions(handlers: HostSessionHandlers): void {
   for (const [hostId, lists] of Object.entries(kept)) {
     if (!Array.isArray(lists?.sessions) || !Array.isArray(lists.projects)) continue
     cachedHostIds.add(hostId)
+    const rawIds: string[] = []
     for (const summary of lists.sessions) {
+      rawIds.push(rawSessionId(summary.id))
+      summary.id = sessionKey(hostId, summary.id)
+      if (summary.parentId) summary.parentId = sessionKey(hostId, summary.parentId)
       qualifySessionBot(hostId, summary)
       qualifySessionRoutine(hostId, summary)
     }
-    learnSessionHosts(
-      hostId,
-      lists.sessions.map((summary) => summary.id),
-    )
+    learnSessionHosts(hostId, rawIds)
     allCachedSessions.push(...lists.sessions)
     allCachedProjects.push(...lists.projects)
     if (Array.isArray(lists.projectGroups)) {

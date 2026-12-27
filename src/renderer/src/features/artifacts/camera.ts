@@ -192,3 +192,20 @@ export function labelRoom(z: number): { names: boolean; title: boolean } {
 export const NAME_MIN_WIDTH = 56
 /** A group's title shows while its row is at least 80 px wide on screen. */
 export const TITLE_MIN_WIDTH = 80
+
+/** The ground's dots, 22 canvas pixels apart, doubled until they are at least 12 px apart. */
+export function dotGap(z: number): number {
+  let gap = 22 * z
+  while (gap < 12) gap *= 2
+  return gap
+}
+
+/** Hides a frame's name row where the frame is too narrow on screen for it, unless it is selected. */
+export function fitLabels(layer: HTMLElement | undefined, z: number): void {
+  if (!layer) return
+  for (const label of layer.querySelectorAll<HTMLElement>('.k-ce-label')) {
+    const narrow = Number(label.dataset.width) * z < NAME_MIN_WIDTH
+    const visibility = narrow && label.dataset.selected === undefined ? 'hidden' : ''
+    if (label.style.visibility !== visibility) label.style.visibility = visibility
+  }
+}

@@ -132,21 +132,15 @@ export interface PluginBase64DecodeResult {
   byteLength: number
 }
 
-const ITEM_PREFIX = 'plugin:'
+import { isPluginStarter, PLUGIN_ITEM_PREFIX, pluginStarter } from './plugin-starter'
+
+export { isPluginStarter, pluginStarter }
+
+const ITEM_PREFIX = PLUGIN_ITEM_PREFIX
 
 /** The id a plugin's skill or MCP server is kept by in the host's settings. */
 export function pluginItemId(pluginId: string, name: string): string {
   return `${ITEM_PREFIX}${pluginId}:${name}`
-}
-
-/** What a session's `startedBy` holds when a plugin started it: not the id of a session. */
-export function pluginStarter(pluginId: string): string {
-  return `${ITEM_PREFIX}${pluginId}`
-}
-
-/** Whether a session's `startedBy` names a plugin rather than a parent session id. */
-export function isPluginStarter(value: string): boolean {
-  return value.startsWith(ITEM_PREFIX)
 }
 
 /** The plugin and name a kept skill's or server's id names; null for any other source. */
@@ -511,6 +505,8 @@ export interface PluginHeldUpdate {
   version: string | null
   /** The commit or listing version that names it. */
   revision: string
+  /** True when held from re-parsing the installed local package after a Kettu version change. */
+  local?: true
   script: boolean
   /** The permissions it asks for that the installed version does not have. */
   permissions: string[]
@@ -524,6 +520,8 @@ export interface PluginHeldUpdate {
   nativeDigest?: string
   /** What its skills and commands newly let an agent do without asking; absent without any. */
   allows?: PluginAllowance[]
+  /** Its Bot channels that send messages of the Bot's own; absent without any and from older hosts. */
+  sends?: string[]
   foundAt: number
 }
 
@@ -532,6 +530,8 @@ export interface PluginAvailableUpdate {
   version: string | null
   /** The commit or listing version that names it. */
   revision: string
+  /** Its Bot channels that send messages of the Bot's own; absent without any and from older hosts. */
+  sends?: string[]
   foundAt: number
 }
 

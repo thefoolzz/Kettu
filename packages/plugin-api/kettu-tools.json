@@ -550,6 +550,11 @@
       "group": "routines",
       "permission": "automation"
     },
+    "save_card": {
+      "group": "genui",
+      "permission": "tools",
+      "session": true
+    },
     "search_marketplace": {
       "group": "marketplace",
       "permission": "extensions.register"

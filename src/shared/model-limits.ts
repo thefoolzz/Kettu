@@ -1,4 +1,4 @@
-/** The name the snapshot lists a model under; `tools/usage/update-model-facts.mjs` has a copy. */
+/** The name the snapshot lists a model under; `src/agent-host/providers/public-model-data.ts` has a copy. */
 export function modelFactKey(id: string): string {
   const name = id.trim().toLowerCase().split('/').filter(Boolean).pop() ?? ''
   return name

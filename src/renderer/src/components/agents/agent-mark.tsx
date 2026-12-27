@@ -3,10 +3,12 @@ import { agentColorVar, agentDotGeometry } from '@shared/agent-color'
 import type { AgentColor } from '@shared/settings'
 import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import fox from '@renderer/assets/kettu-fox.svg'
+import { externalProvider } from '@shared/external-bots'
 import { harnessOf, type AgentId } from '@shared/thread'
 import { cn } from '@renderer/lib/utils'
 import { useAgentDot } from './use-agent-dot'
 import { AGENT_MARKS, type AgentMarkModule } from './marks'
+import { ExternalMark } from './marks/external-service'
 import { PluginAgentIcon } from './plugin-agent-icon'
 import { usePluginAgentIcon } from './use-plugin-agent-icon'
 
@@ -119,6 +121,7 @@ export function AgentMark({
   const color = dot === undefined ? own : dot
   const pluginIcon = usePluginAgentIcon(id, hostId)
   const Body = icon?.Body
+  const service = id && externalProvider(id)
   const mark =
     BUNDLED_CLAUDE && id === 'claude-code' && !hostId ? (
       <img
@@ -127,6 +130,13 @@ export function AgentMark({
         width={size}
         height={size}
         draggable={false}
+        className={cn('block shrink-0', !color && className)}
+      />
+    ) : service ? (
+      <ExternalMark
+        provider={service}
+        size={size}
+        mono={mono}
         className={cn('block shrink-0', !color && className)}
       />
     ) : pluginIcon ? (

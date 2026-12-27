@@ -21,6 +21,7 @@ import { Icon } from '@renderer/components/affect/app-shell'
 import { css as modelsCss } from '@renderer/components/affect/settings-models'
 import { css as prefsCss } from '@renderer/components/affect/settings-preferences'
 import { EmptyNote } from '@renderer/components/ui/empty'
+import { HostNoticeCard } from '@renderer/features/shell/host-notice-card'
 import { usePhoneWindow } from '@renderer/features/shell/narrow'
 import { useThemeComponent, useThemeLayout } from '@renderer/features/theme-components/hooks'
 import { offers } from '@renderer/features/theme-components/placed'
@@ -37,7 +38,7 @@ import {
   type HostScope,
 } from '@renderer/stores/host-scope'
 import { usableAgents } from '@renderer/stores/agents'
-import { isAway, useOtherHost } from '@renderer/stores/hosts'
+import { isAway, useOtherHost, useOtherHosts } from '@renderer/stores/hosts'
 import { prefersReducedMotion } from '@renderer/stores/settings'
 import { sortAgentsForSettingsList } from '@shared/agent-availability'
 import { FLEET_UPDATE_ROW } from '@shared/fleet-harness-updates'
@@ -186,7 +187,7 @@ function SettingsLayout({
                 : section,
             ),
           )
-    if (!isWeb) return creatorPages(clusters)
+    if (!isWeb) return creatorPages(clusters, scope.hostId !== null)
     const flat = clusters.flat()
     // Drawn as three groups, as the settings list has them: this client's, the host's, About.
     const grouped =
@@ -212,7 +213,8 @@ function SettingsLayout({
       ),
     [groups, navLayout],
   )
-  const picker = !isWeb
+  const several = useOtherHosts().length > 0
+  const picker = !isWeb || several
   const [query, setQuery] = useState('')
   const needle = query.trim()
   const searching = needle.length > 0
@@ -512,6 +514,7 @@ function SettingsLayout({
           ))}
         </div>
       </div>
+      {!phone && <HostNoticeCard className="mt-2" />}
     </nav>
   )
   const nav = themedNav ? (

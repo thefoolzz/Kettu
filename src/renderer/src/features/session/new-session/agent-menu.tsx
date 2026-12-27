@@ -31,6 +31,7 @@ import {
   type AgentProvidersConfig,
 } from '@shared/agent-providers'
 import { harnessOf } from '@shared/agents'
+import type { ModelOrigin } from '@shared/provider-model-display'
 import {
   defaultProviderModelId,
   offeredProviderModels,
@@ -56,16 +57,16 @@ import {
   useComboboxFilter,
 } from '@renderer/components/ui/combobox'
 import { InputGroupAddon } from '@renderer/components/ui/input-group'
-import { Ring } from '@renderer/components/ui/ring'
 import { Separator } from '@renderer/components/ui/separator'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import { Spinner } from '@renderer/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@renderer/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
 import { effortUnavailableNote } from '@renderer/features/agents/effort-note'
-import { ModelsNeedSession } from '@renderer/features/agents/model-refresh'
+import type { ListedOrigin } from '@renderer/features/agents/model-origins'
+import { ModelsNeedSession, ModelsWithheld } from '@renderer/features/agents/model-refresh'
+import { ModelWords, UpstreamWord } from '@renderer/features/agents/model-words'
 import { usesModelProviders } from '@renderer/features/agents/readiness'
-import { ChoiceName } from '@renderer/features/session/composer/control-row'
 import {
   dialStops,
   shownLevel,
@@ -75,10 +76,11 @@ import {
   defaultUses,
   modelLists,
   moreInOrder,
+  nameParts,
+  nameWithUpstream,
   resolveProviderModelName,
   shownChoice,
   shownValue,
-  splitChoiceName,
 } from '@renderer/features/session/composer/model-list'
 import { ModelMark, ProviderModelMark } from '@renderer/features/session/composer/model-mark'
 import { useLevelName } from '@renderer/features/session/composer/level-name'
@@ -90,14 +92,12 @@ import { ModelSignIn } from '@renderer/features/agents/model-picker-states'
 import { useAccountStore } from '@renderer/stores/account'
 import { fixAction, foundBinaryAction } from '@renderer/features/agents/problem-fix'
 import { listedInstalled } from '@renderer/features/agents/readiness'
-import { planReset } from '@renderer/features/sidebar/plan-usage'
 import { confirmCliUpdate } from '@renderer/features/updates/command-confirm-model'
 import { limitsForModel } from '@shared/plan-limits'
 import { tightestLimit } from '@shared/session-groups'
+import { UsageNote } from './usage-note'
 import { useLimitView } from '@renderer/hooks/use-limit-view'
-import { limitLabel } from '@renderer/lib/format'
 import { errorMessage, hostAt } from '@renderer/lib/host'
-import { LIMIT_STROKE, LIMIT_TEXT, limitLevel, limitPercent } from '@renderer/lib/plan-limit'
 import { newestLimits } from '@renderer/lib/plan-readings'
 import { useNow } from '@renderer/lib/use-now'
 import { cn } from '@renderer/lib/utils'
@@ -149,6 +149,7 @@ import {
   type MenuGroup,
 } from './start-options'
 import { agentTag, limitsOf } from './agent-tag'
+import { menuOrigins, placesUnderHeadings } from './menu-origins'
 import { readFirstOptions, refreshOnMenu, retryPrepare, setOption } from './prepared'
 import { useStartConfig } from './use-start-config'
 import { Glyph } from '@renderer/features/shell/glyph'
@@ -331,6 +332,7 @@ export function AgentMenu({
             entry?.noLevels,
             entry?.speeds,
             entry?.noSpeeds,
+            entry?.rememberedEfforts,
           )
         } else if (entry) {
           base = startConfig(entry, own)
@@ -526,6 +528,7 @@ export function AgentMenu({
           knownLevels: entries[status.id]?.levels,
           fallbackOption: existingEffort,
           pickedValue: pickedEffort,
+          rememberedEfforts: entries[status.id]?.rememberedEfforts,
         })
         enriched = enriched.filter((o) => o.category !== 'thought_level')
         if (providerEffort) {
@@ -560,7 +563,23 @@ export function AgentMenu({
     providerById,
     tc,
   ])
+  const originsById = useMemo(
+    () =>
+      new Map(
+        statuses.map((status) => [
+          status.id,
+          menuOrigins({
+            config: configs.get(status.id),
+            account: status.account,
+            ownName: tc('providers.officialGroup'),
+            bound: providerInfoById.get(status.id)?.usableBound,
+          }),
+        ]),
+      ),
+    [statuses, configs, providerInfoById, tc],
+  )
   const agents: MenuAgent[] = statuses.map((status) => {
+    const origins = originsById.get(status.id)
     const info = providerInfoById.get(status.id)
     const model = configs.get(status.id)?.find((o) => o.category === 'model')
     const entry = entries[status.id]
@@ -569,6 +588,7 @@ export function AgentMenu({
       name: status.name,
       model: !info?.noModelSources && isSelect(model) ? model : null,
       kept: { pinned: entry?.pinned, recent: entry?.recent },
+      ...(origins ? { origins } : {}),
       choosable: canStart(status) && !info?.noModelSources,
     }
   })
@@ -640,7 +660,7 @@ export function AgentMenu({
     const { agentId: id, model } = parseItemKey(key)
     if (model !== null) {
       const providerResolved = resolveProviderChoiceLabel(model, hostProviders)
-      if (providerResolved) return `${agentName(id, hostId)} ${providerResolved.modelName}`
+      if (providerResolved) return `${agentName(id, hostId)} ${providerResolved.fullName}`
     }
     const choices = agents.find((a) => a.agentId === id)?.model?.choices
     const choice = choices && model !== null ? shownChoice(choices, model) : undefined
@@ -866,6 +886,7 @@ export function AgentMenu({
               liveConfig={liveOwn}
               resolvedConfig={agentId ? configs.get(agentId) : undefined}
               providers={hostProviders}
+              origins={agentId ? originsById.get(agentId) : undefined}
               hostId={hostId}
             />
           </ComboboxTrigger>
@@ -889,6 +910,7 @@ export function AgentMenu({
               liveConfig={liveOwn}
               resolvedConfig={agentId ? configs.get(agentId) : undefined}
               providers={hostProviders}
+              origins={agentId ? originsById.get(agentId) : undefined}
               hostId={hostId}
               emptyLabel={emptyLabel}
             />
@@ -1147,15 +1169,17 @@ function resolveButtonLabels({
   fallbackConfig,
   values,
   providers,
+  origins,
 }: {
   agentId: AgentId | null
   config: readonly ConfigOption[] | null | undefined
   fallbackConfig: readonly ConfigOption[] | null | undefined
   values?: OptionValues
   providers: readonly ModelProvider[]
+  origins: ReadonlyMap<string, ListedOrigin> | undefined
 }): {
   modelName: string | null
-  shownModelName: string | null
+  origin: ModelOrigin | null
   level: { value: string; name: string } | null
 } {
   const activeConfig = config ?? fallbackConfig
@@ -1174,22 +1198,21 @@ function resolveButtonLabels({
 
   const providerLabel = resolveProviderChoiceLabel(rawModelVal, providers)
   let modelName: string | null = null
-  let shownModelName: string | null = null
+  let origin: ModelOrigin | null = null
   if (providerLabel) {
-    modelName = providerLabel.fullName
-    shownModelName = providerLabel.modelName
+    modelName = providerLabel.modelName
+    origin = origins?.get(rawModelVal ?? '')?.named ?? providerLabel.origin
   } else if (rawModelVal) {
     const choices = isSelect(model)
       ? model.choices
       : isSelect(fallbackModel)
         ? fallbackModel.choices
         : undefined
-    const modelChoice = choices ? shownChoice(choices, rawModelVal) : undefined
-    const rawChoices = !modelChoice && isSelect(fallbackModel) ? fallbackModel.choices : undefined
-    const compatChoice = rawChoices ? shownChoice(rawChoices, rawModelVal) : undefined
-    const resolvedChoice = modelChoice ?? compatChoice
-    modelName = resolvedChoice?.name ?? rawModelVal
-    shownModelName = resolvedChoice ? splitChoiceName(resolvedChoice)[1] : modelName
+    const read =
+      (choices && modelLists(choices, rawModelVal).chosen) ??
+      (isSelect(fallbackModel) ? modelLists(fallbackModel.choices, rawModelVal).chosen : null)
+    modelName = read ? nameParts(read).name : rawModelVal
+    origin = (read && origins?.get(read.value)?.named) ?? null
   }
 
   let level: { value: string; name: string } | null = isSelect(effort)
@@ -1204,7 +1227,7 @@ function resolveButtonLabels({
       if (name) level = { value: rawEffort, name }
     }
   }
-  return { modelName, shownModelName, level }
+  return { modelName, origin, level }
 }
 
 /** What the composer's button shows: the agent, the model it starts with and the level. */
@@ -1214,6 +1237,7 @@ function AgentButtonLabel({
   liveConfig,
   resolvedConfig,
   providers,
+  origins,
   hostId,
   emptyLabel,
 }: {
@@ -1222,6 +1246,7 @@ function AgentButtonLabel({
   liveConfig?: readonly ConfigOption[]
   resolvedConfig?: readonly ConfigOption[]
   providers: readonly ModelProvider[]
+  origins: ReadonlyMap<string, ListedOrigin> | undefined
   hostId: string | null
   emptyLabel?: ReactNode
 }) {
@@ -1235,12 +1260,13 @@ function AgentButtonLabel({
       )
     )
   }
-  const { modelName, shownModelName, level } = resolveButtonLabels({
+  const { modelName, origin, level } = resolveButtonLabels({
     agentId,
     config: resolvedConfig ?? liveConfig,
     fallbackConfig: liveConfig ?? start,
     values,
     providers,
+    origins,
   })
   return (
     <>
@@ -1249,12 +1275,15 @@ function AgentButtonLabel({
       <span className="min-w-0 truncate text-foreground" title={agentName(agentId, hostId)}>
         {agentName(agentId, hostId)}
       </span>
-      {shownModelName && (
-        <span className="min-w-0 shrink-100 truncate text-secondary" title={modelName ?? undefined}>
-          {shownModelName}
-        </span>
+      {modelName && (
+        <ModelWords
+          origin={origin}
+          name={modelName}
+          effort={level && levelName(level.value, level.name)}
+          className="mr-auto shrink-100 text-secondary"
+        />
       )}
-      {level && (
+      {!modelName && level && (
         <span className="shrink-0 text-secondary">{levelName(level.value, level.name)}</span>
       )}
     </>
@@ -1268,6 +1297,7 @@ function ModelButtonLabel({
   liveConfig,
   resolvedConfig,
   providers,
+  origins,
   hostId,
 }: {
   agentId: AgentId | null
@@ -1275,25 +1305,27 @@ function ModelButtonLabel({
   liveConfig?: readonly ConfigOption[]
   resolvedConfig?: readonly ConfigOption[]
   providers: readonly ModelProvider[]
+  origins: ReadonlyMap<string, ListedOrigin> | undefined
   hostId: string | null
 }) {
   const { t } = useTranslation('session')
   const levelName = useLevelName()
   const start = useStartConfig(agentId, values, hostId)
-  const { modelName, shownModelName, level } = resolveButtonLabels({
+  const { modelName, origin, level } = resolveButtonLabels({
     agentId,
     config: resolvedConfig ?? liveConfig,
     fallbackConfig: liveConfig ?? start,
     values,
     providers,
+    origins,
   })
   return (
-    <>
-      <span className="min-w-0 truncate text-secondary" title={modelName ?? undefined}>
-        {shownModelName ?? t('newSession.modelMenu.model')}
-      </span>
-      {level && <span className="shrink-0">{levelName(level.value, level.name)}</span>}
-    </>
+    <ModelWords
+      origin={origin}
+      name={modelName ?? t('newSession.modelMenu.model')}
+      effort={level && levelName(level.value, level.name)}
+      className="text-secondary"
+    />
   )
 }
 
@@ -1360,56 +1392,6 @@ function RailRow({
         limit && <UsageNote limits={limits} now={now} />
       )}
     </TabsTrigger>
-  )
-}
-
-/** The tightest window's pie and percentage, with every window in the tooltip. */
-function UsageNote({ limits, now }: { limits: AgentStatus['limits']; now: number }) {
-  const { t } = useTranslation('session')
-  const view = useLimitView()
-  const limit = tightestLimit(limits, now)
-  if (!limit) return null
-  const level = limitLevel(limit)
-  const percent = limitPercent(limit, view)
-  const current = limits.filter((l) => l.resetsAt === null || l.resetsAt > now)
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            className={cn(
-              'flex shrink-0 items-center gap-1.25 pl-2 text-xs tabular',
-              LIMIT_TEXT[level],
-            )}
-          />
-        }
-      >
-        <Ring look="pie" value={(percent ?? 0) / 100} size={12} className={LIMIT_STROKE[level]} />
-        {percent === null ? '—' : `${percent}%`}
-      </TooltipTrigger>
-      <TooltipContent side="right" className="flex flex-col items-start gap-0.5">
-        {current.map((l) => {
-          const reset = l.resetsAt && l.resetsAt > now ? planReset(l.resetsAt, now) : null
-          const shown = limitPercent(l, view)
-          const value =
-            shown === null
-              ? '—'
-              : t(
-                  view === 'left'
-                    ? 'newSession.agentMenu.valueLeft'
-                    : 'newSession.agentMenu.valueUsed',
-                  { percent: shown },
-                )
-          return (
-            <span key={l.window} className="tabular">
-              {reset
-                ? t('newSession.agentMenu.windowResets', { limit: limitLabel(l), value, reset })
-                : t('newSession.agentMenu.window', { limit: limitLabel(l), value })}
-            </span>
-          )
-        })}
-      </TooltipContent>
-    </Tooltip>
   )
 }
 
@@ -1729,12 +1711,20 @@ function Pane({
         </div>
       )}
       {!searching && !officialDisabled && (
-        <ModelsNeedSession
-          hostId={hostId}
-          status={status}
-          onLeave={onLeave}
-          className="mx-0.5 my-1 h-7 px-2 text-small"
-        />
+        <>
+          <ModelsNeedSession
+            hostId={hostId}
+            status={status}
+            onLeave={onLeave}
+            className="mx-0.5 my-1 h-7 px-2 text-small"
+          />
+          <ModelsWithheld
+            hostId={hostId}
+            status={status}
+            onLeave={onLeave}
+            className="mx-0.5 my-1 h-7 px-2 text-small"
+          />
+        </>
       )}
       {!searching && <ChooseModelsRows providers={cleared} hostId={hostId} onLeave={onLeave} />}
       {searching && groups.length === 0 && (
@@ -1867,7 +1857,7 @@ export function ModelGroup({
   if (!agent) return null
   const lists = agentLists(agent)
   const officialLists = officialAgentLists(agent)
-  const moreIndex = !searching && expanded ? group.items.findIndex(isMoreKey) : -1
+  const places = searching ? null : placesUnderHeadings(group.items, agent.origins, officialLists)
   const effectivePromoted = officialLists?.hasFavorites ? 0 : promotedCount
   const remainingMoreCount = Math.max(0, (officialLists?.more.length ?? 0) - effectivePromoted)
   return (
@@ -1878,10 +1868,13 @@ export function ModelGroup({
           {agent.name}
         </ComboboxLabel>
       ) : (
-        agent.model && <ComboboxLabel>{agent.model.name}</ComboboxLabel>
+        agent.model &&
+        !places?.get(group.items[0] ?? '')?.heading && (
+          <ComboboxLabel>{agent.model.name}</ComboboxLabel>
+        )
       )}
       <ComboboxCollection>
-        {(key: string, index: number) => {
+        {(key: string) => {
           if (isMoreKey(key)) {
             return <MoreRow key={key} value={key} count={remainingMoreCount} expanded={expanded} />
           }
@@ -1899,29 +1892,14 @@ export function ModelGroup({
           const decoded = decodeProviderModelChoice(read.value)
           const provider = decoded ? providerById?.get(decoded.providerId) : undefined
           const uses = read.isDefault ? defaultUses(read, lists.all) : null
-          const tip = uses ? tc('controls.defaultUses', { model: uses }) : read.choice.description
-          const prevKey = index > 0 ? group.items[index - 1] : undefined
-          const prevRead =
-            prevKey && !isMoreKey(prevKey)
-              ? lists.all.find((r) => r.value === parseItemKey(prevKey).model)
-              : undefined
-          // Expanded More models group by provider when the agent lists several, matching ModelMenu.
-          const groupedMore =
-            !decoded && moreIndex >= 0 && index > moreIndex && Boolean(officialLists?.several)
-          const showProviderHeading = decoded
-            ? !searching &&
-              Boolean(read.provider) &&
-              (!prevRead ||
-                decodeProviderModelChoice(prevRead.value) === null ||
-                prevRead.provider !== read.provider)
-            : groupedMore && Boolean(read.provider) && read.provider !== prevRead?.provider
-          const [prefix, rest] = decoded
-            ? [searching && read.provider ? `${read.provider} · ` : '', read.name]
-            : groupedMore
-              ? ['', read.name]
-              : splitChoiceName(read.choice)
+          const tip = uses
+            ? tc('controls.defaultUses', { model: nameWithUpstream({ ...read, name: uses }) })
+            : read.choice.description
+          const origin = agent.origins?.get(read.value)
+          const place = places?.get(key)
+          const words = place?.headed ? origin?.upstream : origin?.line
           const item = (
-            <Tooltip key={showProviderHeading ? undefined : key}>
+            <Tooltip key={place?.heading ? undefined : key}>
               <TooltipTrigger render={<ComboboxItem value={key} className="items-center" />}>
                 {decoded ? (
                   <ProviderModelMark
@@ -1936,7 +1914,8 @@ export function ModelGroup({
                 ) : (
                   <ModelMark read={read} agentId={agent.agentId} size={14} />
                 )}
-                <ChoiceName name={rest} prefix={prefix} className="flex-1 font-normal" />
+                <span className="min-w-0 flex-1 truncate">{nameParts(read).name}</span>
+                <UpstreamWord upstream={words} />
                 {read.value === lists.defaultValue && (
                   <span className="kettu-model-tag">{tc('controls.defaultTag')}</span>
                 )}
@@ -1944,16 +1923,16 @@ export function ModelGroup({
               {tip && <TooltipContent side="right">{tip}</TooltipContent>}
             </Tooltip>
           )
-          if (!showProviderHeading) return item
+          if (!place?.heading) return item
           return (
             <Fragment key={key}>
               <div
                 role="presentation"
-                data-provider-group={read.provider}
-                title={read.provider}
-                className="truncate px-2 pt-2 pb-0.5 text-[calc(10px*var(--ui-scale))] leading-4 font-medium tracking-[0.5px] text-muted-foreground uppercase"
+                data-provider-group={origin?.source}
+                title={place.heading}
+                className="flex h-6.5 items-center px-2 text-small font-medium text-muted-foreground"
               >
-                {read.provider}
+                <span className="truncate">{place.heading}</span>
               </div>
               {item}
             </Fragment>

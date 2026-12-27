@@ -6,7 +6,11 @@ import type { AppUpdater, CancellationToken, ProgressInfo, UpdateFileInfo } from
 import { parse as parseYaml } from 'yaml'
 import type { Platform } from '@shared/platform'
 import { localDay } from '@shared/remote/relay-report'
-import type { SettingsFile } from '@shared/settings'
+import {
+  effectiveDesktopCloudEnabled,
+  isOnboardingModeSelected,
+  type SettingsFile,
+} from '@shared/settings'
 import {
   GITHUB_RELEASES_LIST_API_URL,
   LOCAL_UPDATE_INITIATOR,
@@ -71,10 +75,12 @@ import {
   ChannelChecks,
   removeOwnPackage,
   settles,
+  SquirrelTracker,
   type ChannelCheck,
   type OwnPackage,
 } from './update-channel'
 import { CREATOR_DESKTOP } from '@shared/creator-settings'
+import { UpdateCheckScheduler } from './update-check-scheduler'
 import {
   clearUpdateHandoff,
   isSafeWindowsExecutableName,
@@ -551,13 +557,8 @@ export class Updater {
   /** Deduplicates concurrent `refreshConfirmation()` calls while preserving a follow-up pass. */
   private confirmationRefreshInFlight: Promise<UpdateStatus> | null = null
   private confirmationRefreshQueued = false
-  /**
-   * macOS: Squirrel.Mac preparing the update just downloaded. Until it has, a restart would install
-   * the update it prepared before, as electron-updater only knows that one was prepared.
-   */
-  private squirrelPreparing: Promise<void> | null = null
-  /** macOS: the version Squirrel.Mac was handed, which it installs on any quit from then on. */
-  private squirrelVersion: string | null = null
+  /** macOS: tracks the package handed to Squirrel.Mac, which it installs on any quit once prepared. */
+  private readonly squirrel = new SquirrelTracker(squirrel, log, SQUIRREL_PREPARE_MS)
   /** Active or most recently settled request id for remote/local update tracking. */
   private activeRequestId: string | null = null
   /** Initiator of the current or most recent update operation. */
@@ -608,6 +609,8 @@ export class Updater {
   private activeDownloadGeneration: number | null = null
   private activeDownloadId = 0
   private activeDownloadPromise: Promise<void> | null = null
+  private modeSelected: boolean
+  private readonly checkScheduler: UpdateCheckScheduler
 
   constructor(private readonly deps: UpdaterDeps) {
     const current = app.getVersion()
@@ -619,6 +622,18 @@ export class Updater {
     this.arch = deps.arch ?? process.arch
     this.now = deps.now ?? (() => Date.now())
     this.lastChannel = this.updateChannel()
+    this.modeSelected = this.isModeSelected()
+    this.checkScheduler = new UpdateCheckScheduler({
+      firstCheckMs: FIRST_CHECK_MS,
+      intervalMs: CHECK_INTERVAL_MS,
+      stableTryEvery: STABLE_TRY_EVERY,
+      isAllowed: () =>
+        !this.shuttingDown && this.status.state.kind !== 'off' && this.isModeSelected(),
+      isBeta: () => this.updateChannel() === 'beta',
+      isStableUpToDateToday: () => this.stableUpToDateToday() !== null,
+      shouldCheckStableTick: () => !this.stableCheckToday() || this.downloadFailed(),
+      runCheck: () => void this.automaticCheck(),
+    })
     const releaseNotesCachePath =
       deps.releaseNotesCachePath ?? join(app.getPath('userData'), RELEASE_NOTES_CACHE_FILE)
     this.releaseNotesCache = new ReleaseNotesCache(releaseNotesCachePath, {
@@ -691,17 +706,7 @@ export class Updater {
         }),
       )
     if (this.afterMove) void this.continueAfterMove()
-    setTimeout(() => {
-      if (!this.stableUpToDateToday()) void this.automaticCheck()
-      let looks = 0
-      setInterval(() => {
-        looks++
-        const due =
-          this.updateChannel() === 'beta' ||
-          (looks % STABLE_TRY_EVERY === 0 && (!this.stableCheckToday() || this.downloadFailed()))
-        if (due) void this.automaticCheck()
-      }, CHECK_INTERVAL_MS).unref()
-    }, FIRST_CHECK_MS).unref()
+    this.checkScheduler.schedule(false)
   }
 
   /**
@@ -709,6 +714,7 @@ export class Updater {
    * failed check leaves as it was. Resolves once it has finished.
    */
   async check(): Promise<UpdateStatus> {
+    if (!this.isModeSelected()) return this.status
     const { kind } = this.status.state
     if (kind === 'off' || kind === 'moving') return this.status
     if (kind === 'downloading' && this.downloadActive) return this.status
@@ -1567,7 +1573,7 @@ export class Updater {
     const pollState: 'unknown' | 'busy' | 'idle' =
       sessions === null || terminals === null
         ? 'unknown'
-        : sessions === 0 && terminals === 0 && kind === 'ready' && !this.squirrelPreparing
+        : sessions === 0 && terminals === 0 && kind === 'ready' && !this.squirrel.preparing
           ? 'idle'
           : 'busy'
 
@@ -2449,9 +2455,9 @@ export class Updater {
       app.quit()
       return
     }
-    if (this.squirrelPreparing) {
+    if (this.squirrel.preparing) {
       log.info('Waiting for Squirrel.Mac to prepare the update before restarting')
-      await this.squirrelPreparing
+      await this.squirrel.preparing
     }
     await this.flush()
     const targetVersion = this.targetVersion()
@@ -2518,6 +2524,16 @@ export class Updater {
   }
 
   /**
+   * Suppresses electron-updater's quit-time auto-install for a plain app restart so Restart Kettu
+   * neither silently installs a staged update nor collides with `app.relaunch()` on Windows/Linux.
+   */
+  skipInstallOnQuit(): void {
+    if (this.loadedUpdater) {
+      this.loadedUpdater.autoInstallOnAppQuit = false
+    }
+  }
+
+  /**
    * Records a Windows NSIS update handoff marker right before a normal clean quit when
    * `electron-updater` is configured to launch the downloaded installer on `app.quit()`.
    */
@@ -2555,35 +2571,13 @@ export class Updater {
 
   /** Follows Squirrel.Mac preparing the update just downloaded, which electron-updater asked for. */
   private followSquirrel(version: string): void {
-    const preparing = new Promise<void>((done) => {
-      const finish = (message: string): void => {
-        clearTimeout(timer)
-        squirrel.off('update-downloaded', prepared)
-        squirrel.off('error', failed)
-        log.info(message)
-        if (this.squirrelPreparing === preparing) this.squirrelPreparing = null
-        done()
-      }
-      const prepared = (): void => finish(`Squirrel.Mac prepared ${version}`)
-      // electron-updater reports the error itself.
-      const failed = (): void => {
-        if (this.squirrelVersion === version) this.squirrelVersion = null
-        finish(`Squirrel.Mac could not prepare ${version}`)
-      }
-      const timer = setTimeout(
-        () => finish(`Squirrel.Mac did not prepare ${version} in ${SQUIRREL_PREPARE_MS / 1000} s`),
-        SQUIRREL_PREPARE_MS,
-      )
-      squirrel.on('update-downloaded', prepared)
-      squirrel.on('error', failed)
-    })
-    this.squirrelPreparing = preparing
-    this.squirrelVersion = version
+    this.squirrel.follow(version, () => this.publish())
   }
 
   /** The system is shutting down, which could kill an installer halfway. */
   systemShutdown(): void {
     this.shuttingDown = true
+    this.checkScheduler.clear()
     this.clearConfirmationWatch()
     if (this.loadedUpdater) {
       this.loadedUpdater.autoInstallOnAppQuit = false
@@ -2598,6 +2592,10 @@ export class Updater {
   }
 
   settingsChanged(settings: SettingsFile, changed: Set<SettingsSection>): void {
+    const wasModeSelected = this.modeSelected
+    const nowModeSelected = isOnboardingModeSelected(settings.onboarding)
+    this.modeSelected = nowModeSelected
+
     let discarded = false
     if (changed.has('updates')) {
       const next: UpdateChannel = settings.updates.channel === 'beta' ? 'beta' : 'stable'
@@ -2607,10 +2605,18 @@ export class Updater {
         discarded = this.switchChannel(previous, next)
       }
     }
+    if (wasModeSelected && !nowModeSelected) {
+      this.checkScheduler.clear()
+      if (this.startedBy === 'auto' && this.downloadActive) this.cancel()
+    } else if (!wasModeSelected && nowModeSelected && this.started) {
+      this.checkScheduler.schedule(true)
+    }
     if (!this.updater) return
     void this.updater.then((updater) => {
       if (changed.has('proxy')) void this.applyProxy(updater, settings)
-      if (changed.has('updates') || changed.has('cloud')) this.sourceChanged()
+      if (changed.has('updates') || changed.has('cloud') || changed.has('onboarding')) {
+        this.sourceChanged()
+      }
       if (changed.has('updates') && !discarded) this.applyUpdateChoice(settings)
     })
   }
@@ -2679,7 +2685,7 @@ export class Updater {
     this.run = null
     this.foundRelease = null
     this.stagedChannel = null
-    this.squirrelPreparing = null
+    this.squirrel.discardPending()
     this.alreadyLaunchedInstaller = false
     if (this.loadedUpdater) {
       this.loadedUpdater.autoInstallOnAppQuit = false
@@ -2768,10 +2774,14 @@ export class Updater {
     return generated
   }
 
+  private isModeSelected(): boolean {
+    return isOnboardingModeSelected(this.deps.settings().onboarding)
+  }
+
   /** GitHub only, as chosen or because Kettu's services are off on this computer. */
   private sourceChoice(): SourceChoice {
-    const { cloud, updates } = this.deps.settings()
-    return cloud.enabled ? updates.source : 'github'
+    const settings = this.deps.settings()
+    return effectiveDesktopCloudEnabled(settings) ? settings.updates.source : 'github'
   }
 
   /**
@@ -2792,6 +2802,7 @@ export class Updater {
 
   /** Whether a version found downloads by itself, which a skipped one never does. */
   private autoDownload(settings: SettingsFile, version: string | null): boolean {
+    if (!isOnboardingModeSelected(settings.onboarding)) return false
     if (version && this.isSkipped(version)) return false
     const { automatic } = settings.updates
     // Where it is not installed, Squirrel.Mac must not even prepare it, as it installs what it
@@ -3070,6 +3081,10 @@ export class Updater {
         })
         autoUpdater.on('error', (error) => {
           if (this.downloadActive) return
+          if (this.squirrel.isDiscardedError(error)) {
+            log.debug(`Ignored Squirrel.Mac error from discarded update: ${errorMessage(error)}`)
+            return
+          }
           if (this.staleCheck()) return
           if (isCancellationError(error, this.CancellationError)) {
             log.debug(`Ignored updater cancellation error: ${errorMessage(error)}`)
@@ -3078,7 +3093,9 @@ export class Updater {
           if (this.checking === null) {
             const allowReadyError =
               this.status.state.kind === 'ready' &&
-              (this.squirrelPreparing !== null || this.restartingPhase)
+              (this.squirrel.preparing !== null ||
+                this.squirrel.isActiveError(error) ||
+                this.restartingPhase)
             if (!allowReadyError) {
               log.debug(`Ignored late updater error outside active step: ${errorMessage(error)}`)
               return
@@ -3120,6 +3137,7 @@ export class Updater {
   }
 
   private async automaticCheck(): Promise<void> {
+    if (!this.isModeSelected()) return
     if (this.deps.settings().updates.automatic === 'off') return
     const { kind } = this.status.state
     // A ready update is checked past too, so a newer release replaces it before the restart.
@@ -3589,6 +3607,9 @@ export class Updater {
     }
     let run = this.run.again()
     for (;;) {
+      if (!this.isModeSelected()) {
+        throw new Error('Update download deferred until onboarding mode is selected')
+      }
       // GitHub only, chosen since the check, sends nothing more to any other source.
       if (this.sourceChoice() === 'github' && !run.githubOnly) {
         run = SourceRun.githubOnly(run.stallMs)
@@ -3762,6 +3783,7 @@ export class Updater {
     else if (state.kind === 'error') phase = 'failed'
     else phase = state.kind
 
+    const discardedInstallsOnQuit = this.squirrel.discardedVersion(state)
     return {
       state: base.state,
       mode: base.mode,
@@ -3772,10 +3794,11 @@ export class Updater {
       dismissed: base.dismissed,
       skipped: this.skippedVersion(),
       ...(state.kind === 'ready' &&
-      state.version === this.squirrelVersion &&
+      state.version === this.squirrel.version &&
       this.isSkipped(state.version)
         ? { skippedInstallsOnQuit: true }
         : {}),
+      ...(discardedInstallsOnQuit ? { discardedInstallsOnQuit } : {}),
       restartWhenIdle: base.restartWhenIdle,
       phase,
       requestId: this.confirmation?.requestId ?? this.activeRequestId,

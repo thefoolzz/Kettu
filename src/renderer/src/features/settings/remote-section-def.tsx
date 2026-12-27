@@ -123,7 +123,7 @@ export function useRemoteSection(): SectionDef {
     enabled && discoverableReadOnly && hostKindKnown ? (
       <GroupNote>
         {t(
-          isWeb && isDaemon
+          isWeb && hostId === null && isDaemon
             ? hostName
               ? 'remote.cliGuide.discoverableWeb'
               : 'remote.cliGuide.discoverableWebGeneric'
@@ -244,6 +244,7 @@ export function useRemoteSection(): SectionDef {
             item: {
               name: t('remote.relay.overrides.name'),
               description: t('remote.relay.overrides.dialogDescription'),
+              keywords: t('remote.relay.overrides.keywords'),
             },
             group: relayGroup,
             here: true,

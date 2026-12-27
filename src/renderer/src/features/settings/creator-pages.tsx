@@ -29,13 +29,13 @@ function link(page: SectionDef): RowDef {
 }
 
 /** Keep nested pages mounted on their own routes: several load data only while active. */
-export function creatorPages(all: SectionDef[][]) {
+export function creatorPages(all: SectionDef[][], remote = false) {
   const source = all.flat()
   const pages = new Map<SettingsSection, SectionDef>()
   for (const section of source) {
     const id = section.id as SettingsSection
     const rows = section.rows.filter((row) => {
-      if (!creatorSetting(CATALOG[row.setting])) return false
+      if (!creatorSetting(CATALOG[row.setting], remote)) return false
       if (id === 'artifacts' && row.id === 'published-empty') return false
       return true
     })

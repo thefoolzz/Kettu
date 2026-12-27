@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-27",
+  "asOf": "2026-12-24",
   "context": {
     "abliterated-model": 262144,
     "abliterated-model-large": 1000000,
@@ -277,7 +277,7 @@
     "claude-opus-4.6:thinking:medium": 1000000,
     "claude-opus-4.7": 1000000,
     "claude-opus-4.8": 1000000,
-    "claude-opus-4.8-fast": 200000,
+    "claude-opus-4.8-fast": 1000000,
     "claude-opus-5": 1000000,
     "claude-opus-5-5": 1000000,
     "claude-opus-5-5-fast": 1000000,
@@ -417,7 +417,6 @@
     "custom": 128000,
     "cyber-v1": 1048576,
     "cyberheabsy": 1048576,
-    "cyberseek-1214": 1040000,
     "cydonia-24b-v4.1": 131072,
     "daisyrose-27b": 262144,
     "databricks-claude-fable-5": 1000000,
@@ -573,9 +572,8 @@
     "deepseek-v3.2-exp-thinking": 163840,
     "deepseek-v3.2-maas": 163840,
     "deepseek-v3.2-speciale": 128000,
-    "deepseek-v3.2-tee": 163840,
+    "deepseek-v3.2-tee": 131072,
     "deepseek-v3.2-thinking": 128000,
-    "deepseek-v3.2:tee": 163840,
     "deepseek-v3p1": 128000,
     "deepseek-v3p1-terminus": 128000,
     "deepseek-v3p2": 163840,
@@ -976,7 +974,7 @@
     "gemini-4-hydrogen:low-cost": 1048576,
     "gemini-4-neon": 1048576,
     "gemini-4-neon-cyber-permissive": 1048576,
-    "gemini-4-neon-fast": 1048576,
+    "gemini-4-neon-fast": 1000000,
     "gemini-4-neon:low-cost": 1048576,
     "gemini-carbon-latest": 1048576,
     "gemini-deep-research": 1048576,
@@ -1153,7 +1151,6 @@
     "glm-5-3-flash-uncensored": 1048576,
     "glm-5-4": 1048576,
     "glm-5-4-261123": 1048576,
-    "glm-5-4-abliterated": 1000000,
     "glm-5-code": 200000,
     "glm-5-fp8": 202752,
     "glm-5-free": 202752,
@@ -1172,7 +1169,7 @@
     "glm-5.2-caveman-ultra": 1000000,
     "glm-5.2-fast": 1000000,
     "glm-5.2-fast-preview": 1000000,
-    "glm-5.2-fp8": 1048576,
+    "glm-5.2-fp8": 1000000,
     "glm-5.2-honey": 1000000,
     "glm-5.2-honey-lite": 1000000,
     "glm-5.2-honey-ultra": 1000000,
@@ -1221,10 +1218,7 @@
     "glm-5.3:peft:262144:serving": 262144,
     "glm-5.3:tee": 1048576,
     "glm-5.4": 1000000,
-    "glm-5.4-abliterated": 1048576,
     "glm-5.4-economy": 1000000,
-    "glm-5.4-obliterated": 262144,
-    "glm-5.4-uncensored": 1048576,
     "glm-5.4:cloud": 1048576,
     "glm-5p1": 202752,
     "glm-5p1-fast": 202800,
@@ -1245,7 +1239,6 @@
     "glm-5p3-spot": 1048576,
     "glm-5p3-us": 1048576,
     "glm-5p3-us-spot": 1048576,
-    "glm-5p4": 1048576,
     "glm-5v-turbo": 202752,
     "glm-fast-latest": 1048576,
     "glm-flash-latest": 1048576,
@@ -1409,7 +1402,6 @@
     "gpt-5.6-luna": 1050000,
     "gpt-5.6-luna-fast": 1050000,
     "gpt-5.6-luna-pro": 1050000,
-    "gpt-5.6-luna:low-cost": 271999,
     "gpt-5.6-sol": 1050000,
     "gpt-5.6-sol-disc": 1050000,
     "gpt-5.6-sol-fast": 1050000,
@@ -1481,11 +1473,9 @@
     "gpt-oss-120b-cs": 128000,
     "gpt-oss-120b-maas": 131072,
     "gpt-oss-120b-mxfp-gguf": 131072,
-    "gpt-oss-120b-tee": 131072,
     "gpt-oss-120b-turbo": 131072,
     "gpt-oss-120b-ultra": 131072,
     "gpt-oss-120b:peft:131072": 131072,
-    "gpt-oss-120b:tee": 131072,
     "gpt-oss-20b": 131072,
     "gpt-oss-20b-maas": 131072,
     "gpt-oss-20b-mxfp4-gguf": 131072,
@@ -1632,17 +1622,12 @@
     "hy3-preview": 262144,
     "hy3-preview-free": 256000,
     "hy4": 1048576,
-    "hy4-1-flash": 1048576,
     "hy4-flash": 1048576,
     "hy4-flash-fp8": 1048576,
     "hy4-flash-free": 1048576,
     "hy4-flash-spot": 524288,
     "hy4-preview": 1048576,
     "hy4.1-flash": 1048576,
-    "hy4.1-flash-abliterated": 1048576,
-    "hy4.1-flash-tee": 1048576,
-    "hy4.1-flash:tee": 1048576,
-    "hy4p1-flash": 524288,
     "hydra-1-flash": 1048576,
     "ibm-granite-micro": 131000,
     "iceman-contributor-free": 1048576,
@@ -1672,7 +1657,7 @@
     "inkling-2-small:peft:262144:serving": 262144,
     "inkling-2-small:tee": 524288,
     "inkling-nvfp4": 1048576,
-    "inkling-small": 1000000,
+    "inkling-small": 524288,
     "inkling-small:peft:262144": 262144,
     "intellect-4": 1048576,
     "interfaze-beta": 1000000,
@@ -1755,7 +1740,6 @@
     "kimi-k3-1-pro-261024": 1048576,
     "kimi-k3-1-pro-abliterated": 1048576,
     "kimi-k3-1-pro-highspeed": 1048576,
-    "kimi-k3-2-flash": 1000000,
     "kimi-k3-fast": 1048576,
     "kimi-k3-fast-api": 1000000,
     "kimi-k3-spot": 1048576,
@@ -1772,19 +1756,20 @@
     "kimi-k3.1-pro-honey": 1048576,
     "kimi-k3.1-pro-obliterated": 1000000,
     "kimi-k3.1-pro-prime": 1048576,
-    "kimi-k3.1-pro-tee": 1048576,
     "kimi-k3.1-pro-uncensored": 1048576,
-    "kimi-k3.1-pro-us": 1048576,
+    "kimi-k3.1-pro-us": 770000,
     "kimi-k3.1-pro:cloud": 1048576,
     "kimi-k3.1-pro:peft:262144": 262144,
     "kimi-k3.1-pro:tee": 1048576,
     "kimi-k3.2-flash": 1048576,
+    "kimi-k3:tee": 1048576,
     "kimi-k3p1-pro": 1048576,
     "kimi-k3p1-pro-spot": 1048576,
     "kimi-k3p1-pro-ultrafast": 1048576,
     "kimi-k3p1-pro-us": 1048576,
     "kimi-k3p1-pro-us-spot": 1048576,
     "kimi-latest": 1048576,
+    "kimi-latest:tee": 1048576,
     "kimi-pro-latest": 1048576,
     "kimi-pro-latest:tee": 1048576,
     "kloker": 200000,
@@ -1810,7 +1795,6 @@
     "laguna-s-2.1-free": 256000,
     "laguna-xs-2.1": 262144,
     "large": 1048576,
-    "laser-blue": 1048576,
     "learnlm-1.5-pro-experimental": 32767,
     "lfm-2.5-24b-a2b": 128000,
     "lfm-3-1.7b": 262144,
@@ -1835,7 +1819,6 @@
     "ling-3.1-flash-free": 262144,
     "ling-3.2-air": 262144,
     "ling-3.2-flash": 262144,
-    "ling-3.3-flash": 262144,
     "ling-flash-2.0": 131000,
     "lingsante-3.1-air-vl": 131072,
     "ll-alpha-free": 262144,
@@ -1989,9 +1972,7 @@
     "macaron-v1-venti": 1048576,
     "macaron-v1.1-coding-venti": 1048576,
     "macaron-v1.1-venti": 1048576,
-    "macaron-v1.1-venti-max": 1048576,
     "macaron-v1.1-venti-pro": 1048576,
-    "macaron-v1.1-venti-ultra": 1048576,
     "magibu-11b-v8": 8192,
     "magistral-medium": 128000,
     "magistral-medium-latest": 262144,
@@ -2156,7 +2137,6 @@
     "mistral-5-0-nano": 1048576,
     "mistral-5-flash": 1048576,
     "mistral-5-nano": 1048576,
-    "mistral-5-nano-abliterated": 1048576,
     "mistral-7b": 32768,
     "mistral-7b-instruct": 4096,
     "mistral-7b-instruct-4k": 32768,
@@ -2170,7 +2150,7 @@
     "mistral-7b-v0.3": 32768,
     "mistral-7b-v0p2": 32768,
     "mistral-code-agent-latest": 262144,
-    "mistral-code-fim-latest": 256000,
+    "mistral-code-fim-latest": 128000,
     "mistral-code-latest": 256000,
     "mistral-large": 32000,
     "mistral-large-2402": 32000,
@@ -2197,9 +2177,7 @@
     "mistral-medium-latest": 262144,
     "mistral-nemo": 131072,
     "mistral-nemo-base-2407": 128000,
-    "mistral-nemo-instruct-2407": 131072,
-    "mistral-nemo-instruct-2407-tee": 131072,
-    "mistral-nemo:tee": 131072,
+    "mistral-nemo-instruct-2407": 128000,
     "mistral-saba-24b": 32768,
     "mistral-small": 262144,
     "mistral-small-24b-instruct-2501": 32768,
@@ -2270,7 +2248,6 @@
     "morph-glm52-744b": 1048576,
     "morph-glm53-744b": 1048576,
     "morph-glm53flash": 1048576,
-    "morph-glm54": 1048576,
     "morph-kimik3": 1048576,
     "morph-kimik3-fast": 1048576,
     "morph-kimik31": 1048576,
@@ -2292,9 +2269,6 @@
     "muse-glimmer-1-5-30b": 1048576,
     "muse-glimmer-1.5": 1048576,
     "muse-glimmer-1.5-30b": 1048576,
-    "muse-glimmer-1.5-30b-tee": 1048576,
-    "muse-glimmer-1.5-abliterated": 262144,
-    "muse-glimmer-1.5:tee": 1048576,
     "muse-glimmer-30b": 131072,
     "muse-glimmer-30b-tr": 131072,
     "muse-spark-1-1": 1048576,
@@ -2405,6 +2379,7 @@
     "nvidia-nemotron-3-5-lightning-30b-a3b": 262144,
     "nvidia-nemotron-3-5-super-vl-120b-a12b": 262144,
     "nvidia-nemotron-3-nano-30b-a3b": 262144,
+    "nvidia-nemotron-3-nano-30b-a3b-bf16": 262144,
     "nvidia-nemotron-3-nano-30b-a3b-fp8": 1000000,
     "nvidia-nemotron-3-super-120b-a12b": 262144,
     "nvidia-nemotron-3-super-120b-a12b-bf16": 65536,
@@ -2444,12 +2419,11 @@
     "o3-pro": 200000,
     "o4-mini": 200000,
     "o4-mini-deep-research": 200000,
-    "oathbreaker-deepseek-v4.1-flash": 1048576,
-    "oathbreaker-deepseek-v4.1-flash-1214": 1048576,
-    "oathbreaker-deepseek-v4.1-flash-fast": 1048576,
+    "oathbreaker-deepseek-v4.1-flash": 524288,
+    "oathbreaker-deepseek-v4.1-flash-1214": 524288,
+    "oathbreaker-deepseek-v4.1-flash-fast": 524288,
     "oathbreaker-glm-5.3": 1048576,
     "oathbreaker-glm-5.3-flash": 1048576,
-    "oathbreaker-glm-5.4": 1048576,
     "oathbreaker-kimi-k3.1-pro": 524288,
     "oathbreaker-qwen4-35b-a3b": 524288,
     "obliteratus-kimi-k3-1-pro": 1000000,
@@ -2747,8 +2721,6 @@
     "qwen3-30b-a3b-fp8": 32768,
     "qwen3-30b-a3b-instruct": 262144,
     "qwen3-30b-a3b-instruct-2507": 262144,
-    "qwen3-30b-a3b-instruct-2507-tee": 262144,
-    "qwen3-30b-a3b-instruct-2507:tee": 262144,
     "qwen3-30b-a3b-thinking-2507": 262144,
     "qwen3-32b": 40960,
     "qwen3-32b-fp8": 40960,
@@ -2808,8 +2780,6 @@
     "qwen3-coder-next": 262144,
     "qwen3-coder-next-fp8": 262144,
     "qwen3-coder-next-fp8-no-thinking": 260000,
-    "qwen3-coder-next-tee": 262144,
-    "qwen3-coder-next:tee": 262144,
     "qwen3-coder-plus": 997952,
     "qwen3-coder:30b": 262144,
     "qwen3-coder:480b-cloud": 262144,
@@ -2834,8 +2804,6 @@
     "qwen3-vl-235b-a22b-thinking": 131072,
     "qwen3-vl-30b-a3b": 131072,
     "qwen3-vl-30b-a3b-instruct": 262144,
-    "qwen3-vl-30b-a3b-instruct-tee": 262144,
-    "qwen3-vl-30b-a3b-instruct:tee": 262144,
     "qwen3-vl-30b-a3b-thinking": 262144,
     "qwen3-vl-32b-instruct": 131072,
     "qwen3-vl-32b-thinking": 131072,
@@ -3102,10 +3070,9 @@
     "umans-deepseek-v4.1-flash": 1048576,
     "umans-deepseek-v4.1-flash-1017": 1048576,
     "umans-ergo": 1048576,
-    "umans-flash": 1048576,
+    "umans-flash": 262144,
     "umans-glm-5.3": 1048576,
     "umans-glm-5.3-flash": 1048576,
-    "umans-glm-5.4": 1048576,
     "umans-kimi-k3": 1048576,
     "umans-kimi-k3.1-pro": 1048576,
     "umans-qwen3.6-35b-a3b": 262144,
@@ -3288,6 +3255,4376 @@
     "zdev": 1000000,
     "zdr": 1000000,
     "zephyr-7b-beta": 32768
+  },
+  "models": {
+    "c4ai-aya-expanse-32b": {
+      "price": {
+        "input": 0.5,
+        "output": 1.5
+      },
+      "maxOutput": 4000,
+      "reasoning": false,
+      "images": false
+    },
+    "c4ai-aya-vision-32b": {
+      "maxOutput": 4000,
+      "reasoning": false,
+      "images": true
+    },
+    "chat-latest": {
+      "price": {
+        "input": 5,
+        "output": 30,
+        "cacheRead": 0.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "claude-fable-5": {
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1,
+        "cacheWrite": 12.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-fable-5-1": {
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 0.25,
+        "cacheWrite": 12.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-fable-5-2": {
+      "price": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.2,
+        "cacheWrite": 10
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-haiku-4-5": {
+      "price": {
+        "input": 1,
+        "output": 5,
+        "cacheRead": 0.1,
+        "cacheWrite": 1.25
+      },
+      "maxOutput": 64000,
+      "reasoning": true,
+      "images": true
+    },
+    "claude-haiku-5-5": {
+      "price": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-mythos-5": {
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1,
+        "cacheWrite": 12.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "claude-mythos-5-1": {
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 0.25,
+        "cacheWrite": 12.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "claude-mythos-5-2": {
+      "price": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.2,
+        "cacheWrite": 10
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "claude-mythos-preview": {
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1,
+        "cacheWrite": 12.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "claude-opus-4-5": {
+      "price": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "maxOutput": 64000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "claude-opus-4-6": {
+      "price": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-opus-4-7": {
+      "price": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-opus-4-8": {
+      "price": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-opus-5": {
+      "price": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-opus-5-5": {
+      "price": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-opus-5-6": {
+      "price": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-sonnet-4-5": {
+      "price": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 3.75
+      },
+      "maxOutput": 64000,
+      "reasoning": true,
+      "images": true
+    },
+    "claude-sonnet-4-6": {
+      "price": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 3.75
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-sonnet-5": {
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-sonnet-5-5": {
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "claude-sonnet-5-6": {
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "codestral-2508": {
+      "price": {
+        "input": 0.3,
+        "output": 0.9,
+        "cacheRead": 0.03
+      },
+      "maxOutput": 8192,
+      "reasoning": false,
+      "images": false
+    },
+    "codestral-latest": {
+      "price": {
+        "input": 0.3,
+        "output": 0.9,
+        "cacheRead": 0.03
+      },
+      "maxOutput": 4096,
+      "reasoning": false,
+      "images": false
+    },
+    "codestral-mamba-latest": {
+      "price": {
+        "input": 0.25,
+        "output": 0.25,
+        "cacheRead": 0.025
+      },
+      "maxOutput": 256000
+    },
+    "command-a-03-2025": {
+      "price": {
+        "input": 2.5,
+        "output": 10
+      },
+      "maxOutput": 8000,
+      "reasoning": false,
+      "images": false
+    },
+    "command-a-plus-05-2026": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 64000,
+      "reasoning": true,
+      "images": true
+    },
+    "command-a-reasoning-08-2025": {
+      "price": {
+        "input": 2.5,
+        "output": 10
+      },
+      "maxOutput": 32000,
+      "reasoning": true,
+      "images": false
+    },
+    "command-a-translate-08-2025": {
+      "price": {
+        "input": 2.5,
+        "output": 10
+      },
+      "maxOutput": 8000,
+      "reasoning": false,
+      "images": false
+    },
+    "command-a-vision-07-2025": {
+      "price": {
+        "input": 2.5,
+        "output": 10
+      },
+      "maxOutput": 8000,
+      "reasoning": false,
+      "images": true
+    },
+    "command-r-08-2024": {
+      "price": {
+        "input": 0.15,
+        "output": 0.6
+      },
+      "maxOutput": 4000,
+      "reasoning": false,
+      "images": false
+    },
+    "command-r-plus-08-2024": {
+      "price": {
+        "input": 2.5,
+        "output": 10
+      },
+      "maxOutput": 4000,
+      "reasoning": false,
+      "images": false
+    },
+    "command-r7b-12-2024": {
+      "price": {
+        "input": 0.0375,
+        "output": 0.15
+      },
+      "maxOutput": 4000,
+      "reasoning": false,
+      "images": false
+    },
+    "command-r7b-arabic-02-2025": {
+      "price": {
+        "input": 0.0375,
+        "output": 0.15
+      },
+      "maxOutput": 4000,
+      "reasoning": false,
+      "images": false
+    },
+    "computer-use-preview": {
+      "price": {
+        "input": 3,
+        "output": 12
+      },
+      "maxOutput": 1024,
+      "reasoning": true,
+      "images": true
+    },
+    "daybreak-blue-latest": {
+      "price": {
+        "input": 5,
+        "output": 30,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "daybreak-red-latest": {
+      "price": {
+        "input": 12.5,
+        "output": 75,
+        "cacheRead": 1.25,
+        "cacheWrite": 15.625
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "deep-research-max-preview-04-2026": {
+      "price": {
+        "input": 2,
+        "output": 12,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "deep-research-preview-04-2026": {
+      "price": {
+        "input": 2,
+        "output": 12,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "deep-research-pro-preview-12-2025": {
+      "price": {
+        "input": 2,
+        "output": 12
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "deepseek-chat": {
+      "price": {
+        "input": 0.28,
+        "output": 0.42,
+        "cacheRead": 0.028
+      },
+      "maxOutput": 8192
+    },
+    "deepseek-coder": {
+      "price": {
+        "input": 0.14,
+        "output": 0.28,
+        "cacheRead": 0.014
+      },
+      "maxOutput": 4096
+    },
+    "deepseek-flash": {
+      "price": {
+        "input": 0.15,
+        "output": 0.6,
+        "cacheRead": 0.003
+      },
+      "maxOutput": 393216,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "deepseek-r1": {
+      "price": {
+        "input": 0.55,
+        "output": 2.19,
+        "cacheRead": 0.14
+      },
+      "maxOutput": 8192,
+      "reasoning": true
+    },
+    "deepseek-reasoner": {
+      "price": {
+        "input": 0.28,
+        "output": 0.42,
+        "cacheRead": 0.028
+      },
+      "maxOutput": 65536,
+      "reasoning": true
+    },
+    "deepseek-v3": {
+      "price": {
+        "input": 0.27,
+        "output": 1.1,
+        "cacheRead": 0.07
+      },
+      "maxOutput": 8192
+    },
+    "deepseek-v3.2": {
+      "price": {
+        "input": 0.28,
+        "output": 0.4,
+        "cacheRead": 0.028
+      },
+      "maxOutput": 163840,
+      "reasoning": true
+    },
+    "deepseek-v4-1-flash-1017": {
+      "price": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.007
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": true
+    },
+    "deepseek-v4-1-flash-1214": {
+      "price": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.007
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": true
+    },
+    "deepseek-v4-flash": {
+      "price": {
+        "input": 0.15,
+        "output": 0.6,
+        "cacheRead": 0.003
+      },
+      "maxOutput": 393216,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "deepseek-v4-flash-vision-exp": {
+      "price": {
+        "input": 0.15,
+        "output": 0.6,
+        "cacheRead": 0.003
+      },
+      "maxOutput": 393216,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "deepseek-v4-pro": {
+      "price": {
+        "input": 0.66,
+        "output": 1.98,
+        "cacheRead": 0.022
+      },
+      "maxOutput": 393216,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": false
+    },
+    "devstral-latest": {
+      "price": {
+        "input": 0.4,
+        "output": 2,
+        "cacheRead": 0.04
+      },
+      "maxOutput": 256000,
+      "reasoning": true
+    },
+    "devstral-medium-latest": {
+      "price": {
+        "input": 0.4,
+        "output": 2,
+        "cacheRead": 0.04
+      },
+      "maxOutput": 256000,
+      "reasoning": true
+    },
+    "devstral-small-latest": {
+      "price": {
+        "input": 0.1,
+        "output": 0.3,
+        "cacheRead": 0.01
+      },
+      "maxOutput": 256000,
+      "reasoning": true
+    },
+    "ft:gpt-3.5-turbo": {
+      "price": {
+        "input": 3,
+        "output": 6
+      },
+      "maxOutput": 4096
+    },
+    "ft:gpt-3.5-turbo-0125": {
+      "price": {
+        "input": 3,
+        "output": 6
+      },
+      "maxOutput": 4096
+    },
+    "ft:gpt-3.5-turbo-0613": {
+      "price": {
+        "input": 3,
+        "output": 6
+      },
+      "maxOutput": 4096
+    },
+    "ft:gpt-3.5-turbo-1106": {
+      "price": {
+        "input": 3,
+        "output": 6
+      },
+      "maxOutput": 4096
+    },
+    "ft:gpt-4-0613": {
+      "price": {
+        "input": 30,
+        "output": 60
+      },
+      "maxOutput": 4096
+    },
+    "ft:gpt-4.1": {
+      "price": {
+        "input": 3,
+        "output": 12,
+        "cacheRead": 0.75
+      },
+      "maxOutput": 32768
+    },
+    "ft:gpt-4.1-mini": {
+      "price": {
+        "input": 0.8,
+        "output": 3.2,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 32768
+    },
+    "ft:gpt-4.1-nano": {
+      "price": {
+        "input": 0.2,
+        "output": 0.8,
+        "cacheRead": 0.05
+      },
+      "maxOutput": 32768
+    },
+    "ft:gpt-4o": {
+      "price": {
+        "input": 3.75,
+        "output": 15,
+        "cacheRead": 1.875
+      },
+      "maxOutput": 16384,
+      "images": true
+    },
+    "ft:gpt-4o-mini": {
+      "price": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 16384
+    },
+    "ft:o4-mini": {
+      "price": {
+        "input": 4,
+        "output": 16,
+        "cacheRead": 1
+      },
+      "maxOutput": 100000,
+      "reasoning": true
+    },
+    "gemini-2.5-computer-use-preview-10-2025": {
+      "price": {
+        "input": 1.25,
+        "output": 10
+      },
+      "maxOutput": 64000,
+      "reasoning": true,
+      "images": true
+    },
+    "gemini-2.5-flash": {
+      "price": {
+        "input": 0.3,
+        "output": 2.5,
+        "cacheRead": 0.03
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "gemini-2.5-flash-lite": {
+      "price": {
+        "input": 0.1,
+        "output": 0.4,
+        "cacheRead": 0.01
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "gemini-2.5-pro": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "gemini-3-flash-preview": {
+      "price": {
+        "input": 0.5,
+        "output": 3,
+        "cacheRead": 0.05
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-3.1-flash-lite": {
+      "price": {
+        "input": 0.25,
+        "output": 1.5,
+        "cacheRead": 0.025
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-3.1-flash-lite-preview": {
+      "price": {
+        "input": 0.25,
+        "output": 1.5,
+        "cacheRead": 0.025
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "gemini-3.1-flash-live-preview": {
+      "price": {
+        "input": 0.75,
+        "output": 4.5
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-3.1-pro-preview": {
+      "price": {
+        "input": 2,
+        "output": 12,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-3.1-pro-preview-customtools": {
+      "price": {
+        "input": 2,
+        "output": 12,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-3.5-flash": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-3.5-flash-lite": {
+      "price": {
+        "input": 0.3,
+        "output": 2.5,
+        "cacheRead": 0.03
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-3.5-live-translate-preview": {
+      "price": {
+        "input": 3.5,
+        "output": 21
+      },
+      "maxOutput": 16384,
+      "reasoning": false,
+      "images": false
+    },
+    "gemini-3.6-flash": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-3.7-flash": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-3.8-flash": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-4-argon": {
+      "price": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 32768,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-4-carbon": {
+      "price": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-4-hydrogen": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.075
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gemini-4-neon": {
+      "price": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gemini-exp-1114": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 8192,
+      "images": true
+    },
+    "gemini-exp-1206": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 8192,
+      "images": true
+    },
+    "gemini-flash-latest": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-flash-lite-latest": {
+      "price": {
+        "input": 0.3,
+        "output": 2.5,
+        "cacheRead": 0.03
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-gemma-2-27b-it": {
+      "price": {
+        "input": 0.35,
+        "output": 1.05
+      },
+      "maxOutput": 8192,
+      "images": true
+    },
+    "gemini-gemma-2-9b-it": {
+      "price": {
+        "input": 0.35,
+        "output": 1.05
+      },
+      "maxOutput": 8192,
+      "images": true
+    },
+    "gemini-helium": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.075
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gemini-omni-1.1-flash": {
+      "price": {
+        "input": 1.5,
+        "output": 9
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "gemini-omni-1.2-flash": {
+      "price": {
+        "input": 1.5,
+        "output": 9
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "gemini-omni-flash-preview": {
+      "price": {
+        "input": 1.5,
+        "output": 9
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "gemini-pro-latest": {
+      "price": {
+        "input": 2,
+        "output": 12,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gemini-robotics-er-2-preview": {
+      "price": {
+        "input": 1,
+        "output": 5,
+        "cacheRead": 0.1
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "gemini-robotics-er-2-streaming-preview": {
+      "price": {
+        "input": 1,
+        "output": 5
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "gemma-3-27b-it": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 8192,
+      "images": true
+    },
+    "gemma-4-26b-a4b-it": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 32768,
+      "reasoning": true,
+      "images": true
+    },
+    "gemma-4-31b-it": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 32768,
+      "reasoning": true,
+      "images": true
+    },
+    "genie-4": {
+      "price": {
+        "input": 1.5,
+        "output": 9
+      },
+      "maxOutput": 65536,
+      "images": true
+    },
+    "glm-4-32b-0414-128k": {
+      "price": {
+        "input": 0.1,
+        "output": 0.1
+      },
+      "maxOutput": 16384,
+      "reasoning": false,
+      "images": false
+    },
+    "glm-4.5": {
+      "price": {
+        "input": 0.6,
+        "output": 2.2,
+        "cacheRead": 0.11
+      },
+      "maxOutput": 98304,
+      "reasoning": true,
+      "images": false
+    },
+    "glm-4.5-air": {
+      "price": {
+        "input": 0.2,
+        "output": 1.1,
+        "cacheRead": 0.03
+      },
+      "maxOutput": 98304,
+      "reasoning": true,
+      "images": false
+    },
+    "glm-4.5-airx": {
+      "price": {
+        "input": 1.1,
+        "output": 4.5
+      },
+      "maxOutput": 32000
+    },
+    "glm-4.5-flash": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 98304,
+      "reasoning": true,
+      "images": false
+    },
+    "glm-4.5-x": {
+      "price": {
+        "input": 2.2,
+        "output": 8.9
+      },
+      "maxOutput": 32000
+    },
+    "glm-4.5v": {
+      "price": {
+        "input": 0.6,
+        "output": 1.8,
+        "cacheRead": 0.11
+      },
+      "maxOutput": 16384,
+      "reasoning": true,
+      "images": true
+    },
+    "glm-4.6": {
+      "price": {
+        "input": 0.6,
+        "output": 2.2,
+        "cacheRead": 0.11
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "glm-4.6v": {
+      "price": {
+        "input": 0.3,
+        "output": 0.9,
+        "cacheRead": 0.05
+      },
+      "maxOutput": 32768,
+      "reasoning": true,
+      "images": true
+    },
+    "glm-4.6v-flash": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 32768,
+      "reasoning": true,
+      "images": true
+    },
+    "glm-4.7": {
+      "price": {
+        "input": 0.6,
+        "output": 2.2,
+        "cacheRead": 0.11
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "glm-4.7-flash": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "glm-4.7-flashx": {
+      "price": {
+        "input": 0.07,
+        "output": 0.4,
+        "cacheRead": 0.01
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "glm-5": {
+      "price": {
+        "input": 1,
+        "output": 3.2,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "glm-5-2": {
+      "price": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.14
+      },
+      "maxOutput": 131072,
+      "reasoning": true
+    },
+    "glm-5-code": {
+      "price": {
+        "input": 1.2,
+        "output": 5,
+        "cacheRead": 0.3
+      },
+      "maxOutput": 128000,
+      "reasoning": true
+    },
+    "glm-5-latest": {
+      "price": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.14
+      },
+      "maxOutput": 131072
+    },
+    "glm-5-turbo": {
+      "price": {
+        "input": 1.2,
+        "output": 4,
+        "cacheRead": 0.24
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "glm-5.1": {
+      "price": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "glm-5.2": {
+      "price": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "high",
+        "max"
+      ],
+      "images": false
+    },
+    "glm-5.3": {
+      "price": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": false
+    },
+    "glm-5.3-flash": {
+      "price": {
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.03
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "glm-5.3-flashx": {
+      "price": {
+        "input": 0.37,
+        "output": 1.25,
+        "cacheRead": 0.075
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "glm-5.3-flashx-legal": {
+      "price": {
+        "input": 0.37,
+        "output": 1.25,
+        "cacheRead": 0.075
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "glm-5.4": {
+      "price": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "glm-5v-turbo": {
+      "price": {
+        "input": 1.2,
+        "output": 4,
+        "cacheRead": 0.24
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-3.5-turbo": {
+      "price": {
+        "input": 0.5,
+        "output": 1.5
+      },
+      "maxOutput": 4096
+    },
+    "gpt-3.5-turbo-0125": {
+      "price": {
+        "input": 0.5,
+        "output": 1.5
+      },
+      "maxOutput": 4096
+    },
+    "gpt-3.5-turbo-1106": {
+      "price": {
+        "input": 1,
+        "output": 2
+      },
+      "maxOutput": 4096
+    },
+    "gpt-3.5-turbo-16k": {
+      "price": {
+        "input": 3,
+        "output": 4
+      },
+      "maxOutput": 4096
+    },
+    "gpt-4": {
+      "price": {
+        "input": 30,
+        "output": 60
+      },
+      "maxOutput": 4096
+    },
+    "gpt-4-0613": {
+      "price": {
+        "input": 30,
+        "output": 60
+      },
+      "maxOutput": 4096
+    },
+    "gpt-4-1106-preview": {
+      "price": {
+        "input": 10,
+        "output": 30
+      },
+      "maxOutput": 4096
+    },
+    "gpt-4-turbo": {
+      "price": {
+        "input": 10,
+        "output": 30
+      },
+      "maxOutput": 4096,
+      "images": true
+    },
+    "gpt-4.1": {
+      "price": {
+        "input": 2,
+        "output": 8,
+        "cacheRead": 0.5
+      },
+      "maxOutput": 32768,
+      "reasoning": false,
+      "images": true
+    },
+    "gpt-4.1-mini": {
+      "price": {
+        "input": 0.4,
+        "output": 1.6,
+        "cacheRead": 0.1
+      },
+      "maxOutput": 32768,
+      "reasoning": false,
+      "images": true
+    },
+    "gpt-4.1-nano": {
+      "price": {
+        "input": 0.1,
+        "output": 0.4,
+        "cacheRead": 0.025
+      },
+      "maxOutput": 32768,
+      "images": true
+    },
+    "gpt-4o": {
+      "price": {
+        "input": 2.5,
+        "output": 10,
+        "cacheRead": 1.25
+      },
+      "maxOutput": 16384,
+      "reasoning": false,
+      "images": true
+    },
+    "gpt-4o-mini": {
+      "price": {
+        "input": 0.15,
+        "output": 0.6,
+        "cacheRead": 0.075
+      },
+      "maxOutput": 16384,
+      "reasoning": false,
+      "images": true
+    },
+    "gpt-4o-mini-search-preview": {
+      "price": {
+        "input": 0.15,
+        "output": 0.6,
+        "cacheRead": 0.075
+      },
+      "maxOutput": 16384,
+      "images": true
+    },
+    "gpt-4o-search-preview": {
+      "price": {
+        "input": 2.5,
+        "output": 10,
+        "cacheRead": 1.25
+      },
+      "maxOutput": 16384,
+      "images": true
+    },
+    "gpt-5": {
+      "price": {
+        "input": 1.25,
+        "output": 10,
+        "cacheRead": 0.125
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5-chat": {
+      "price": {
+        "input": 1.25,
+        "output": 10,
+        "cacheRead": 0.125
+      },
+      "maxOutput": 16384,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5-chat-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 10,
+        "cacheRead": 0.125
+      },
+      "maxOutput": 16384,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5-codex": {
+      "price": {
+        "input": 1.25,
+        "output": 10,
+        "cacheRead": 0.125
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5-mini": {
+      "price": {
+        "input": 0.25,
+        "output": 2,
+        "cacheRead": 0.025
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5-nano": {
+      "price": {
+        "input": 0.05,
+        "output": 0.4,
+        "cacheRead": 0.005
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5-pro": {
+      "price": {
+        "input": 15,
+        "output": 120
+      },
+      "maxOutput": 272000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5-search-api": {
+      "price": {
+        "input": 1.25,
+        "output": 10,
+        "cacheRead": 0.125
+      },
+      "maxOutput": 128000,
+      "images": true
+    },
+    "gpt-5.1": {
+      "price": {
+        "input": 1.25,
+        "output": 10,
+        "cacheRead": 0.125
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "gpt-5.1-chat-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 10,
+        "cacheRead": 0.125
+      },
+      "maxOutput": 16384,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5.1-codex": {
+      "price": {
+        "input": 1.25,
+        "output": 10,
+        "cacheRead": 0.125
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5.1-codex-max": {
+      "price": {
+        "input": 1.25,
+        "output": 10,
+        "cacheRead": 0.125
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5.1-codex-mini": {
+      "price": {
+        "input": 0.25,
+        "output": 2,
+        "cacheRead": 0.025
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5.2": {
+      "price": {
+        "input": 1.75,
+        "output": 14,
+        "cacheRead": 0.175
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gpt-5.2-chat-latest": {
+      "price": {
+        "input": 1.75,
+        "output": 14,
+        "cacheRead": 0.175
+      },
+      "maxOutput": 16384,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5.2-codex": {
+      "price": {
+        "input": 1.75,
+        "output": 14,
+        "cacheRead": 0.175
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5.2-pro": {
+      "price": {
+        "input": 21,
+        "output": 168
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gpt-5.3-chat-latest": {
+      "price": {
+        "input": 1.75,
+        "output": 14,
+        "cacheRead": 0.175
+      },
+      "maxOutput": 16384,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5.3-codex": {
+      "price": {
+        "input": 1.75,
+        "output": 14,
+        "cacheRead": 0.175
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gpt-5.4": {
+      "price": {
+        "input": 2.5,
+        "output": 15,
+        "cacheRead": 0.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gpt-5.4-mini": {
+      "price": {
+        "input": 0.75,
+        "output": 4.5,
+        "cacheRead": 0.075
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gpt-5.4-nano": {
+      "price": {
+        "input": 0.2,
+        "output": 1.25,
+        "cacheRead": 0.02
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gpt-5.4-pro": {
+      "price": {
+        "input": 30,
+        "output": 180
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gpt-5.5": {
+      "price": {
+        "input": 5,
+        "output": 30,
+        "cacheRead": 0.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gpt-5.5-cyber": {
+      "price": {
+        "input": 12.5,
+        "output": 75,
+        "cacheRead": 1.25
+      },
+      "reasoning": true
+    },
+    "gpt-5.5-cyber-preview": {
+      "price": {
+        "input": 12.5,
+        "output": 75,
+        "cacheRead": 1.25
+      },
+      "reasoning": true
+    },
+    "gpt-5.5-pro": {
+      "price": {
+        "input": 30,
+        "output": 180
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "gpt-5.6": {
+      "price": {
+        "input": 5,
+        "output": 30,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-5.6-cyber": {
+      "price": {
+        "input": 12.5,
+        "output": 75,
+        "cacheRead": 1.25,
+        "cacheWrite": 15.625
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-5.6-luna": {
+      "price": {
+        "input": 0.2,
+        "output": 1.2,
+        "cacheRead": 0.02,
+        "cacheWrite": 0.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-5.6-sol": {
+      "price": {
+        "input": 5,
+        "output": 30,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-5.6-terra": {
+      "price": {
+        "input": 2,
+        "output": 12,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6-astra": {
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1,
+        "cacheWrite": 12.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6-astra-healthcare": {
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6-astra-law": {
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-6-cyber": {
+      "price": {
+        "input": 20,
+        "output": 100,
+        "cacheRead": 2,
+        "cacheWrite": 25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-6-luna": {
+      "price": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6-luna-healthcare": {
+      "price": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6-rosalind": {
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1,
+        "cacheWrite": 12.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-6-sol": {
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6.1-sol": {
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6.1-sol-healthcare": {
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6.1-terra": {
+      "price": {
+        "input": 1,
+        "output": 5,
+        "cacheRead": 0.05,
+        "cacheWrite": 1.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6.1-terra-healthcare": {
+      "price": {
+        "input": 1,
+        "output": 5,
+        "cacheRead": 0.05,
+        "cacheWrite": 1.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6.2-astra": {
+      "price": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6.2-astra-healthcare": {
+      "price": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6.2-astra-law": {
+      "price": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-6.2-cyber": {
+      "price": {
+        "input": 40,
+        "output": 200,
+        "cacheRead": 2,
+        "cacheWrite": 50
+      },
+      "maxOutput": 128000,
+      "reasoning": true
+    },
+    "gpt-6.2-sol": {
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6.2-sol-healthcare": {
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6.3-astra": {
+      "price": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6.3-astra-healthcare": {
+      "price": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-6.3-astra-law": {
+      "price": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "gpt-daybreak-blue-latest": {
+      "price": {
+        "input": 5,
+        "output": 30,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-daybreak-red-latest": {
+      "price": {
+        "input": 12.5,
+        "output": 75,
+        "cacheRead": 1.25,
+        "cacheWrite": 15.625
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "gpt-rosalind-discovery": {
+      "price": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5
+      }
+    },
+    "gpt-rosalind-research": {
+      "price": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5
+      }
+    },
+    "grok-4.20": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-0309": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-0309-non-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 30000,
+      "reasoning": false,
+      "images": true
+    },
+    "grok-4.20-0309-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 30000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-beta": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-beta-0309": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-beta-0309-non-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "images": true
+    },
+    "grok-4.20-beta-0309-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-beta-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-beta-latest-non-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "images": true
+    },
+    "grok-4.20-beta-latest-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-beta-non-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "images": true
+    },
+    "grok-4.20-beta-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-experimental-beta-0304": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-experimental-beta-0304-non-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "images": true
+    },
+    "grok-4.20-experimental-beta-0304-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-experimental-beta-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-experimental-beta-non-reasoning-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "images": true
+    },
+    "grok-4.20-experimental-beta-reasoning-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-multi-agent": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-multi-agent-0309": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 30000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "grok-4.20-multi-agent-beta-0309": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-multi-agent-beta-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-multi-agent-experimental-beta-0304": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-multi-agent-experimental-beta-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-multi-agent-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-non-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "images": true
+    },
+    "grok-4.20-non-reasoning-gv2": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "images": true
+    },
+    "grok-4.20-non-reasoning-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "images": true
+    },
+    "grok-4.20-reasoning": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-reasoning-gv2": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.20-reasoning-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.3": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 30000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "grok-4.3-latest": {
+      "price": {
+        "input": 1.25,
+        "output": 2.5,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 1000000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.5": {
+      "price": {
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.3
+      },
+      "maxOutput": 500000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "grok-4.5-latest": {
+      "price": {
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.3
+      },
+      "maxOutput": 500000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.6": {
+      "price": {
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.5
+      },
+      "maxOutput": 500000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "grok-4.6-latest": {
+      "price": {
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.5
+      },
+      "maxOutput": 500000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-4.7": {
+      "price": {
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.5
+      },
+      "maxOutput": 500000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "grok-4.7-latest": {
+      "price": {
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.5
+      },
+      "maxOutput": 500000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-build-0.1": {
+      "price": {
+        "input": 1,
+        "output": 2,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-build-latest": {
+      "price": {
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.3
+      },
+      "maxOutput": 500000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-code-fast": {
+      "price": {
+        "input": 1,
+        "output": 2,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-code-fast-1": {
+      "price": {
+        "input": 1,
+        "output": 2,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "images": true
+    },
+    "grok-code-fast-1-0825": {
+      "price": {
+        "input": 1,
+        "output": 2,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "images": true
+    },
+    "kimi-k2.5": {
+      "price": {
+        "input": 0.6,
+        "output": 3,
+        "cacheRead": 0.1
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "kimi-k2.6": {
+      "price": {
+        "input": 0.95,
+        "output": 4,
+        "cacheRead": 0.16
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "kimi-k2.7-code": {
+      "price": {
+        "input": 0.95,
+        "output": 4,
+        "cacheRead": 0.19
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "kimi-k2.7-code-highspeed": {
+      "price": {
+        "input": 1.9,
+        "output": 8,
+        "cacheRead": 0.38
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "kimi-k3": {
+      "price": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 3
+      },
+      "maxOutput": 1048576,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "kimi-k3.1-pro": {
+      "price": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2
+      },
+      "maxOutput": 1048576,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "kimi-k3.1-pro-highspeed": {
+      "price": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 4
+      },
+      "maxOutput": 1048576,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "labs-leanstral-1-5": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": true
+    },
+    "labs-leanstral-1-5-1": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": true
+    },
+    "learnlm-1.5-pro-experimental": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 8192,
+      "images": true
+    },
+    "magistral-medium-latest": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "levels": [
+        "high"
+      ],
+      "images": true
+    },
+    "magistral-small-latest": {
+      "price": {
+        "input": 0.15,
+        "output": 0.6,
+        "cacheRead": 0.015
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "mimo-v2.6-flash": {
+      "price": {
+        "input": 0.14,
+        "output": 0.28,
+        "cacheRead": 0.0028
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": true
+    },
+    "mimo-v2.6-pro": {
+      "price": {
+        "input": 0.435,
+        "output": 0.87,
+        "cacheRead": 0.0036
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": true
+    },
+    "mimo-v2.6-pro-ultraspeed": {
+      "price": {
+        "input": 4.35,
+        "output": 8.7,
+        "cacheRead": 0.036
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": true
+    },
+    "minimax-m2": {
+      "price": {
+        "input": 0.3,
+        "output": 1.2
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "minimax-m2.1": {
+      "price": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.03,
+        "cacheWrite": 0.375
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "minimax-m2.1-lightning": {
+      "price": {
+        "input": 0.3,
+        "output": 2.4,
+        "cacheRead": 0.03,
+        "cacheWrite": 0.375
+      },
+      "maxOutput": 8192,
+      "reasoning": true
+    },
+    "minimax-m2.5": {
+      "price": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.03,
+        "cacheWrite": 0.375
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "minimax-m2.5-highspeed": {
+      "price": {
+        "input": 0.6,
+        "output": 2.4,
+        "cacheRead": 0.03,
+        "cacheWrite": 0.375
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "minimax-m2.5-lightning": {
+      "price": {
+        "input": 0.3,
+        "output": 2.4,
+        "cacheRead": 0.03,
+        "cacheWrite": 0.375
+      },
+      "maxOutput": 8192,
+      "reasoning": true
+    },
+    "minimax-m2.7": {
+      "price": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.06,
+        "cacheWrite": 0.375
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "minimax-m2.7-highspeed": {
+      "price": {
+        "input": 0.6,
+        "output": 2.4,
+        "cacheRead": 0.06,
+        "cacheWrite": 0.375
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "minimax-m3": {
+      "price": {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.06
+      },
+      "maxOutput": 524288,
+      "reasoning": true,
+      "images": true
+    },
+    "minimax-m3.1-flash": {
+      "price": {
+        "input": 0.15,
+        "output": 0.6,
+        "cacheRead": 0.015
+      },
+      "maxOutput": 524288,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "minimax-m4": {
+      "price": {
+        "input": 0.8,
+        "output": 3.1,
+        "cacheRead": 0.05
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "minimax-m4-highspeed": {
+      "price": {
+        "input": 1.6,
+        "output": 6.2,
+        "cacheRead": 0.1
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "ministral-14b-2512": {
+      "price": {
+        "input": 0.2,
+        "output": 0.2,
+        "cacheRead": 0.02
+      },
+      "maxOutput": 262144,
+      "reasoning": false,
+      "images": true
+    },
+    "ministral-14b-latest": {
+      "price": {
+        "input": 0.2,
+        "output": 0.2,
+        "cacheRead": 0.02
+      },
+      "maxOutput": 262144,
+      "reasoning": false,
+      "images": true
+    },
+    "ministral-3-14b-2512": {
+      "price": {
+        "input": 0.2,
+        "output": 0.2,
+        "cacheRead": 0.02
+      },
+      "maxOutput": 262144,
+      "images": true
+    },
+    "ministral-3-3b-2512": {
+      "price": {
+        "input": 0.1,
+        "output": 0.1,
+        "cacheRead": 0.01
+      },
+      "maxOutput": 131072,
+      "images": true
+    },
+    "ministral-3-8b-2512": {
+      "price": {
+        "input": 0.15,
+        "output": 0.15,
+        "cacheRead": 0.015
+      },
+      "maxOutput": 262144,
+      "images": true
+    },
+    "ministral-3b-2512": {
+      "price": {
+        "input": 0.1,
+        "output": 0.1,
+        "cacheRead": 0.01
+      },
+      "maxOutput": 131072,
+      "reasoning": false,
+      "images": true
+    },
+    "ministral-3b-latest": {
+      "price": {
+        "input": 0.1,
+        "output": 0.1,
+        "cacheRead": 0.01
+      },
+      "maxOutput": 131072,
+      "reasoning": false,
+      "images": true
+    },
+    "ministral-8b-2512": {
+      "price": {
+        "input": 0.15,
+        "output": 0.15,
+        "cacheRead": 0.015
+      },
+      "maxOutput": 262144,
+      "reasoning": false,
+      "images": true
+    },
+    "ministral-8b-latest": {
+      "price": {
+        "input": 0.15,
+        "output": 0.15,
+        "cacheRead": 0.015
+      },
+      "maxOutput": 262144,
+      "reasoning": false,
+      "images": true
+    },
+    "mistral-5-0-flash": {
+      "price": {
+        "input": 0.21,
+        "output": 0.6,
+        "cacheRead": 0.025
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "images": true
+    },
+    "mistral-5-0-nano": {
+      "price": {
+        "input": 0.105,
+        "output": 0.3,
+        "cacheRead": 0.0125
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "images": true
+    },
+    "mistral-5-flash": {
+      "price": {
+        "input": 0.21,
+        "output": 0.6,
+        "cacheRead": 0.025
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "mistral-5-nano": {
+      "price": {
+        "input": 0.105,
+        "output": 0.3,
+        "cacheRead": 0.0125
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "images": true
+    },
+    "mistral-code-agent-latest": {
+      "price": {
+        "input": 0.4,
+        "output": 2,
+        "cacheRead": 0.04
+      },
+      "maxOutput": 256000,
+      "reasoning": true
+    },
+    "mistral-code-fim-latest": {
+      "price": {
+        "input": 0.3,
+        "output": 0.9,
+        "cacheRead": 0.03
+      },
+      "maxOutput": 128000
+    },
+    "mistral-code-latest": {
+      "price": {
+        "input": 0.3,
+        "output": 0.9,
+        "cacheRead": 0.03
+      },
+      "maxOutput": 128000
+    },
+    "mistral-large-2512": {
+      "price": {
+        "input": 0.5,
+        "output": 1.5,
+        "cacheRead": 0.05
+      },
+      "maxOutput": 262144,
+      "reasoning": false,
+      "images": true
+    },
+    "mistral-large-3": {
+      "price": {
+        "input": 0.5,
+        "output": 1.5,
+        "cacheRead": 0.05
+      },
+      "maxOutput": 262144,
+      "images": true
+    },
+    "mistral-large-4": {
+      "price": {
+        "input": 0.7,
+        "output": 2.1,
+        "cacheRead": 0.07
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "mistral-large-4-0": {
+      "price": {
+        "input": 0.7,
+        "output": 2.1,
+        "cacheRead": 0.07
+      },
+      "maxOutput": 1048576,
+      "reasoning": true,
+      "images": true
+    },
+    "mistral-large-latest": {
+      "price": {
+        "input": 0.7,
+        "output": 2.1,
+        "cacheRead": 0.07
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "mistral-medium": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "mistral-medium-2604": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "levels": [
+        "high"
+      ],
+      "images": true
+    },
+    "mistral-medium-3": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "mistral-medium-3-5": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "mistral-medium-3.5": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "mistral-medium-latest": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "levels": [
+        "high"
+      ],
+      "images": true
+    },
+    "mistral-small": {
+      "price": {
+        "input": 0.1,
+        "output": 0.3,
+        "cacheRead": 0.01
+      },
+      "maxOutput": 8191,
+      "reasoning": true
+    },
+    "mistral-small-2603": {
+      "price": {
+        "input": 0.15,
+        "output": 0.6,
+        "cacheRead": 0.015
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "levels": [
+        "high"
+      ],
+      "images": true
+    },
+    "mistral-small-latest": {
+      "price": {
+        "input": 0.15,
+        "output": 0.6,
+        "cacheRead": 0.015
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "levels": [
+        "high"
+      ],
+      "images": true
+    },
+    "mistral-tiny": {
+      "price": {
+        "input": 0.25,
+        "output": 0.25,
+        "cacheRead": 0.025
+      },
+      "maxOutput": 8191
+    },
+    "mistral-vibe-cli-fast": {
+      "price": {
+        "input": 0.15,
+        "output": 0.6,
+        "cacheRead": 0.015
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "mistral-vibe-cli-latest": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "mistral-vibe-cli-with-tools": {
+      "price": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "images": true
+    },
+    "moonshot-v1-128k": {
+      "price": {
+        "input": 2,
+        "output": 5
+      },
+      "maxOutput": 131072
+    },
+    "moonshot-v1-128k-vision-preview": {
+      "price": {
+        "input": 2,
+        "output": 5
+      },
+      "maxOutput": 131072,
+      "images": true
+    },
+    "moonshot-v1-32k": {
+      "price": {
+        "input": 1,
+        "output": 3
+      },
+      "maxOutput": 32768
+    },
+    "moonshot-v1-32k-vision-preview": {
+      "price": {
+        "input": 1,
+        "output": 3
+      },
+      "maxOutput": 32768,
+      "images": true
+    },
+    "moonshot-v1-8k": {
+      "price": {
+        "input": 0.2,
+        "output": 2
+      },
+      "maxOutput": 8192
+    },
+    "moonshot-v1-8k-vision-preview": {
+      "price": {
+        "input": 0.2,
+        "output": 2
+      },
+      "maxOutput": 8192,
+      "images": true
+    },
+    "moonshot-v1-auto": {
+      "price": {
+        "input": 2,
+        "output": 5
+      },
+      "maxOutput": 131072
+    },
+    "muse-ember-1.0": {
+      "price": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.004
+      },
+      "maxOutput": 524288,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "muse-ember-1.1": {
+      "price": {
+        "input": 0.07,
+        "output": 0.35,
+        "cacheRead": 0.002
+      },
+      "maxOutput": 524288,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "muse-spark-1.1": {
+      "price": {
+        "input": 1.25,
+        "output": 4.25,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "muse-spark-1.2": {
+      "price": {
+        "input": 1.25,
+        "output": 4.25,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "muse-spark-1.3": {
+      "price": {
+        "input": 1.25,
+        "output": 4.25,
+        "cacheRead": 0.15
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "muse-wonder-1.0": {
+      "price": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "north-mini-code-1-0": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 64000,
+      "reasoning": true,
+      "levels": [
+        "high"
+      ],
+      "images": false
+    },
+    "north-mini-code-1.0": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 64000,
+      "reasoning": true,
+      "levels": [
+        "high"
+      ],
+      "images": false
+    },
+    "north-small-translate-09-2026": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 16000,
+      "reasoning": false,
+      "images": false
+    },
+    "north-small-translate-1.0": {
+      "price": {
+        "input": 0,
+        "output": 0
+      },
+      "maxOutput": 16000,
+      "reasoning": false,
+      "images": false
+    },
+    "o1": {
+      "price": {
+        "input": 15,
+        "output": 60,
+        "cacheRead": 7.5
+      },
+      "maxOutput": 100000,
+      "reasoning": true,
+      "images": true
+    },
+    "o1-pro": {
+      "price": {
+        "input": 150,
+        "output": 600
+      },
+      "maxOutput": 100000,
+      "reasoning": true,
+      "images": true
+    },
+    "o3": {
+      "price": {
+        "input": 2,
+        "output": 8,
+        "cacheRead": 0.5
+      },
+      "maxOutput": 100000,
+      "reasoning": true,
+      "images": true
+    },
+    "o3-deep-research": {
+      "price": {
+        "input": 10,
+        "output": 40,
+        "cacheRead": 2.5
+      },
+      "maxOutput": 100000,
+      "reasoning": true,
+      "images": true
+    },
+    "o3-mini": {
+      "price": {
+        "input": 1.1,
+        "output": 4.4,
+        "cacheRead": 0.55
+      },
+      "maxOutput": 100000,
+      "reasoning": true
+    },
+    "o3-pro": {
+      "price": {
+        "input": 20,
+        "output": 80
+      },
+      "maxOutput": 100000,
+      "reasoning": true,
+      "images": true
+    },
+    "o4-mini": {
+      "price": {
+        "input": 1.1,
+        "output": 4.4,
+        "cacheRead": 0.275
+      },
+      "maxOutput": 100000,
+      "reasoning": true,
+      "images": true
+    },
+    "o4-mini-deep-research": {
+      "price": {
+        "input": 2,
+        "output": 8,
+        "cacheRead": 0.5
+      },
+      "maxOutput": 100000,
+      "reasoning": true,
+      "images": true
+    },
+    "open-mistral-nemo": {
+      "price": {
+        "input": 0.3,
+        "output": 0.3,
+        "cacheRead": 0.03
+      },
+      "maxOutput": 128000
+    },
+    "pixtral-large-latest": {
+      "price": {
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.2
+      },
+      "maxOutput": 128000,
+      "images": true
+    },
+    "qwen-flash": {
+      "price": {
+        "input": 0.05,
+        "output": 0.4,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.0625
+      },
+      "maxOutput": 32768,
+      "reasoning": true,
+      "images": false
+    },
+    "qwen-flash-character": {
+      "price": {
+        "input": 0.05,
+        "output": 0.4,
+        "cacheRead": 0.01
+      },
+      "maxOutput": 32768,
+      "reasoning": false,
+      "images": false
+    },
+    "qwen-max": {
+      "price": {
+        "input": 1.6,
+        "output": 6.4,
+        "cacheRead": 0.32
+      },
+      "maxOutput": 8192,
+      "reasoning": false,
+      "images": false
+    },
+    "qwen-mt-flash": {
+      "price": {
+        "input": 0.16,
+        "output": 0.49
+      },
+      "maxOutput": 8192,
+      "reasoning": false,
+      "images": false
+    },
+    "qwen-mt-lite": {
+      "price": {
+        "input": 0.12,
+        "output": 0.36
+      },
+      "maxOutput": 8192,
+      "reasoning": false,
+      "images": false
+    },
+    "qwen-mt-plus": {
+      "price": {
+        "input": 2.46,
+        "output": 7.37
+      },
+      "maxOutput": 8192,
+      "reasoning": false,
+      "images": false
+    },
+    "qwen-plus": {
+      "price": {
+        "input": 0.4,
+        "output": 1.2,
+        "cacheRead": 0.08,
+        "cacheWrite": 0.5
+      },
+      "maxOutput": 32768,
+      "reasoning": true,
+      "images": false
+    },
+    "qwen-plus-character": {
+      "price": {
+        "input": 0.5,
+        "output": 1.4,
+        "cacheRead": 0.1
+      },
+      "maxOutput": 32768,
+      "reasoning": false,
+      "images": false
+    },
+    "qwen-plus-character-ja": {
+      "price": {
+        "input": 0.5,
+        "output": 1.4,
+        "cacheRead": 0.1
+      },
+      "reasoning": false,
+      "images": false
+    },
+    "qwen3-asr-flash": {
+      "maxOutput": 4096,
+      "reasoning": false,
+      "images": false
+    },
+    "qwen3-coder-flash": {
+      "price": {
+        "input": 0.3,
+        "output": 1.5,
+        "cacheRead": 0.06,
+        "cacheWrite": 0.375
+      },
+      "maxOutput": 65536,
+      "reasoning": false,
+      "images": false
+    },
+    "qwen3-omni-flash": {
+      "price": {
+        "input": 0.43,
+        "output": 1.66
+      },
+      "maxOutput": 16384,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3-vl-30b-a3b": {
+      "price": {
+        "input": 0.2,
+        "output": 0.8
+      },
+      "maxOutput": 32768,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3-vl-plus": {
+      "price": {
+        "input": 0.2,
+        "output": 1.6,
+        "cacheRead": 0.04,
+        "cacheWrite": 0.25
+      },
+      "maxOutput": 32768,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.5-122b-a10b": {
+      "price": {
+        "input": 0.4,
+        "output": 3.2
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.5-27b": {
+      "price": {
+        "input": 0.3,
+        "output": 2.4
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.5-35b-a3b": {
+      "price": {
+        "input": 0.25,
+        "output": 2
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.5-397b-a17b": {
+      "price": {
+        "input": 0.6,
+        "output": 3.6
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.5-flash": {
+      "price": {
+        "input": 0.1,
+        "output": 0.4,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.5-omni-flash": {
+      "price": {
+        "input": 0.4,
+        "output": 2.2
+      },
+      "maxOutput": 65536,
+      "reasoning": false,
+      "images": true
+    },
+    "qwen3.5-omni-plus": {
+      "price": {
+        "input": 1.4,
+        "output": 8.3
+      },
+      "maxOutput": 65536,
+      "reasoning": false,
+      "images": true
+    },
+    "qwen3.5-plus": {
+      "price": {
+        "input": 0.4,
+        "output": 2.4,
+        "cacheWrite": 0.5
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.6-27b": {
+      "price": {
+        "input": 0.6,
+        "output": 3.6
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.6-35b-a3b": {
+      "price": {
+        "input": 0.375,
+        "output": 2.25
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.6-flash": {
+      "price": {
+        "input": 0.25,
+        "output": 1.5,
+        "cacheRead": 0.025,
+        "cacheWrite": 0.3125
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.6-plus": {
+      "price": {
+        "input": 0.5,
+        "output": 3,
+        "cacheRead": 0.05,
+        "cacheWrite": 0.625
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.7-flash": {
+      "price": {
+        "input": 0.03,
+        "output": 0.13,
+        "cacheRead": 0.006,
+        "cacheWrite": 0.0375
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.7-max": {
+      "price": {
+        "input": 2.5,
+        "output": 7.5,
+        "cacheRead": 0.5,
+        "cacheWrite": 3.125
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": false
+    },
+    "qwen3.7-plus": {
+      "price": {
+        "input": 0.276,
+        "output": 1.101,
+        "cacheRead": 0.056,
+        "cacheWrite": 0.344
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": true
+    },
+    "qwen3.8-flash": {
+      "price": {
+        "input": 0.113,
+        "output": 0.382,
+        "cacheRead": 0.014,
+        "cacheWrite": 0.177
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "qwen3.8-max": {
+      "price": {
+        "input": 2,
+        "output": 6,
+        "cacheRead": 0.25,
+        "cacheWrite": 2.5
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "qwen3.8-omni-flash": {
+      "price": {
+        "input": 0.15,
+        "output": 0.47,
+        "cacheRead": 0.016
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "qwen4-35b-a3b": {
+      "price": {
+        "input": 0.06,
+        "output": 0.36,
+        "cacheRead": 0.003,
+        "cacheWrite": 0.075
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "qwen4-max": {
+      "price": {
+        "input": 1.413,
+        "output": 4.24,
+        "cacheRead": 0.071,
+        "cacheWrite": 1.767
+      },
+      "maxOutput": 262144,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high",
+        "xhigh"
+      ],
+      "images": true
+    },
+    "step-1o-turbo-vision": {
+      "price": {
+        "input": 0.37429,
+        "output": 1.1977,
+        "cacheRead": 0.074858
+      },
+      "maxOutput": 32768,
+      "reasoning": false,
+      "images": true
+    },
+    "step-3.5-flash": {
+      "price": {
+        "input": 0.10461,
+        "output": 0.31384,
+        "cacheRead": 0.02092
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high"
+      ],
+      "images": false
+    },
+    "step-3.5-flash-2603": {
+      "price": {
+        "input": 0.10461,
+        "output": 0.31384,
+        "cacheRead": 0.02092
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "high"
+      ],
+      "images": false
+    },
+    "step-3.7-flash": {
+      "price": {
+        "input": 0.20175,
+        "output": 1.21052,
+        "cacheRead": 0.04035
+      },
+      "maxOutput": 256000,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "step-5": {
+      "price": {
+        "input": 1.05043,
+        "output": 3.00124,
+        "cacheRead": 0.10504
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "images": true
+    },
+    "step-5-preview": {
+      "price": {
+        "input": 1.04613,
+        "output": 2.98895,
+        "cacheRead": 0.10461
+      },
+      "maxOutput": 65536,
+      "reasoning": true,
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "images": true
+    },
+    "tiny-aya-earth": {
+      "maxOutput": 8000,
+      "reasoning": false,
+      "images": false
+    },
+    "tiny-aya-fire": {
+      "maxOutput": 8000,
+      "reasoning": false,
+      "images": false
+    },
+    "tiny-aya-global": {
+      "maxOutput": 8000,
+      "reasoning": false,
+      "images": false
+    },
+    "tiny-aya-water": {
+      "maxOutput": 8000,
+      "reasoning": false,
+      "images": false
+    },
+    "voxtral-mini-latest": {
+      "reasoning": false,
+      "images": false
+    },
+    "voxtral-small-2507": {
+      "price": {
+        "input": 0.1,
+        "output": 0.3,
+        "cacheRead": 0.01
+      },
+      "maxOutput": 32000,
+      "reasoning": false,
+      "images": false
+    },
+    "voxtral-small-latest": {
+      "price": {
+        "input": 0.1,
+        "output": 0.3,
+        "cacheRead": 0.01
+      },
+      "maxOutput": 32000,
+      "reasoning": false,
+      "images": false
+    },
+    "zai-glm-5": {
+      "price": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.14
+      },
+      "maxOutput": 131072,
+      "reasoning": true
+    },
+    "zai-glm-5-2": {
+      "price": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.14
+      },
+      "maxOutput": 131072,
+      "reasoning": true
+    },
+    "zai-glm-5-3": {
+      "price": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.14
+      },
+      "maxOutput": 131072,
+      "reasoning": true
+    },
+    "zai-glm-5-3-flash": {
+      "price": {
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.03
+      },
+      "maxOutput": 131072,
+      "reasoning": true,
+      "images": true
+    },
+    "zai-glm-5-4": {
+      "price": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.18
+      },
+      "maxOutput": 128000,
+      "reasoning": true,
+      "images": true
+    },
+    "zai-glm-latest": {
+      "price": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.14
+      },
+      "maxOutput": 131072,
+      "reasoning": true
+    }
   },
   "notChat": [
     "1.3b",
@@ -3728,7 +8065,6 @@
     "gpt-4o-transcribe",
     "gpt-4o-transcribe-diarize",
     "gpt-5.4-image-2",
-    "gpt-6-luna-decision",
     "gpt-6-luna-decisions",
     "gpt-audio",
     "gpt-audio-1.5",
@@ -3796,7 +8132,6 @@
     "group-photo",
     "gte-base",
     "gte-large",
-    "guardian-1-decider",
     "guardrails",
     "guided-remove-background",
     "h3",
@@ -3876,9 +8211,7 @@
     "japanese-stable-diffusion-xl",
     "jev",
     "jev-1.13.0",
-    "jev-1.14",
     "jev-1.14.0",
-    "jev-1.16",
     "jev-1.16.0",
     "jev-latest",
     "jev-preview",
@@ -3926,7 +8259,6 @@
     "kokoro-82m",
     "kontext",
     "krea",
-    "krea-3",
     "krea_image_3",
     "language_detection",
     "latentsync",
@@ -3961,7 +8293,6 @@
     "long-image",
     "long-reframe",
     "longcat-image",
-    "loop",
     "looping-video",
     "lora",
     "low-poly",
@@ -4558,7 +8889,6 @@
     "universal-2",
     "universal-3-5-pro",
     "universal-3-6-pro",
-    "unlimited-ocr-2",
     "upsample",
     "upscale",
     "us.cohere.embed-v4:0",
@@ -4650,7 +8980,6 @@
     "voxtral-small-transcribe-3-0",
     "voxtral-small-transcribe-3-1",
     "voxtral-small-transcribe-latest",
-    "voxtral-tts-3",
     "voyage-2",
     "voyage-3",
     "voyage-3-lite",
@@ -5242,12 +9571,12 @@
     "dbrx-instruct": 32768,
     "deep-research-max-preview-04-2026": 65536,
     "deep-research-preview-04-2026": 65536,
-    "deep-research-pro-preview-12-2025": 32768,
+    "deep-research-pro-preview-12-2025": 65536,
     "deepseek-3.2": 163840,
     "deepseek-4-1-flash-1017": 393216,
     "deepseek-4-1-flash-1214": 131072,
     "deepseek-4-flash": 384000,
-    "deepseek-chat": 384000,
+    "deepseek-chat": 8192,
     "deepseek-chat-v3-0324": 147456,
     "deepseek-chat-v3.1": 32768,
     "deepseek-coder": 4096,
@@ -5270,7 +9599,7 @@
     "deepseek-pro-latest": 943718,
     "deepseek-prover-v2": 163840,
     "deepseek-prover-v2-671b": 160000,
-    "deepseek-r1": 32768,
+    "deepseek-r1": 8192,
     "deepseek-r1-0528": 32768,
     "deepseek-r1-0528-distill-qwen3-8b": 131072,
     "deepseek-r1-0528-maas": 8192,
@@ -5303,7 +9632,7 @@
     "deepseek-v3.1-maas": 32768,
     "deepseek-v3.1-terminus": 163840,
     "deepseek-v3.1:671b-cloud": 163840,
-    "deepseek-v3.2": 65536,
+    "deepseek-v3.2": 163840,
     "deepseek-v3.2-251201": 32000,
     "deepseek-v3.2-exp": 163840,
     "deepseek-v3.2-exp-thinking": 65536,
@@ -5316,10 +9645,10 @@
     "deepseek-v3p1-terminus": 8192,
     "deepseek-v3p2": 163840,
     "deepseek-v4-1-flash": 384000,
-    "deepseek-v4-1-flash-1017": 128000,
+    "deepseek-v4-1-flash-1017": 131072,
     "deepseek-v4-1-flash-1017-ultrafast": 131072,
     "deepseek-v4-1-flash-1017-uncensored": 131072,
-    "deepseek-v4-1-flash-1214": 384000,
+    "deepseek-v4-1-flash-1214": 131072,
     "deepseek-v4-1-flash-1214-fast": 384000,
     "deepseek-v4-1-flash-1214-unrestricted": 131072,
     "deepseek-v4-1-flash-260910": 393216,
@@ -5440,7 +9769,7 @@
     "devstral-2-123b-instruct-2512-int4-autoround": 128000,
     "devstral-2512": 262144,
     "devstral-latest": 256000,
-    "devstral-medium-latest": 262144,
+    "devstral-medium-latest": 256000,
     "devstral-small": 128000,
     "devstral-small-2505": 131072,
     "devstral-small-2507": 32768,
@@ -5698,7 +10027,7 @@
     "gemini-3.8-flash:low-cost": 65536,
     "gemini-3.8-live": 65536,
     "gemini-3.8-live-extended-thinking": 65536,
-    "gemini-4-argon": 65536,
+    "gemini-4-argon": 32768,
     "gemini-4-argon-contributor": 65536,
     "gemini-4-argon-cyber-permissive": 1048576,
     "gemini-4-carbon": 65536,
@@ -5713,7 +10042,7 @@
     "gemini-4-neon:low-cost": 65536,
     "gemini-carbon-latest": 943718,
     "gemini-exp-1114": 8192,
-    "gemini-exp-1206": 65535,
+    "gemini-exp-1206": 8192,
     "gemini-flash-latest": 65536,
     "gemini-flash-lite-latest": 65536,
     "gemini-gemma-2-27b-it": 8192,
@@ -5727,7 +10056,7 @@
     "gemini-omni-1.1-flash": 65536,
     "gemini-omni-1.1-flash-preview": 57920,
     "gemini-omni-1.2-flash": 65536,
-    "gemini-omni-flash-preview": 57920,
+    "gemini-omni-flash-preview": 65536,
     "gemini-pro-latest": 65536,
     "gemini-robotics-er-1.5-preview": 65535,
     "gemini-robotics-er-1.6-preview": 65536,
@@ -5740,7 +10069,7 @@
     "gemma-3": 4096,
     "gemma-3-12b": 8192,
     "gemma-3-12b-it": 16384,
-    "gemma-3-27b-it": 131072,
+    "gemma-3-27b-it": 8192,
     "gemma-3-4b-it": 131072,
     "gemma-3-4b-it-gguf": 8192,
     "gemma-4": 131072,
@@ -5844,10 +10173,10 @@
     "glm-4.5": 98304,
     "glm-4.5-air": 98304,
     "glm-4.5-air-fp8": 131072,
-    "glm-4.5-airx": 128000,
+    "glm-4.5-airx": 32000,
     "glm-4.5-flash": 98304,
     "glm-4.5-fp8": 131072,
-    "glm-4.5-x": 128000,
+    "glm-4.5-x": 32000,
     "glm-4.5v": 16384,
     "glm-4.6": 131072,
     "glm-4.6-derestricted-v5": 8192,
@@ -6059,7 +10388,7 @@
     "gpt-35-turbo": 4096,
     "gpt-35-turbo-instruct": 4097,
     "gpt-35-turbo-instruct-0914": 4097,
-    "gpt-4": 8192,
+    "gpt-4": 4096,
     "gpt-4-0125-preview": 4096,
     "gpt-4-0613": 4096,
     "gpt-4-1106-preview": 4096,
@@ -6268,7 +10597,7 @@
     "grok-4.2-beta": 30000,
     "grok-4.2-fast": 30000,
     "grok-4.2-fast-non-reasoning": 30000,
-    "grok-4.20": 1800000,
+    "grok-4.20": 1000000,
     "grok-4.20-0309": 1000000,
     "grok-4.20-0309-non-reasoning": 30000,
     "grok-4.20-0309-reasoning": 30000,
@@ -6287,7 +10616,7 @@
     "grok-4.20-experimental-beta-latest": 1000000,
     "grok-4.20-experimental-beta-non-reasoning-latest": 1000000,
     "grok-4.20-experimental-beta-reasoning-latest": 1000000,
-    "grok-4.20-multi-agent": 30000,
+    "grok-4.20-multi-agent": 1000000,
     "grok-4.20-multi-agent-0309": 30000,
     "grok-4.20-multi-agent-beta": 2000000,
     "grok-4.20-multi-agent-beta-0309": 1000000,
@@ -6295,11 +10624,11 @@
     "grok-4.20-multi-agent-experimental-beta-0304": 1000000,
     "grok-4.20-multi-agent-experimental-beta-latest": 1000000,
     "grok-4.20-multi-agent-latest": 1000000,
-    "grok-4.20-non-reasoning": 30000,
+    "grok-4.20-non-reasoning": 1000000,
     "grok-4.20-non-reasoning-beta": 2000000,
     "grok-4.20-non-reasoning-gv2": 1000000,
     "grok-4.20-non-reasoning-latest": 1000000,
-    "grok-4.20-reasoning": 30000,
+    "grok-4.20-reasoning": 1000000,
     "grok-4.20-reasoning-beta": 2000000,
     "grok-4.20-reasoning-gv2": 1000000,
     "grok-4.20-reasoning-latest": 1000000,
@@ -6319,7 +10648,7 @@
     "grok-build-latest": 500000,
     "grok-code": 256000,
     "grok-code-fast": 256000,
-    "grok-code-fast-1": 128000,
+    "grok-code-fast-1": 256000,
     "grok-code-fast-1-0825": 256000,
     "grok-latest": 450000,
     "gte-large-en-v1.5": 1024,
@@ -6827,11 +11156,11 @@
     "minimax-m2-maas": 196608,
     "minimax-m2.1": 131072,
     "minimax-m2.1-free": 131072,
-    "minimax-m2.1-lightning": 131072,
+    "minimax-m2.1-lightning": 8192,
     "minimax-m2.5": 131072,
     "minimax-m2.5-free": 131072,
     "minimax-m2.5-highspeed": 131072,
-    "minimax-m2.5-lightning": 131072,
+    "minimax-m2.5-lightning": 8192,
     "minimax-m2.7": 131072,
     "minimax-m2.7-highspeed": 131072,
     "minimax-m2.7-turbo": 196608,
@@ -6899,11 +11228,11 @@
     "mistral-large-2407": 104857,
     "mistral-large-2411": 32768,
     "mistral-large-2512": 262144,
-    "mistral-large-3": 4096,
+    "mistral-large-3": 262144,
     "mistral-large-3-fp8": 256000,
     "mistral-large-3:675b": 262144,
     "mistral-large-4": 262144,
-    "mistral-large-4-0": 262144,
+    "mistral-large-4-0": 1048576,
     "mistral-large-4-1t-a52b": 262144,
     "mistral-large-4-latest": 4096,
     "mistral-large-instruct-2407": 8192,
@@ -6912,7 +11241,7 @@
     "mistral-medium": 262144,
     "mistral-medium-2505": 128000,
     "mistral-medium-2604": 262144,
-    "mistral-medium-3": 8191,
+    "mistral-medium-3": 262144,
     "mistral-medium-3-5": 262144,
     "mistral-medium-3.5": 262144,
     "mistral-medium-3.5-128b": 16384,
@@ -6923,7 +11252,7 @@
     "mistral-nemo-instruct-2407-tee": 65536,
     "mistral-nemo:tee": 65536,
     "mistral-saba-24b": 32768,
-    "mistral-small": 4000,
+    "mistral-small": 8191,
     "mistral-small-24b-instruct-2501": 16384,
     "mistral-small-2503": 128000,
     "mistral-small-2506": 16384,

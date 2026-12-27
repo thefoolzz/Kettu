@@ -61,6 +61,8 @@ import type { WorkspaceWhere } from '@shared/worktree-workspace'
 import type { AgentId, ConfigOption, ToolEntry } from '@shared/thread'
 import { emitAppEvent } from '@renderer/app/events'
 import { AgentMark } from '@renderer/components/agents/agent-mark'
+import { namedModelLine } from '@renderer/features/agents/model-origins'
+import { useModelLine } from '@renderer/features/agents/model-line'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { ApprovalCard } from '@renderer/components/affect/approval-card'
 import { SegmentedControl } from '@renderer/components/affect/segmented-control'
@@ -1342,6 +1344,7 @@ function StepModelPicker({
   disabled: boolean
 }) {
   const levelName = useLevelName()
+  const line = useModelLine()
   const { t } = useTranslation('session')
   const { hostId } = useHostScope()
   const entries = useAgentOptionsStore((s) => optionsOn(s, hostId))
@@ -1361,10 +1364,12 @@ function StepModelPicker({
       names.effort ??
       optionChoiceName(live, 'thought_level', lockedPick.effort) ??
       lockedPick.effort
+    const effort = lockedPick.effort && levelName(lockedPick.effort, effortLabel)
     return [
       agentName(lockedPick.agentId, hostId),
-      modelLabel,
-      lockedPick.effort && levelName(lockedPick.effort, effortLabel),
+      modelLabel
+        ? namedModelLine(line, { origin: names.origin, name: modelLabel }, effort)
+        : effort,
     ]
       .filter(Boolean)
       .join(' · ')

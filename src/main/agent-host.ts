@@ -36,16 +36,18 @@ import {
   isArtifactTypeName,
 } from '@shared/artifact-types'
 import type { SheetResults } from '@shared/artifact-sheet'
+import type { DiagramExportPictures } from '@shared/diagram-embed'
 import type {
   HostSyncApplyRequest,
   HostSyncApplyResult,
   HostSyncSnapshot,
 } from '@shared/config-sync-bridge'
+import { HOLD_TASKS_AFTER } from '@shared/host-control'
 import type {
   ArtifactBrief,
   ArtifactContentResult,
+  ArtifactEmbeddedDiagramsResult,
   ArtifactExportResult,
-  BackgroundWork,
   BusyCounts,
   BusySession,
   ComputerControlAction,
@@ -64,6 +66,7 @@ import {
 } from '@shared/computer-use'
 import { isControlOutcome, type ControlOutcome } from '@shared/control'
 import type { MarketAccount, MarketCall, MarketCallAnswer } from '@shared/market-publish'
+import { isBusySession } from './busy-session'
 import { PlatformModels, type PlatformOptions } from './account/platform-models'
 import { isMediaType, MEDIA_TOKEN, type MediaGrantRecord } from '@shared/media'
 import {
@@ -111,6 +114,7 @@ import { IslandHostPort } from './island/host-port'
 import type { AgentStatus } from '@shared/agent-host'
 import { withoutDesktop, type PluginSystemEvent } from '@shared/plugin-system'
 import { createLogger } from './log'
+import { processControlPath } from './process-control'
 import { ChangeHandover } from './sync/change-handover'
 import { readRecallList } from '../agent-host/plugins/recall-match'
 import { protocolBridgeFailure } from './native-plugins/protocol-bridge'
@@ -459,6 +463,26 @@ function failedExport(message = t('agentHost.down')): ArtifactExportResult {
   return { kind: 'failed', message }
 }
 
+function isEmbeddedDiagramsResult(value: unknown): value is ArtifactEmbeddedDiagramsResult {
+  if (typeof value !== 'object' || value === null) return false
+  const { kind, resolved, message } = value as Record<string, unknown>
+  if (kind === 'not_found') return true
+  if (kind === 'failed') return typeof message === 'string'
+  if (kind !== 'resolved' || typeof resolved !== 'object' || resolved === null) return false
+  const r = resolved as Record<string, unknown>
+  return (
+    typeof r.snapshots === 'object' &&
+    r.snapshots !== null &&
+    !Array.isArray(r.snapshots) &&
+    Array.isArray(r.svgs) &&
+    typeof r.digest === 'string'
+  )
+}
+
+function failedEmbeddedDiagrams(message = t('agentHost.down')): ArtifactEmbeddedDiagramsResult {
+  return { kind: 'failed', message }
+}
+
 function isBrief(value: unknown): value is ArtifactBrief {
   if (typeof value !== 'object' || value === null) return false
   const { id, version, createdAt, updatedAt, deleted, ownerAccountId } = value as Record<
@@ -505,32 +529,6 @@ function isMediaGrant(value: unknown): value is MediaGrantRecord {
     path.length <= MAX_STRING &&
     isMediaType(mimeType) &&
     (sessionId === null || (typeof sessionId === 'string' && sessionId.length <= MAX_STRING))
-  )
-}
-
-function isBusySession(value: unknown): value is BusySession {
-  if (typeof value !== 'object' || value === null) return false
-  const { sessionId, agentId, title, turnStartedAt, background } = value as Record<string, unknown>
-  return (
-    typeof sessionId === 'string' &&
-    typeof agentId === 'string' &&
-    (title === null || typeof title === 'string') &&
-    (turnStartedAt === null || Number.isFinite(turnStartedAt)) &&
-    (background === null || isBackgroundWork(background))
-  )
-}
-
-function isBackgroundWork(value: unknown): value is BackgroundWork {
-  if (typeof value !== 'object' || value === null) return false
-  const { commands, tasks, subagents, scheduled, unnamed } = value as Record<string, unknown>
-  const names = (list: unknown) =>
-    Array.isArray(list) && list.every((name) => typeof name === 'string')
-  return (
-    names(commands) &&
-    names(tasks) &&
-    names(subagents) &&
-    Number.isInteger(scheduled) &&
-    typeof unnamed === 'boolean'
   )
 }
 
@@ -612,6 +610,11 @@ export class AgentHost {
   private nextImportId = 1
   private readonly exportRequests = new Map<number, (result: ArtifactExportResult) => void>()
   private nextExportId = 1
+  private readonly embeddedDiagramsRequests = new Map<
+    number,
+    (result: ArtifactEmbeddedDiagramsResult) => void
+  >()
+  private nextEmbeddedDiagramsId = 1
   private readonly listRequests = new Map<number, (list: ArtifactBrief[] | null) => void>()
   private nextListId = 1
   private readonly runtimeRequests = new Map<number, (answer: RuntimeAnswer) => void>()
@@ -640,10 +643,8 @@ export class AgentHost {
       channel: 'agent-host',
       modulePath: agentHostPath,
       serviceName: 'Kettu Agent Host',
-      env: {
-        UV_THREADPOOL_SIZE: process.env.UV_THREADPOOL_SIZE || '16',
-      },
-      initMessage: () => ({
+      env: { UV_THREADPOOL_SIZE: process.env.UV_THREADPOOL_SIZE || '16' },
+      initMessage: (failedStarts, replacesSilent) => ({
         type: 'host:init',
         userDataPath: app.getPath('userData'),
         appVersion: app.getVersion(),
@@ -662,6 +663,7 @@ export class AgentHost {
         mcpBridgePath: app.isPackaged
           ? join(process.resourcesPath, 'helpers', mcpBridgeFile(process.platform))
           : join(app.getAppPath(), 'out', 'helpers', mcpBridgeFile(process.platform)),
+        processControlPath: processControlPath(),
         appImagePath:
           app.isPackaged && process.platform === 'linux' ? (process.env.APPIMAGE ?? null) : null,
         settings: deps.settings(),
@@ -672,6 +674,8 @@ export class AgentHost {
         hasMainBrowser: true,
         isDesktopApp: true,
         liveActivityEnabled: this.liveActivityEnabled,
+        holdTasks: failedStarts >= HOLD_TASKS_AFTER,
+        replacesSilent,
       }),
       startMessages: () => {
         const onBattery = deps.onBattery?.() ?? null
@@ -707,8 +711,10 @@ export class AgentHost {
       shutdownMessage: { type: 'host:shutdown' },
       readyType: 'host:ready',
       stoppedType: 'host:stopped',
+      alive: { ask: { type: 'host:alive' }, answer: 'host:alive' },
       renewingType: 'host:renewing',
       slowStartType: 'host:slow-start',
+      progressType: 'host:startup-progress',
       stuckType: 'host:stuck',
       onMessage: (message) => this.receive(message),
       onReady: () => {
@@ -721,6 +727,10 @@ export class AgentHost {
 
   get state(): UtilityHostState {
     return this.host.state
+  }
+
+  get answers(): boolean {
+    return this.host.answers
   }
 
   history(): UtilityHostEvent[] {
@@ -1127,11 +1137,7 @@ export class AgentHost {
   report(
     params: Omit<Extract<MainToHost, { type: 'host:report-request' }>, 'type' | 'requestId'>,
   ): Promise<ReportBuildResult> {
-    const down: ReportBuildResult = {
-      ok: false,
-      reason: 'failed',
-      message: 'The agent host is down',
-    }
+    const down: ReportBuildResult = { ok: false, reason: 'failed', message: 'Agent host is down' }
     if (this.host.state !== 'ready') return Promise.resolve(down)
     const requestId = this.nextReportId++
     return new Promise((resolve) => {
@@ -1353,6 +1359,7 @@ export class AgentHost {
     format: ArtifactExportFormat,
     sheet?: number,
     results?: unknown,
+    diagrams?: DiagramExportPictures,
   ): Promise<ArtifactExportResult> {
     if (this.host.state !== 'ready') return Promise.resolve(failedExport())
     const requestId = this.nextExportId++
@@ -1375,10 +1382,42 @@ export class AgentHost {
           format,
           ...(sheet !== undefined && { sheet }),
           ...(results !== undefined && { results: results as SheetResults }),
+          ...(diagrams !== undefined && { diagrams }),
         })
       ) {
         this.exportRequests.get(requestId)?.(failedExport())
         this.exportRequests.delete(requestId)
+      }
+    })
+  }
+
+  /** Resolved embedded diagrams of a document or slide version for print, thumbnails, export and publishing. */
+  artifactEmbeddedDiagrams(
+    id: string,
+    version: number | null,
+  ): Promise<ArtifactEmbeddedDiagramsResult> {
+    if (this.host.state !== 'ready') return Promise.resolve(failedEmbeddedDiagrams())
+    const requestId = this.nextEmbeddedDiagramsId++
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.embeddedDiagramsRequests.delete(requestId)
+        log.warn(`No embedded diagrams answer within ${CONTENT_TIMEOUT_MS} ms`)
+        resolve(failedEmbeddedDiagrams(t('agentHost.silent')))
+      }, CONTENT_TIMEOUT_MS)
+      this.embeddedDiagramsRequests.set(requestId, (result) => {
+        clearTimeout(timer)
+        resolve(result)
+      })
+      if (
+        !this.host.post({
+          type: 'host:artifact-embedded-diagrams-request',
+          requestId,
+          id,
+          version,
+        })
+      ) {
+        this.embeddedDiagramsRequests.get(requestId)?.(failedEmbeddedDiagrams())
+        this.embeddedDiagramsRequests.delete(requestId)
       }
     })
   }
@@ -2006,6 +2045,15 @@ export class AgentHost {
         resolve(isExportResult(message.result) ? message.result : failedExport())
         break
       }
+      case 'host:artifact-embedded-diagrams': {
+        const resolve = this.embeddedDiagramsRequests.get(message.requestId)
+        if (!resolve) break
+        this.embeddedDiagramsRequests.delete(message.requestId)
+        resolve(
+          isEmbeddedDiagramsResult(message.result) ? message.result : failedEmbeddedDiagrams(),
+        )
+        break
+      }
       case 'host:artifact-import': {
         const resolve = this.importRequests.get(message.requestId)
         if (!resolve) break
@@ -2214,6 +2262,8 @@ export class AgentHost {
     this.importRequests.clear()
     for (const resolve of this.exportRequests.values()) resolve(failedExport())
     this.exportRequests.clear()
+    for (const resolve of this.embeddedDiagramsRequests.values()) resolve(failedEmbeddedDiagrams())
+    this.embeddedDiagramsRequests.clear()
     for (const resolve of this.listRequests.values()) resolve(null)
     this.listRequests.clear()
     for (const deliver of [...this.runtimeRequests.values()]) {

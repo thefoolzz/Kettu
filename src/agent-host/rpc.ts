@@ -88,6 +88,7 @@ const LIVE_METHODS: ReadonlySet<string> = new Set<HostMethod>([
   'host.load.unwatch',
   'sessions.cancel',
   'sessions.cancelContinue',
+  'sessions.planContinue',
   'sessions.cancelRestart',
   'permissions.respond',
   'sessions.toolRespondPermission',
@@ -131,6 +132,9 @@ const LIVE_METHODS: ReadonlySet<string> = new Set<HostMethod>([
   'agentInbox.reopen',
   'agentInbox.archive',
   'agentInbox.archiveReports',
+  'agentInbox.mute',
+  'agentInbox.removeSender',
+  'agentInbox.restoreSender',
   'reminders.set',
   'reminders.cancel',
   'reminders.complete',
@@ -141,6 +145,7 @@ const LIVE_METHODS: ReadonlySet<string> = new Set<HostMethod>([
   'ssh.revokeLease',
   'ssh.stopForward',
   'ssh.cancelDraftProbe',
+  'git.cancelGraph',
   'ssh.claimSignIn',
   'ssh.answerSignIn',
 ])
@@ -508,7 +513,12 @@ export class PortHub {
     )
     return [
       ...(host ? [{ kind: 'host' as const }] : []),
-      ...named.map(({ id, name }) => ({ kind: 'device' as const, id, name })),
+      ...named.map(({ id, name, kind }) => ({
+        kind: 'device' as const,
+        id,
+        name,
+        ...(kind ? { deviceKind: kind } : {}),
+      })),
     ]
   }
 

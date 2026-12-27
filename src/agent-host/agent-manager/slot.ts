@@ -198,6 +198,8 @@ export class Slot {
   launched: AgentRun | null = null
   starting: Promise<AgentRuntime> | null = null
   stopping: Promise<void> | null = null
+  /** The stop of a process whose connection closed, shared by the callers that need a new one. */
+  clearing: Promise<void> | null = null
   /** What the running launch ran, which is the command shown while it runs. */
   launchSpec: LaunchSpec | null = null
   /** The harness's preferred interface, while the launch runs on it instead of its protocol. */
@@ -206,6 +208,8 @@ export class Slot {
   preferredFailed: string | null = null
   /** The configuration folder the running launch got, for an agent whose folder can be chosen. */
   launchConfig: RunningConfig | null = null
+  /** Timestamp (epoch ms) when the current runtime finished initializing; 0 while stopped. */
+  startedAt = 0
   /** Cancels in-flight transient spawn retry backoff when the agent or host stops. */
   launchAbort: AbortController | null = null
   intentionalStop = false
@@ -532,6 +536,7 @@ export function rememberedEntry(
   slot: Slot,
   officialDisabled = false,
 ): AgentsFile['agents'][AgentId] | null {
+  if (slot.def.external) return null
   const account = slot.account?.kind === 'none' ? null : slot.account
   const limits = officialDisabled ? [] : [...slot.limits.values()]
   const balances = officialDisabled ? [] : slot.balances
@@ -617,6 +622,17 @@ export function rememberedCapabilities(
   return isSameVersionText(slot.initRecord.version, version)
     ? slot.initRecord.capabilities
     : undefined
+}
+
+/** The commands a status offers for signing in, which a terminal may run without asking. */
+export function signInCommandsIn(status: AgentStatus): string[] {
+  const { authMethods, providers, isolation } = status
+  return [
+    ...authMethods.flatMap(({ command }) => (command ? [command] : [])),
+    ...(providers ?? []).flatMap(({ loginCommand }) => (loginCommand ? [loginCommand] : [])),
+    ...(isolation?.terminalCommand ? [isolation.terminalCommand] : []),
+    ...Object.values(isolation?.loginCommands ?? {}).filter((command) => command.length > 0),
+  ]
 }
 
 export function rememberedJson(slot: Slot, officialDisabled = false): string {

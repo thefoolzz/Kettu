@@ -26,6 +26,7 @@ import {
   UserIcon,
 } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
+import type { ModelOrigin } from '@shared/provider-model-display'
 import type { AgentId } from '@shared/thread'
 import { WORKFLOW_PERMISSION_MODES, type WorkflowPermissionMode } from '@shared/permission-modes'
 import {
@@ -50,20 +51,24 @@ import {
 } from '@renderer/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@renderer/components/ui/popover'
 import { Ring } from '@renderer/components/ui/ring'
+import { ModelWords } from '@renderer/features/agents/model-words'
 import { Glyph } from '@renderer/features/shell/glyph'
 import {
+  flowLaneEdges,
   headOf,
-  laneMiddle,
   layoutFlow,
   pathOf,
   type FlowEdge,
+  type FlowEdgeRef,
   type FlowLayout,
   type FlowMetrics,
 } from '@renderer/features/tasks/flow-layout'
+import { useEdgeLabelSizes } from '@renderer/features/tasks/use-edge-label-sizes'
 import { outcomeTitle } from '@renderer/features/tasks/model'
 import { cn } from '@renderer/lib/utils'
 import { rowGlide } from '@renderer/lib/row-glide'
 import { useAgentOptionsStore } from '@renderer/stores/agent-options'
+import { useAgentProvidersStore } from '@renderer/stores/agent-providers'
 import { agentName } from '@renderer/stores/agents'
 import { useLocalHostLabel, useOtherHosts } from '@renderer/stores/hosts'
 import { hostScope, LOCAL_SCOPE } from '@renderer/stores/host-scope'
@@ -268,8 +273,35 @@ export function WorkflowBlueprint({
     }),
     [workflow],
   )
+  const laneEdges = useMemo(() => flowLaneEdges(drawnWorkflow), [drawnWorkflow])
+  const laneLabelText = useCallback(
+    (edge: Pick<FlowEdgeRef, 'from' | 'outcomes' | 'back'>): string | null => {
+      if (edge.outcomes.length > 0) {
+        return edge.outcomes.map((o) => outcomeTitle(workflow, edge.from, o)).join(t('tasks:or'))
+      }
+      return t('tasks:flow.youSendBack')
+    },
+    [workflow, t],
+  )
+  const labelEntries = useMemo(
+    () =>
+      laneEdges.flatMap((edge) => {
+        const text = laneLabelText(edge)
+        return text ? [{ id: edge.id, text }] : []
+      }),
+    [laneEdges, laneLabelText],
+  )
+  const { labelSizeOf, probe: labelProbe } = useEdgeLabelSizes(labelEntries, 'kettu-wf-edge-pill', {
+    fontSize: 10.5,
+    padX: 14,
+    height: 18,
+    maxWidth: 240,
+  })
   // 计算工作流结构复杂度：是否需要双行紧凑卡、封顶 Pan/Zoom 视口。
-  const probeLayout = useMemo(() => layoutFlow(drawnWorkflow, STANDARD_METRICS), [drawnWorkflow])
+  const probeLayout = useMemo(
+    () => layoutFlow(drawnWorkflow, STANDARD_METRICS, { labelSizeOf }),
+    [drawnWorkflow, labelSizeOf],
+  )
   const rowCounts = useMemo(() => {
     const map = new Map<number, number>()
     for (const n of probeLayout.nodes) map.set(n.row, (map.get(n.row) ?? 0) + 1)
@@ -279,8 +311,11 @@ export function WorkflowBlueprint({
   const isDenseParallel = maxParallel >= 3
   const metrics = isDenseParallel ? PARALLEL_DENSE_METRICS : STANDARD_METRICS
   const layout = useMemo(
-    () => (isDenseParallel ? layoutFlow(drawnWorkflow, PARALLEL_DENSE_METRICS) : probeLayout),
-    [drawnWorkflow, isDenseParallel, probeLayout],
+    () =>
+      isDenseParallel
+        ? layoutFlow(drawnWorkflow, PARALLEL_DENSE_METRICS, { labelSizeOf })
+        : probeLayout,
+    [drawnWorkflow, isDenseParallel, labelSizeOf, probeLayout],
   )
   const isComplex = workflow.steps.length >= 6 || maxParallel >= 3 || layout.height > 460
 
@@ -360,7 +395,14 @@ export function WorkflowBlueprint({
 
   const resolveDisplayNames = useCallback(
     (spec: EffectiveStepSpec) => {
-      if (!spec.agentId) return { agent: null, model: null, effort: null, effectiveHostId: hostId }
+      if (!spec.agentId)
+        return {
+          agent: null,
+          model: null,
+          origin: null,
+          effort: null,
+          effectiveHostId: hostId,
+        }
       const effectiveHostId =
         spec.hostSpec && !isLocalHostAlias(spec.hostSpec)
           ? (otherHosts.find(
@@ -373,14 +415,15 @@ export function WorkflowBlueprint({
         effectiveHostId === null
           ? localAgentOptions[spec.agentId]
           : remoteAgentOptions[effectiveHostId]?.[spec.agentId]
-      const names = pickNames(entry, {
-        agentId: spec.agentId,
-        model: spec.model,
-        effort: spec.effort,
-      })
+      const names = pickNames(
+        entry,
+        { agentId: spec.agentId, model: spec.model, effort: spec.effort },
+        useAgentProvidersStore.getState().byHost[effectiveHostId ?? '__local__']?.providers,
+      )
       return {
         agent: agentName(spec.agentId, effectiveHostId),
         model: names.model,
+        origin: names.origin,
         effort: spec.effort ? levelName(spec.effort, names.effort) : null,
         effectiveHostId,
       }
@@ -410,10 +453,11 @@ export function WorkflowBlueprint({
       <div
         ref={root}
         className={cn(
-          'kettu-wf-blueprint mt-3.5 flex w-full flex-col rounded-2xl',
+          'kettu-wf-blueprint relative mt-3.5 flex w-full flex-col rounded-2xl',
           isComplex && 'kettu-wf-blueprint--wide',
         )}
       >
+        {labelProbe}
         {/* 毛玻璃蓝图摘要顶栏：1 秒看清涉及的 Agent、人工暂停点，以及 [DAG | List] 与 ⤢ 大图切换 */}
         <div className="kettu-wf-bp-head flex h-9 items-center justify-between gap-2 px-3.5 text-small">
           <div className="flex min-w-0 items-center gap-2">
@@ -803,17 +847,19 @@ export function WorkflowBlueprint({
                               hostId={names.effectiveHostId}
                             />
                             <span className="shrink-0 font-medium text-primary">{names.agent}</span>
-                            {names.model && (
+                            {(names.model || names.effort) && (
                               <>
                                 <span className="text-tertiary">·</span>
-                                <span className="truncate">{names.model}</span>
+                                <ModelWords
+                                  origin={names.origin}
+                                  name={names.model ?? t('newSession.workflow.defaultModelShort')}
+                                  effort={names.effort}
+                                  effortMark={
+                                    <EffortArcIcon level={spec.effort ?? names.effort ?? ''} />
+                                  }
+                                  effortClass="inline-flex items-center gap-1 text-tertiary"
+                                />
                               </>
-                            )}
-                            {names.effort && (
-                              <span className="ml-1 inline-flex shrink-0 items-center gap-1 text-tertiary">
-                                <EffortArcIcon level={spec.effort ?? names.effort} />
-                                <span>{names.effort}</span>
-                              </span>
                             )}
                           </>
                         ) : (
@@ -1023,6 +1069,7 @@ function DagViewport({
   resolveDisplayNames: (spec: EffectiveStepSpec) => {
     agent: string | null
     model: string | null
+    origin: ModelOrigin | null
     effort: string | null
     effectiveHostId: string | null
   }
@@ -1200,7 +1247,7 @@ function DagViewport({
         {layout.edges.map((edge) => {
           const text = edgeLabelText(edge)
           if (!text) return null
-          const [lx, ly] = edge.back ? laneMiddle(edge.points) : edge.label
+          const [lx, ly] = edge.label
           const hl =
             edge.back &&
             activeHighlight !== null &&
@@ -1336,16 +1383,15 @@ function DagViewport({
                       />
                     )}
                   </div>
-                  <div className="flex items-center justify-between gap-1.5 text-[calc(10.5px*var(--ui-scale))]">
-                    <span className="truncate text-secondary">
-                      {names.model ?? t('newSession.workflow.defaultModelShort')}
-                    </span>
-                    {names.effort && (
-                      <span className="inline-flex shrink-0 items-center gap-1 text-tertiary">
-                        <EffortArcIcon level={spec.effort ?? names.effort} />
-                        <span>{names.effort}</span>
-                      </span>
-                    )}
+                  <div className="flex items-center gap-1.5 text-[calc(10.5px*var(--ui-scale))]">
+                    <ModelWords
+                      origin={names.origin}
+                      name={names.model ?? t('newSession.workflow.defaultModelShort')}
+                      effort={names.effort}
+                      effortMark={<EffortArcIcon level={spec.effort ?? names.effort ?? ''} />}
+                      effortClass="inline-flex items-center gap-1 text-tertiary"
+                      className="text-secondary"
+                    />
                   </div>
                 </div>
               ) : (
@@ -1355,10 +1401,19 @@ function DagViewport({
                       <>
                         <AgentMark agent={spec.agentId} size={13} hostId={names.effectiveHostId} />
                         <span className="shrink-0 font-medium text-primary">{names.agent}</span>
-                        {names.model && (
+                        {(names.model || names.effort) && (
                           <>
                             <span className="text-tertiary">·</span>
-                            <span className="truncate text-secondary">{names.model}</span>
+                            <ModelWords
+                              origin={names.origin}
+                              name={names.model ?? t('newSession.workflow.defaultModelShort')}
+                              effort={names.effort}
+                              effortMark={
+                                <EffortArcIcon level={spec.effort ?? names.effort ?? ''} />
+                              }
+                              effortClass="inline-flex items-center gap-1 text-tertiary"
+                              className="text-secondary"
+                            />
                           </>
                         )}
                       </>
@@ -1370,12 +1425,6 @@ function DagViewport({
                     )}
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
-                    {names.effort && (
-                      <span className="inline-flex items-center gap-1 text-[calc(11px*var(--ui-scale))] text-tertiary">
-                        <EffortArcIcon level={spec.effort ?? names.effort} />
-                        <span>{names.effort}</span>
-                      </span>
-                    )}
                     {spec.pinned ? (
                       <span
                         title={t('newSession.workflow.pinnedStepTooltip')}

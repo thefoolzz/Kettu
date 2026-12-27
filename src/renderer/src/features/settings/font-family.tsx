@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox'
 import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
-import { fontStack, userFontStack } from '@shared/font-stack'
+import { BUNDLED_INTER, fontStack, userFontStack } from '@shared/font-stack'
 import {
   CODE_SIZE_NUMBER_FIELD,
   TERMINAL_SIZE_NUMBER_FIELD,
@@ -138,6 +138,7 @@ export function TextCard() {
                   family={primary}
                   defaultLabel={t('appearance.fonts.default')}
                   monospace={role === 'code'}
+                  bundled={role === 'code' ? undefined : BUNDLED_INTER}
                   fallback={ROLE_FALLBACK[role]}
                   triggerClassName="k-select--full"
                   error={null}
@@ -355,6 +356,7 @@ function FontPicker({
   family,
   defaultLabel,
   monospace,
+  bundled,
   fallback,
   sample,
   triggerClassName,
@@ -366,6 +368,8 @@ function FontPicker({
   defaultLabel: string
   /** Lists only monospace faces, though any typed name is still taken. */
   monospace: boolean
+  /** A face Kettu ships, listed whether or not the computer has it. */
+  bundled?: string
   /** The stack each face is drawn over in the menu. */
   fallback: string
   /** Optional short sample shown on the right of each menu item (e.g. CJK characters). */
@@ -395,6 +399,7 @@ function FontPicker({
 
   const defaultChoice: FontChoice = { id: null, label: defaultLabel }
   const names = new Set(fonts?.state === 'ready' ? fonts.families : [])
+  if (bundled) names.add(bundled)
   // A face chosen before and no longer listed stays in the menu, so it can be seen and kept.
   if (family) names.add(family)
   const installed: FontChoice[] = [...names]

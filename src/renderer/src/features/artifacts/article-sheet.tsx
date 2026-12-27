@@ -289,6 +289,10 @@ export function ArticleSheet({
     return sections
   }, [rows])
   const current = sectionOf.get(here ?? '') ?? null
+  const writerMarks = useMemo(() => {
+    const section = writing && sectionOf.get(writing)
+    return section && follow ? new Map([[section, follow.mark]]) : null
+  }, [sectionOf, writing, follow])
   const pick = useCallback(
     (index: number) => {
       close()
@@ -558,7 +562,7 @@ export function ArticleSheet({
           marking={!!walk?.marking}
           version={shown.version}
           comments={counts}
-          writing={sectionOf.get(writing ?? '')}
+          writing={writerMarks}
           onPick={(heading) => {
             close()
             go(heading.slug, preview)

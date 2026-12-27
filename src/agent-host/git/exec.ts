@@ -11,6 +11,12 @@ import {
   type ToolOptions,
 } from '../process-tree'
 import { findWindowsExecutable } from './executable'
+import {
+  hardenGitExec,
+  isGitExecutable,
+  NETWORK_GIT_SUBCOMMANDS,
+  parseGitInvocation,
+} from './safe-config'
 
 export type ExecFailure =
   'not-found' | 'cwd-missing' | 'timeout' | 'max-buffer' | 'killed' | 'spawn'
@@ -43,6 +49,8 @@ export interface ExecOptions {
   maxBuffer?: number
   /** Also keeps the output's bytes, for a file's contents, which may not be UTF-8. */
   bytes?: boolean
+  /** Optional input bytes written to stdin before closing it (e.g. `git hash-object --stdin`). */
+  stdin?: Buffer | string
   /** Optional abort signal respected while queued and while running. */
   signal?: AbortSignal
 }
@@ -53,6 +61,13 @@ export type Exec = (
   args: readonly string[],
   options: ExecOptions,
 ) => Promise<ExecResult>
+
+const execEnvs = new WeakMap<Exec, () => NodeJS.ProcessEnv>()
+
+/** Returns the base environment supplier for an `Exec` built by `createExec`, if known. */
+export function execBaseEnv(exec: Exec): NodeJS.ProcessEnv | undefined {
+  return execEnvs.get(exec)?.()
+}
 
 export interface ExecRunner {
   exec: Exec
@@ -65,6 +80,7 @@ export interface ExecRunner {
 export const CHILD_ENV: NodeJS.ProcessEnv = {
   GIT_OPTIONAL_LOCKS: '0',
   GIT_TERMINAL_PROMPT: '0',
+  GIT_PAGER: 'cat',
   GCM_INTERACTIVE: 'never',
   GH_PROMPT_DISABLED: '1',
   GH_NO_UPDATE_NOTIFIER: '1',
@@ -86,38 +102,14 @@ export const GH_QUEUE_TIMEOUT_MULTIPLIER = 6
 /** Multiplies `timeoutMs` for `git status` queue waiting so queued scans do not starve behind a slow repo. */
 export const STATUS_QUEUE_TIMEOUT_MULTIPLIER = 6
 
-const GIT_GLOBAL_VALUE_FLAGS = new Set([
-  '-C',
-  '-c',
-  '--git-dir',
-  '--work-tree',
-  '--namespace',
-  '--super-prefix',
-  '--config-env',
-])
-const NETWORK_GIT_SUBCOMMANDS = new Set(['fetch', 'pull', 'push', 'ls-remote', 'clone'])
-
 export type ExecPoolKind = 'local' | 'status' | 'network' | 'gh'
-
-function gitSubcommand(args: readonly string[]): string | null {
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i]!
-    if (GIT_GLOBAL_VALUE_FLAGS.has(arg)) {
-      i++
-      continue
-    }
-    if (arg.startsWith('-')) continue
-    return arg
-  }
-  return null
-}
 
 /** Separates heavy `git status`, network git, and `gh`/`glab` from fast local git commands. */
 export function classifyExecPool(file: string, args: readonly string[]): ExecPoolKind {
   const base = file.replace(/^.*[\\/]/, '').toLowerCase()
   if (base === 'gh' || base === 'gh.exe' || base === 'glab' || base === 'glab.exe') return 'gh'
-  if (base === 'git' || base === 'git.exe') {
-    const subcommand = gitSubcommand(args)
+  if (isGitExecutable(file)) {
+    const { subcommand } = parseGitInvocation(args, undefined)
     if (subcommand === 'status') return 'status'
     if (subcommand !== null && NETWORK_GIT_SUBCOMMANDS.has(subcommand)) return 'network'
   }
@@ -366,7 +358,10 @@ export function createExec(
     const poolKind = classifyExecPool(file, args)
     if (ready && (poolKind === 'network' || poolKind === 'gh')) await ready()
     const startedAt = Date.now()
-    const env = { ...getEnv(), ...CHILD_ENV, ...options.env }
+    const baseEnv = { ...getEnv(), ...CHILD_ENV, ...options.env }
+    const { args: execArgs, env } = isGitExecutable(file)
+      ? hardenGitExec(args, baseEnv, options.cwd, options.env)
+      : { args, env: baseEnv }
     const command = await commandPath(file, env)
     if (command === null) return failed('not-found', `${file} was not found on PATH`)
     if (stopped) return failed('killed', 'The git service was disposed')
@@ -425,7 +420,7 @@ export function createExec(
         try {
           child = runFile(
             command,
-            [...args],
+            [...execArgs],
             {
               cwd: options.cwd,
               env,
@@ -522,14 +517,20 @@ export function createExec(
             void stopTree(control, pid)
           }, execTimeoutMs)
         }
-        // Nothing here reads input; a closed stdin makes a stray prompt fail instead of hang.
+        // Close stdin (after writing any requested payload) so a stray prompt fails instead of hanging.
         child.stdin?.on('error', () => {})
-        child.stdin?.end()
+        if (options.stdin !== undefined) {
+          child.stdin?.end(options.stdin)
+        } else {
+          child.stdin?.end()
+        }
       })
     } finally {
       slot.release()
     }
   }
+
+  execEnvs.set(exec, getEnv)
 
   return {
     exec,

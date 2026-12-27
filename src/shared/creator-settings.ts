@@ -29,6 +29,12 @@ export const CREATOR_PARENT: Partial<Record<SettingsSection, SettingsSection>> =
   artifacts: 'permissions',
 }
 
+const hostTranslationRows = new Set([
+  'thinking-translation-model',
+  'auto-translate-thoughts',
+  'localize-upstream-titles',
+])
+
 const omitted: Partial<Record<SettingsPart, readonly string[]>> = {
   general: ['auto-resume-after-update'],
   appearance: [
@@ -47,9 +53,6 @@ const omitted: Partial<Record<SettingsPart, readonly string[]>> = {
     'auto-expand-tools',
     'auto-expand-depth',
     'auto-collapse-after-turn',
-    'thinking-translation-model',
-    'auto-translate-thoughts',
-    'localize-upstream-titles',
   ],
   shortcuts: ['shortcut-toggleTerminal'],
   notifications: ['prompt-cache-drop-notice', 'prompt-cache-expiry-notice', 'updates'],
@@ -59,7 +62,7 @@ const omitted: Partial<Record<SettingsPart, readonly string[]>> = {
 }
 
 /** The desktop page, its search and the assistant's settings tools share the same exclusions. */
-export function creatorSetting({ section, row }: CatalogEntry): boolean {
+export function creatorSetting({ section, row }: CatalogEntry, remote = false): boolean {
   if (section === 'marketplace') return true
   const page = sectionOfPart(section)
   if (!visibleSettingsSection(page)) return false
@@ -68,5 +71,6 @@ export function creatorSetting({ section, row }: CatalogEntry): boolean {
   if (page === 'artifacts') return row === 'document-project-files' || row === 'published-empty'
   if (page === 'storage' && row.startsWith('migration-')) return false
   if (!CREATOR_SECTIONS.includes(page) && !CREATOR_PARENT[page]) return false
+  if (!remote && page === 'conversation' && hostTranslationRows.has(row)) return false
   return !omitted[page]?.includes(row)
 }
