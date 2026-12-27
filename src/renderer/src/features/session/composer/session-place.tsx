@@ -28,6 +28,7 @@ import { botHost, errorMessage } from '@renderer/lib/host'
 import { openBotManage } from '@renderer/stores/view'
 import { hostOfPath } from '@renderer/lib/host-paths'
 import { isProjectRepository } from '@renderer/stores/project-repos'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph } from '@renderer/features/shell/glyph'
 import { NO_PROJECT_ICON } from '@renderer/features/shell/no-project-icon'
 import { ProjectMark } from '@renderer/features/shell/project-icon'
@@ -56,7 +57,9 @@ export function SessionPlace({
 
   return (
     <>
-      <HostChip hostId={hostOfPath(projectPath)} />
+      {(showDeveloperTools || hostOfPath(projectPath) !== null) && (
+        <HostChip hostId={hostOfPath(projectPath)} />
+      )}
       <Tooltip>
         <TooltipTrigger
           render={<span className="ui-as-tray-link kettu-tray-link--project" data-static="" />}
@@ -69,7 +72,7 @@ export function SessionPlace({
             <ProjectMark
               icon={project?.icon}
               open
-              repo={isProjectRepository(project)}
+              repo={showDeveloperTools && isProjectRepository(project)}
               folderSize={17}
             />
           )}

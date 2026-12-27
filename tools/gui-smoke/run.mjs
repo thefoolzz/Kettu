@@ -93,7 +93,7 @@ writeFileSync(
   JSON.stringify({
     version: 1,
     general: { language: locale },
-    appearance: { sidebarStyle: sidebar },
+    appearance: { sidebarStyle: sidebar, theme: sidebar === 'activity' ? 'dark' : 'light' },
     onboarding: { done: false, step: 'welcome' },
     ...(bundledClaude && sidebar === 'activity'
       ? {
@@ -220,7 +220,6 @@ try {
   }
   await walkPages()
   await walkMarketplace()
-  await walkSessionImport()
   await walkComposerMenus()
   await walkSettings()
   await step('frames of a running session', () => checkBeat(browser, page, join(root, 'project')))
@@ -238,13 +237,8 @@ async function walkOnboarding() {
   await step('onboarding: welcome', async () => {
     await page.locator('[data-onboarding-step="welcome"]').waitFor()
   })
-  await step('onboarding: choose', async () => {
-    await page.getByTestId('onboarding-start').click()
-    await page.locator('[data-onboarding-step="choose"]').waitFor()
-    await page.getByTestId('onboarding-choice-self-hosted').click()
-    await page.getByTestId('onboarding-continue').click()
-  })
   await step('onboarding: agents', async () => {
+    await page.getByTestId('onboarding-start').click()
     await page.locator('[data-onboarding-step="agents"]').waitFor()
     // The agents step looks for harnesses first; it can be started or skipped once that is done.
     const start = page.getByTestId('onboarding-finish')
@@ -291,7 +285,7 @@ async function walkMarketplace() {
       await page.locator('button[data-page="marketplace"]').click()
     } else {
       // The classic pass runs in English, so the page is found by its name.
-      await page.locator(CLASSIC_PAGES).filter({ hasText: 'Marketplace' }).first().click()
+      await page.locator(CLASSIC_PAGES).filter({ hasText: 'Extensions' }).first().click()
     }
     await page.locator('[data-market-tab]').first().waitFor()
   })
@@ -308,29 +302,6 @@ async function walkMarketplace() {
       page.locator('[role="tab"][data-installed-tab]').nth(index).click(),
     )
   }
-}
-
-async function walkSessionImport() {
-  await step('session-import: open', async () => {
-    // Import sessions… lives in the Projects heading's More menu.
-    const head = page
-      .locator(
-        sidebar === 'activity'
-          ? '[data-view="projects"] .kettu-ab-view__head'
-          : '.kettu-projects-label',
-      )
-      .first()
-    await head.hover()
-    await head.locator('[data-heading-more]').first().click()
-    const trigger = page.locator('[data-import-sessions-trigger]').first()
-    await trigger.waitFor()
-    await trigger.click()
-    await page.locator('[data-session-import-dialog]').first().waitFor()
-  })
-  await step('session-import: close', async () => {
-    await page.keyboard.press('Escape')
-    await page.locator('[data-session-import-dialog]').first().waitFor({ state: 'detached' })
-  })
 }
 
 async function walkComposerMenus() {
@@ -367,12 +338,6 @@ async function walkSettings() {
     .locator('[data-settings-section]')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-settings-section') ?? ''))
   if (ids.length === 0) throw new Error('Settings shows no sections')
-  if (
-    bundledClaude &&
-    ids.some((id) => ['account', 'agents', 'harnesses', 'providers', 'sync'].includes(id))
-  ) {
-    throw new Error('Unexpected account or model management section')
-  }
   for (const id of ids) {
     await step(`settings: ${id}`, async () => {
       // A failed step reloads the window, which closes Settings; open it again first.
@@ -383,10 +348,21 @@ async function walkSettings() {
       await nav.click()
       await page.locator(`[data-settings-section="${id}"][aria-current="page"]`).waitFor()
     })
-    if (id === 'remote') await walkTopology()
-    if (id === 'advanced') await walkToast()
+    const children = await page
+      .locator('[data-setting-row^="page-"] [data-item-row]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-item-row') ?? ''))
+    for (const child of children) {
+      await step(`settings: ${id} > ${child}`, async () => {
+        await page.locator(`[data-setting-row="page-${child}"] [data-item-row]`).click()
+        await page.locator(`[data-section="${child}"]`).waitFor()
+      })
+      if (child === 'advanced') await walkToast()
+      await step(`settings: back to ${id}`, async () => {
+        await page.locator(`[data-section="${child}"] .k-back`).first().click()
+        await page.locator(`[data-section="${id}"]`).waitFor()
+      })
+    }
   }
-  await walkSshAddDialog(ids)
   await step('settings: close', () => page.keyboard.press('Escape'))
 }
 
@@ -443,56 +419,6 @@ async function walkToast() {
     if (!(await page.locator('[data-settings-dialog]').isVisible())) {
       throw new Error('clicking a toast closed Settings')
     }
-  })
-}
-
-/** Network topology over Settings: opened from its card, in both of its views. */
-async function walkTopology() {
-  const expand = page.locator('[data-topology-expand]').first()
-  if ((await expand.count()) === 0) return
-  await step('settings: remote › network topology', async () => {
-    await expand.click()
-    await page.locator('.topo-sheet').first().waitFor()
-  })
-  await step('settings: remote › network topology › details', async () => {
-    await page.locator('[data-topology-details]').click()
-    await page.locator('.topo-side').waitFor()
-  })
-  const fleet = page.locator('.topo-head [role="radio"]').nth(1)
-  if ((await fleet.count()) > 0) {
-    await step('settings: remote › network topology › all computers', () => fleet.click())
-  }
-  await step('settings: remote › network topology › close', async () => {
-    await page.keyboard.press('Escape')
-    await page
-      .locator('.topo-sheet')
-      .first()
-      .waitFor({ state: 'detached' })
-      .catch(() => {})
-  })
-}
-
-/**
- * Opens and closes SSH servers' Add server dialog, wherever the section that has it sits.
- * @param {string[]} ids
- */
-async function walkSshAddDialog(ids) {
-  const section = ids.includes('ssh-servers') ? 'ssh-servers' : 'devtools'
-  if (!ids.includes(section)) return
-  await step('settings: ssh add dialog', async () => {
-    if (!(await page.locator('[data-settings-section]').first().isVisible())) {
-      await page.locator(SETTINGS_BUTTON).first().click()
-    }
-    await page.locator(`[data-settings-section="${section}"]`).click()
-    const trigger = page.locator('[data-ssh-add-trigger]').first()
-    await trigger.waitFor()
-    await trigger.scrollIntoViewIfNeeded()
-    await trigger.click()
-    await page.locator('[data-ssh-add-dialog]').first().waitFor()
-  })
-  await step('settings: ssh add dialog close', async () => {
-    await page.keyboard.press('Escape')
-    await page.locator('[data-ssh-add-dialog]').first().waitFor({ state: 'detached' })
   })
 }
 

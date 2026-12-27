@@ -105,7 +105,10 @@ export function useShortcutsSection(): SectionDef {
   }, [desktop, shown, failed, retryGlobal])
 
   const visibleDefs = useMemo(
-    () => CUSTOMIZABLE_SHORTCUTS.filter((def) => desktop || !def.desktopOnly),
+    () =>
+      CUSTOMIZABLE_SHORTCUTS.filter((def) =>
+        desktop ? def.group !== 'terminal' : !def.desktopOnly,
+      ),
     [desktop],
   )
 

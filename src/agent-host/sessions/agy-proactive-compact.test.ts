@@ -288,7 +288,6 @@ function setupHarness(options: FakeAgentOptions) {
     kettu: false,
   }
 
-  const completedEvents: string[] = []
   const attentionEvents: { sessionId: string; kind: string; title: string; body: string }[] = []
   const summaryEvents: SessionSummary[] = []
   const patchBatches: PatchBatch[] = []
@@ -304,9 +303,6 @@ function setupHarness(options: FakeAgentOptions) {
       },
       attention: (sessionId: string, kind: string, title: string, body: string) => {
         attentionEvents.push({ sessionId, kind, title, body })
-      },
-      completed: (sessionId: string) => {
-        completedEvents.push(sessionId)
       },
     } as Record<string, unknown>,
     {
@@ -395,7 +391,6 @@ function setupHarness(options: FakeAgentOptions) {
     sentPrompts,
     cancelCalls,
     forkCalls,
-    completedEvents,
     attentionEvents,
     summaryEvents,
     patchBatches,
@@ -438,11 +433,9 @@ describe('Antigravity host-side idle-boundary proactive /compact (#7339)', () =>
       expect(snap.session.status).toBe('ready')
     })
 
-    // Only the user's real turn emitted completion / attention notifications, and status never
+    // Only the user's real turn emitted a completion notification, and status never
     // flapped back to `running` for the internal proactive /compact.
-    expect(h.completedEvents).toEqual([created.id])
-    expect(h.attentionEvents).toHaveLength(1)
-    expect(h.attentionEvents[0]?.kind).toBe('turn-ended')
+    expect(h.attentionEvents).toMatchObject([{ sessionId: created.id, kind: 'turn-ended' }])
     const runningTransitions = h.summaryEvents.filter((s) => s.status === 'running')
     expect(runningTransitions).toHaveLength(1)
     expect(h.sessions.summary(created.id).lastTurn?.reason).toBe('end_turn')
@@ -830,9 +823,7 @@ describe('Antigravity host-side idle-boundary proactive /compact (#7339)', () =>
       else await h.sessions.archive(created.id)
 
       expect(h.cancelCalls).toHaveLength(1)
-      expect(h.attentionEvents).toHaveLength(1)
-      expect(h.attentionEvents[0]?.kind).toBe('turn-ended')
-      expect(h.completedEvents).toEqual([created.id])
+      expect(h.attentionEvents).toMatchObject([{ sessionId: created.id, kind: 'turn-ended' }])
     }
 
     await runTeardownCase('close')

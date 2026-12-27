@@ -70,6 +70,7 @@ import { ThemeRegionBackground } from '@renderer/components/theme-region-backgro
 import { toast } from '@renderer/components/ui/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
 import { useCachePhase } from '@renderer/features/prompt-cache/cache-phase'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { limitPhrase, resetTime } from '@renderer/lib/format'
 import { retrySession } from '@renderer/app/actions'
 import { emitAppEvent, onAppEvent } from '@renderer/app/events'
@@ -466,11 +467,7 @@ function AttachOnMessage({
   return null
 }
 
-/**
- * The prompt cache notices, as the tray's bottom row: an expired cache once a message is started
- * on it, or a sharp drop in measured cache hits after a turn. Neither shows while another notice
- * stands over the composer.
- */
+/** Cache notices stay out of the way of other messages above the composer. */
 const ComposerCacheRow = memo(function ComposerCacheRow({
   sessionId,
   agentId,
@@ -510,6 +507,7 @@ const ComposerCacheRow = memo(function ComposerCacheRow({
     (s) => s.settings.thread.promptCacheDropNotice ?? DEFAULT_SETTINGS.thread.promptCacheDropNotice,
   )
   const canShowCacheNotices =
+    showDeveloperTools &&
     !blocked &&
     !isSwarmWorker &&
     !activeRunning &&

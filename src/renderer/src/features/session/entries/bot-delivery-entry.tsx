@@ -30,6 +30,7 @@ import { deliveryBaseName } from '@renderer/features/bots/bot-tasks'
 import { DeliveryMergeButton } from '@renderer/features/bots/delivery-merge-button'
 import { openGitPane } from '@renderer/features/git/pane/open-pane'
 import { toast } from '@renderer/components/ui/toast'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph } from '@renderer/features/shell/glyph'
 import { shortDuration } from '@renderer/lib/format'
 import { errorMessage } from '@renderer/lib/host'
@@ -233,7 +234,7 @@ function DeliveryCard({ entry, className }: { entry: Delivery; className?: strin
         ) : waits ? (
           <>
             <ViewChanges onClick={() => openWork('git')} disabled={!entry.sessionId} />
-            {stuck && entry.sessionId && (
+            {(stuck || !showDeveloperTools) && entry.sessionId && (
               <Button variant="ghost" size="dialog" onClick={() => openWork()}>
                 <Glyph icon={ViewIcon} size={14} />
                 {t('delivery.openSession')}
@@ -314,6 +315,7 @@ function DeliveryCard({ entry, className }: { entry: Delivery; className?: strin
 
 function ViewChanges({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
   const { t } = useTranslation('bots')
+  if (!showDeveloperTools) return null
   return (
     <Button variant="outline" size="dialog" disabled={disabled} onClick={onClick}>
       <Glyph icon={GitPullRequestIcon} size={14} />

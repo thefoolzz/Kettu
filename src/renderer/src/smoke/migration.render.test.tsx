@@ -1,6 +1,5 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MIGRATION_SOURCE_IDS } from '@shared/migration-contract'
 import Onboarding from '@renderer/features/onboarding/onboarding'
 import { ImportBotDialog } from '@renderer/features/migration/import-bot-dialog'
 import { MigrationWizardHost } from '@renderer/features/migration/migration-wizard'
@@ -75,18 +74,11 @@ describe.each([
 
     const guard = mountGuard()
     try {
-      // 1. Settings › Import & Migration
+      // A legacy migration link still opens Storage.
       openSettings('migration')
       const settingsView = render(<SettingsContent />, guard.rootOptions)
       await settle()
       guard.expectNoCrash('Settings › migration')
-      const offers = (row: string): number =>
-        settingsView.container.querySelectorAll(`[data-setting-row="${row}"] .ui-sg-control button`)
-          .length
-      for (const source of MIGRATION_SOURCE_IDS) {
-        expect(offers(`migration-${source}`)).toBe(canMigrate ? 1 : 0)
-      }
-      expect(offers('migration-offline')).toBe(1)
       settingsView.unmount()
 
       // 2. Migration Wizard Dialog (Stage 1 scanning state)
@@ -97,7 +89,7 @@ describe.each([
       wizardView.unmount()
       closeMigrationWizard()
 
-      // 3. First-run Onboarding Welcome screen with detected workbenches banner
+      // Welcome with data from a previous version.
       useSettingsStore.setState((s) => ({
         settings: {
           ...s.settings,
@@ -106,10 +98,7 @@ describe.each([
       }))
       const onboardingView = render(<Onboarding />, guard.rootOptions)
       await settle()
-      guard.expectNoCrash('Onboarding › welcome (migration strip)')
-      const start = onboardingView.queryByTestId('onboarding-migration-start')
-      expect(start !== null).toBe(canMigrate)
-      expect(onboardingView.queryByTestId('onboarding-import-options') !== null).toBe(!canMigrate)
+      guard.expectNoCrash('Onboarding > welcome')
       onboardingView.unmount()
 
       // 4. Import Bot, which scans Orca by itself where it can

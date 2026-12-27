@@ -128,6 +128,7 @@ import { REQUESTS_ICON } from '@renderer/features/requests/icon'
 import { readsModelRequests } from '@renderer/features/requests/support'
 import { BackgroundDots, TurnDots } from '@renderer/features/session/turn-dots'
 import { useSessionView } from '@renderer/features/session/use-thread'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph } from '@renderer/features/shell/glyph'
 import {
   groupPlanLimits,
@@ -603,7 +604,7 @@ export function ContextButton({
                 setReviewing(server)
               }}
             />
-            {readsModelRequests(agentId) && sidePanelAvailable && (
+            {showDeveloperTools && readsModelRequests(agentId) && sidePanelAvailable && (
               <button
                 type="button"
                 className="kettu-ctx__link"

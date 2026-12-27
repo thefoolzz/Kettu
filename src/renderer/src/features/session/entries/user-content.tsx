@@ -11,7 +11,7 @@ import {
   splitSessionMentionsPrompt,
   type SessionMentionRef,
 } from '@shared/bot-session-mentions'
-import { githubReferenceFromLink, type GitHubRepository, type GitStatus } from '@shared/git'
+import type { GitHubRepository, GitStatus } from '@shared/git'
 import {
   formatModelMentionInlineMarker,
   splitModelMentionsPrompt,
@@ -36,6 +36,8 @@ import { relativeToRoot } from '@renderer/features/files/file-location'
 import { AgentFileLink, FileLink } from '@renderer/features/files/file-link'
 import { ProjectPathContext, useAgentFileRef, useFileRef } from '@renderer/features/files/file-refs'
 import { ReferenceHoverCard } from '@renderer/features/git/gh-reference'
+import { githubPreview } from '@renderer/features/session/open-link'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { host, sessionHost } from '@renderer/lib/host'
 import { hostOfPath, onHost } from '@renderer/lib/host-paths'
 import { hostPlatform, isWeb } from '@renderer/lib/platform'
@@ -533,7 +535,7 @@ function ChipText({
   const ownerPath = ownerProject?.path ?? null
   // Select only the serialized GitHub remote key so unrelated git status updates keep context stable.
   const gitHubKey = useGitStore((s) => {
-    if (!projectPath) return ''
+    if (!showDeveloperTools || !projectPath) return ''
     let single = s.status[projectPath]?.remote?.github ?? null
     const summaries = ownerPath ? s.repositories[ownerPath] : undefined
     if (!single && ownerProject && !isSingleRootRepoProject(ownerProject) && summaries?.length) {
@@ -761,7 +763,7 @@ function ChipText({
       )
     }
     // A selection copies what was typed: the chip's look is left out of it, its text is not.
-    const githubRef = chip.kind === 'link' ? githubReferenceFromLink(chip.url) : null
+    const githubRef = chip.kind === 'link' ? githubPreview(chip.url) : null
     if (githubRef && open) {
       return (
         <>

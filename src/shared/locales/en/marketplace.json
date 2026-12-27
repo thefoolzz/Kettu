@@ -1,6 +1,6 @@
 {
   "page": {
-    "title": "Marketplace",
+    "title": "Extensions",
     "description": "Plugins, skills, MCP servers and workflows for your agents, from the makers of the tools you use and from the community.",
     "descriptionThisMac": "Plugins, skills, MCP servers and workflows for the agents on this Mac, from the makers of the tools you use and from the community.",
     "descriptionThisComputer": "Plugins, skills, MCP servers and workflows for the agents on this computer, from the makers of the tools you use and from the community.",
@@ -155,7 +155,7 @@
     "duplicateFailed": "Couldn’t duplicate workflow: {{error}}"
   },
   "listing": {
-    "back": "Marketplace",
+    "back": "Extensions",
     "breadcrumb": "Breadcrumb",
     "backToSession": "Back to the session",
     "kind": "MCP server",

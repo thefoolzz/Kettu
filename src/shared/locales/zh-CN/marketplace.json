@@ -1,6 +1,6 @@
 {
   "page": {
-    "title": "市场",
+    "title": "扩展中心",
     "description": "给你的智能体用的插件、技能、MCP 服务器和工作流，来自你所用工具的开发者，以及社区。",
     "descriptionThisMac": "给这台 Mac 上的智能体用的插件、技能、MCP 服务器和工作流，来自你所用工具的开发者，以及社区。",
     "descriptionThisComputer": "给这台电脑上的智能体用的插件、技能、MCP 服务器和工作流，来自你所用工具的开发者，以及社区。",
@@ -153,7 +153,7 @@
     "duplicateFailed": "无法复制工作流：{{error}}"
   },
   "listing": {
-    "back": "市场",
+    "back": "扩展中心",
     "breadcrumb": "导航路径",
     "backToSession": "返回会话",
     "kind": "MCP 服务器",

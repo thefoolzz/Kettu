@@ -1,6 +1,3 @@
-// 会话顶栏工作区弹出面板的纯状态逻辑：外部应用分组与上次打开记忆、项目脚本 CRUD/排序、芯片摘要状态。
-
-import type { EditorApp } from '@shared/editors'
 import {
   createProjectScriptId,
   MAX_PROJECT_SCRIPTS,
@@ -8,95 +5,6 @@ import {
   type ProjectScript,
   type ProjectScriptIcon,
 } from '@shared/project-scripts'
-
-/** 文件管理器（Finder / 资源管理器 / Linux 文件管理器）的稳定打开目标 ID。 */
-export const FILE_MANAGER_TARGET_ID = 'file-manager'
-
-/** 本地记住上次「在 ... 中打开」目标所使用的 localStorage 键名。 */
-export const WORKSPACE_OPEN_TARGET_KEY = 'kettu:workspace-open-target'
-
-export type WorkspaceOpenTarget =
-  | { kind: 'file-manager'; id: typeof FILE_MANAGER_TARGET_ID }
-  | { kind: 'app'; id: string; app: EditorApp }
-
-export interface GroupedExternalApps {
-  editors: EditorApp[]
-  terminals: EditorApp[]
-}
-
-/** 按类别将已检测到的外部应用分为「编辑器与 IDE」和「外部终端」两组，保持原有顺序。 */
-export function groupExternalApps(apps: readonly EditorApp[]): GroupedExternalApps {
-  const editors: EditorApp[] = []
-  const terminals: EditorApp[] = []
-  for (const app of apps) {
-    if (app.kind === 'terminal') terminals.push(app)
-    else editors.push(app)
-  }
-  return { editors, terminals }
-}
-
-/**
- * 解析工作区弹框「一键打开」主按钮的默认目标：
- * 1. 若用户曾显式选过文件管理器，记住并直接使用文件管理器；
- * 2. 若用户曾显式选过某个外部应用且当前仍已安装，直接使用该应用；
- * 3. 否则回退到主进程 `editors.json` 记录的 `serverLast`（若仍已安装）；
- * 4. 再回退到默认文件管理器，确保任何本机环境都能直接一键打开目录。
- */
-export function resolveDefaultOpenTarget(
-  apps: readonly EditorApp[],
-  serverLast: string | null,
-  preferredTargetId: string | null,
-): WorkspaceOpenTarget {
-  if (preferredTargetId === FILE_MANAGER_TARGET_ID) {
-    return { kind: 'file-manager', id: FILE_MANAGER_TARGET_ID }
-  }
-  if (preferredTargetId) {
-    const preferred = apps.find((app) => app.id === preferredTargetId)
-    if (preferred) return { kind: 'app', id: preferred.id, app: preferred }
-  }
-  if (serverLast) {
-    const remembered = apps.find((app) => app.id === serverLast)
-    if (remembered) return { kind: 'app', id: remembered.id, app: remembered }
-  }
-  return { kind: 'file-manager', id: FILE_MANAGER_TARGET_ID }
-}
-
-export interface StorageLike {
-  getItem(key: string): string | null
-  setItem(key: string, value: string): void
-}
-
-function defaultStorage(): StorageLike | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : null
-  } catch {
-    return null
-  }
-}
-
-/** 读取上次记忆的外部打开目标 ID（无持久化环境或读取异常时静默返回 null）。 */
-export function readPreferredOpenTarget(
-  storage: StorageLike | null = defaultStorage(),
-): string | null {
-  try {
-    const raw = storage?.getItem(WORKSPACE_OPEN_TARGET_KEY)
-    return typeof raw === 'string' && raw.length > 0 ? raw : null
-  } catch {
-    return null
-  }
-}
-
-/** 持久化用户最新选中的外部打开目标 ID。 */
-export function writePreferredOpenTarget(
-  targetId: string,
-  storage: StorageLike | null = defaultStorage(),
-): void {
-  try {
-    storage?.setItem(WORKSPACE_OPEN_TARGET_KEY, targetId)
-  } catch {
-    // 隐私模式或存储受限时忽略持久化错误，不影响当前打开动作。
-  }
-}
 
 export interface ProjectScriptDraft {
   id?: string

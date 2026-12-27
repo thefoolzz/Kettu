@@ -31,6 +31,7 @@ import type { BackgroundTaskView, ThreadEntry, ToolEntry } from '@shared/thread'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
 import { toast } from '@renderer/components/ui/toast'
 import { subagentRunning, useSubagentDigests } from '@renderer/features/session/subagent/progress'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { PaneBody, PaneEmpty, PaneIcon } from '@renderer/features/shell/panel-button'
 import { createShellResizeDeferrer } from '@renderer/features/shell/shell-resize'
 import { SortableList } from '@renderer/features/sidebar/sortable-list'
@@ -113,6 +114,7 @@ import './board.css'
 const NO_ARTIFACTS: BoardArtifact[] = []
 const NO_TASKS: BackgroundTaskView[] = []
 const NO_REFS: string[] = []
+const NO_GIT: Record<string, never> = {}
 const NO_TOOL_ENTRIES: ToolEntry[] = []
 // Past this many live rows, those that do not wait for the user keep one line.
 const ROOMY = 6
@@ -246,7 +248,7 @@ export function BoardContent({
   const liveThreadRefs = useThreadsStore(
     useShallow((s) => {
       const state = s.replicas[sessionId]?.state
-      return state ? threadReferences(state) : NO_REFS
+      return showDeveloperTools && state ? threadReferences(state) : NO_REFS
     }),
   )
   const toolEntries = useThreadsStore(
@@ -276,7 +278,8 @@ export function BoardContent({
   const artifacts = useArtifactsStore(
     useShallow((s) => written.filter((a) => artifactStanding(s, a.artifactId) === 'live')),
   )
-  const outputs = useOutputs(summary)
+  const gitSummary = showDeveloperTools ? summary : undefined
+  const outputs = useOutputs(gitSummary)
 
   const ownOrder = useBoardStore((s) => s.sectionOrder)
   const cardLayout = useThemeLayout('board.card')
@@ -295,17 +298,17 @@ export function BoardContent({
     : (projectPath ?? newSessionPanelPath(sessionId))
   const hostId = summary ? hostOfSession(summary) : workFolder ? hostOfPath(workFolder) : null
   const projects = useProjectsStore((s) => s.projects)
-  const gitRepositories = useGitStore((s) => s.repositories)
-  const gitStatusMap = useGitStore((s) => s.status)
-  const gitCurrentPrMap = useGitStore((s) => s.currentPr)
-  const gitSelectedRepoMap = useGitStore((s) => s.selectedRepo)
-  const gitRunningMap = useGitStore((s) => s.running)
-  const gitFailedMap = useGitStore((s) => s.failed)
+  const gitRepositories = useGitStore((s) => (showDeveloperTools ? s.repositories : NO_GIT))
+  const gitStatusMap = useGitStore((s) => (showDeveloperTools ? s.status : NO_GIT))
+  const gitCurrentPrMap = useGitStore((s) => (showDeveloperTools ? s.currentPr : NO_GIT))
+  const gitSelectedRepoMap = useGitStore((s) => (showDeveloperTools ? s.selectedRepo : NO_GIT))
+  const gitRunningMap = useGitStore((s) => (showDeveloperTools ? s.running : NO_GIT))
+  const gitFailedMap = useGitStore((s) => (showDeveloperTools ? s.failed : NO_GIT))
   const boardGit = useMemo(
     () =>
       resolveBoardGitContext({
-        summary,
-        projectPath: workFolder,
+        summary: gitSummary,
+        projectPath: showDeveloperTools ? workFolder : null,
         projects,
         repositories: gitRepositories,
         statusMap: gitStatusMap,
@@ -315,7 +318,7 @@ export function BoardContent({
         failedMap: gitFailedMap,
       }),
     [
-      summary,
+      gitSummary,
       workFolder,
       projects,
       gitRepositories,
@@ -336,7 +339,7 @@ export function BoardContent({
   )
   const branchPr = boardGit.mode === 'none' ? null : boardGit.branchPr
   // 仅订阅当前会话所属主机的 Git 缓存，避免其他主机状态变动带动当前看板重渲染。
-  const hostGit = useGitStore((s) => hostGitOf(s, hostId))
+  const hostGit = useGitStore((s) => (showDeveloperTools ? hostGitOf(s, hostId) : null))
 
   useEffect(() => {
     if (gitSummaryKey && shouldLoadGitSummaries) {
@@ -415,16 +418,16 @@ export function BoardContent({
   const statusPartition = useMemo(
     () =>
       collectBoardStatus({
-        summary,
+        summary: gitSummary,
         outputs,
         threadRefs: liveThreadRefs,
         branchPr,
-        pullRequestByUrl: (url) => hostGit.pullRequests[hostGit.pullRequestAliases[url] ?? url],
-        issueByUrl: (url) => hostGit.issues[url],
-        stackByUrl: (url) => hostGit.stacks[url],
+        pullRequestByUrl: (url) => hostGit?.pullRequests[hostGit.pullRequestAliases[url] ?? url],
+        issueByUrl: (url) => hostGit?.issues[url],
+        stackByUrl: (url) => hostGit?.stacks[url],
         limit: BOARD_STATUS_DEFAULT_LIMIT,
       }),
-    [summary, outputs, liveThreadRefs, branchPr, hostGit],
+    [gitSummary, outputs, liveThreadRefs, branchPr, hostGit],
   )
 
   // Hoist PR/issue/stack fetching and watching here so collapsed sections and folded "+N" drawers

@@ -41,7 +41,6 @@ import { Spinner } from '@renderer/components/ui/spinner'
 import { relativeToRoot } from '@renderer/features/files/file-location'
 import { FileTypeIcon } from '@renderer/features/files/file-type-icon'
 import { isHtmlFile, previewHtml, useHtmlPreview } from '@renderer/features/files/html-preview'
-import { OpenInEditorMenu } from '@renderer/features/files/open-in-editor-menu'
 import {
   copyFilePathText,
   isLocalProject,
@@ -52,6 +51,7 @@ import { useLocalWslDistroForPath } from '@renderer/features/files/wsl-local'
 import { openGitPane } from '@renderer/features/git/pane/open-pane'
 import { findBotWorkSessionForRepo } from '@renderer/features/bots/bot-open-targets'
 import { useDeletedGitPaths } from '@renderer/features/git/use-git-data'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph, MenuGlyph } from '@renderer/features/shell/glyph'
 import { relativePath } from '@renderer/lib/format'
 import { errorMessage } from '@renderer/lib/host'
@@ -325,9 +325,9 @@ export const ChangesCard = memo(function ChangesCard({
         changes: ordered,
         projectPath,
         sessionFolders,
-        repositories: projectRepositories,
-        repositorySummaries: repoSummaries,
-        gitStatuses: statusHints,
+        repositories: showDeveloperTools ? projectRepositories : null,
+        repositorySummaries: showDeveloperTools ? repoSummaries : null,
+        gitStatuses: showDeveloperTools ? statusHints : null,
       }),
     [ordered, projectPath, sessionFolders, projectRepositories, repoSummaries, statusHints],
   )
@@ -1040,7 +1040,6 @@ function ChangeRowMenu({
             <MenuGlyph icon={LinkSquare02Icon} />
             {t('files:preview.openWithDefault')}
           </ContextMenuItem>
-          <OpenInEditorMenu path={menu.localTarget} />
           <ContextMenuItem onClick={() => showFileInManager(menu.localTarget!)}>
             <MenuGlyph icon={FolderOpenIcon} />
             {t('files:preview.showIn', { name: fileManagerName() })}

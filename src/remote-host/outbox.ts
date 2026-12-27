@@ -779,7 +779,6 @@ const WHOLE_STATES: ReadonlySet<string> = new Set([
   'environment.changed',
   'proxy.healthChanged',
   'git.tools',
-  'star.changed',
   'usage.changed',
   'usage.status',
   'idleRelease.changed',

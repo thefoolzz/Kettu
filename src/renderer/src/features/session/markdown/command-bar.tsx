@@ -25,6 +25,7 @@ import {
 } from '@renderer/components/ui/dropdown-menu'
 import { clock, duration } from '@renderer/lib/format'
 import { errorMessage, host, sessionHost } from '@renderer/lib/host'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { useSeconds } from '@renderer/lib/use-now'
 import { agentName, followsTerminals, useAgentsStore } from '@renderer/stores/agents'
 import { useTerminalAllowed } from '@renderer/stores/hosts'
@@ -79,7 +80,11 @@ export function CommandBar({
   const problem = useReplyRunsStore((s) => s.problems[key] ?? null)
   const [menuOpen, setMenuOpen] = useState(false)
   const runnable =
-    !isIncomplete && projectPath !== undefined && allowed && replyCommandProblem(command) === null
+    showDeveloperTools &&
+    !isIncomplete &&
+    projectPath !== undefined &&
+    allowed &&
+    replyCommandProblem(command) === null
   const agent = agentId !== undefined ? agentName(agentId, hostId) : ''
 
   const start = async (notify: boolean) => {

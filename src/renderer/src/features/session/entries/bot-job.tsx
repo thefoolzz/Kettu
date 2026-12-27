@@ -13,6 +13,7 @@ import type { BotReceiptJob } from '@shared/thread'
 import { AgentMark } from '@renderer/components/agents/agent-mark'
 import { Badge } from '@renderer/components/ui/badge'
 import { botDeliveryOutcome } from '@renderer/features/bots/bot-tasks'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph } from '@renderer/features/shell/glyph'
 import { botHost } from '@renderer/lib/host'
 import { hostOfPath, onHost } from '@renderer/lib/host-paths'
@@ -96,10 +97,13 @@ export function JobState({
         </span>
       )
     }
-    const pr = outcome && 'pr' in outcome ? outcome.pr : null
+    const pr = showDeveloperTools && outcome && 'pr' in outcome ? outcome.pr : null
     return (
       <span className="ks-botst" data-tone="done">
-        <Glyph icon={outcome?.kind === 'merged' ? GitMergeIcon : Tick02Icon} size={13} />
+        <Glyph
+          icon={showDeveloperTools && outcome?.kind === 'merged' ? GitMergeIcon : Tick02Icon}
+          size={13}
+        />
         {pr ? t('delivery.steps.prNumber', { number: pr }) : t('receipt.status.done')}
       </span>
     )
@@ -154,7 +158,7 @@ export function JobRow({ botId, job: stored }: { botId: string; job: BotReceiptJ
           <span className="ks-botrow__shrink">{place}</span>
           <span className="ks-botsep">·</span>
           <span className="ks-botrow__shrink">{targetHostName}</span>
-          {job.branch ? (
+          {showDeveloperTools && job.branch ? (
             <>
               <span className="ks-botsep">·</span>
               <span className="ks-botchip" title={job.branch}>

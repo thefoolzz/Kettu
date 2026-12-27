@@ -1,6 +1,6 @@
 {
   "label": "Menu bar panel",
-  "newSession": "New session",
+  "newSession": "New creation",
   "openKettu": "Open Kettu",
   "remote": {
     "title": "Remote access",
@@ -83,8 +83,8 @@
     "label": "Pages",
     "usage": "Usage",
     "routines": "Routines",
-    "artifacts": "Artifacts",
-    "marketplace": "Market"
+    "artifacts": "Library",
+    "marketplace": "Extensions"
   },
   "routineSignal": {
     "waiting_one": "Routines, {{count}} waits for you",
@@ -122,7 +122,7 @@
     "cachePct": "{{percent}}% cache",
     "emptyTitle": "No usage recorded today",
     "emptyWeekTitle": "No usage in the last 7 days",
-    "emptySub": "Start a session or import local agent logs",
+    "emptySub": "Usage appears once you start creating",
     "open": "Open"
   },
   "limits": {
@@ -154,8 +154,8 @@
   },
   "catalog": {
     "new-session": {
-      "name": "New session",
-      "desc": "Start a new session (⌘N)"
+      "name": "New creation",
+      "desc": "Open the main window and start creating"
     },
     "open-kettu": {
       "name": "Open Kettu",
@@ -163,7 +163,7 @@
     },
     "pages": {
       "name": "Quick pages",
-      "desc": "Usage, Routines, Artifacts & Market"
+      "desc": "Usage, Routines, Library & Extensions"
     },
     "remote": {
       "name": "Remote access",

@@ -38,7 +38,6 @@ import {
   type ReleaseNotesContext,
 } from '@renderer/stores/updates'
 import { useWebHostStore } from '@renderer/stores/web-host'
-import { AboutStarButton } from '@renderer/features/github-star/star-prompts'
 import { skipVersionOn, stopSkippingOn } from '@renderer/features/updates/skip-version'
 import {
   BetaChannelPill,
@@ -58,22 +57,18 @@ import {
   SettingSwitch,
   Skel,
 } from './controls'
-import { BlockLine, FlashMark, PageHeader, RowText } from './rows'
+import { BlockLine, PageHeader, RowText } from './rows'
 import { useApply } from './use-apply'
 import { useCloudOffHere } from './use-cloud-off-here'
 import { useGitHubOnly } from './use-github-only'
 
-const SOURCE_URL = 'https://github.com/KettuAI/Kettu'
 const CONTACT_EMAIL = 'hello@kettu.sh'
 const X_URL = 'https://x.com/KettuAI'
 // The group's QR code expires weekly, so it lives on the website, replaced there without a release.
 const WECHAT_URL = 'https://www.kettu.sh/community/'
 const WECHAT_URL_ZH = 'https://www.kettu.sh/zh-CN/community/'
 
-/**
- * The top of the About page: its title, then a card with Kettu's icon, name, line, version and
- * system, which a bug report asks for, and the way to the repository.
- */
+/** The version and system information a bug report asks for. */
 export function AboutHero({ info }: { info: AppInfo | null }) {
   const { t } = useTranslation('settings')
   const hostName = useWebHostStore((s) => s.host?.name ?? '')
@@ -113,13 +108,6 @@ export function AboutHero({ info }: { info: AppInfo | null }) {
           ) : (
             <Skel width={176} className="mt-1" />
           )}
-        </span>
-        <span data-setting-row="github" className="k-row">
-          <FlashMark id="github" />
-          <LinkButton href={SOURCE_URL} icon={<Icon icon={GithubIcon} size={14} />}>
-            {t('about.github.name')}
-          </LinkButton>
-          <AboutStarButton />
         </span>
       </div>
     </>

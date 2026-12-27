@@ -68,6 +68,7 @@ import {
   type MediaClaim,
 } from '@renderer/features/session/media/named'
 import { holdCutOffElement } from '@renderer/features/session/reading-position'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { HAN } from '@renderer/lib/han'
 import { cn } from '@renderer/lib/utils'
 import { usePrefersReducedMotion } from '@renderer/stores/settings'
@@ -268,6 +269,7 @@ export function Link(props: ComponentProps<'a'> & ExtraProps & IconGapProps) {
   }
   const bare = bareReferenceNumber(raw)
   if (bare !== null) {
+    if (!showDeveloperTools) return props.children
     return (
       <BareReference number={bare} {...gap}>
         {props.children}

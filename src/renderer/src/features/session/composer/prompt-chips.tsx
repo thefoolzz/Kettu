@@ -36,6 +36,7 @@ import {
   resolveHoverCollisionBoundary,
   useOverlayBoundary,
 } from '@renderer/features/shell/overlay-boundary'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { revealSurface } from '@renderer/features/shell/open-surfaces'
 import {
   hasSessionSidePanel,
@@ -162,7 +163,7 @@ export function usePromptChips({
   const ownerPath = ownerProject?.path ?? null
   // Select only the serialized GitHub repo slugs so unrelated git status updates never re-render or reconfigure CodeMirror.
   const githubReposKey = useGitStore((s) => {
-    if (!projectPath) return ''
+    if (!showDeveloperTools || !projectPath) return ''
     const summaries = ownerPath ? s.repositories[ownerPath] : undefined
     const selectedRepo = ownerPath ? s.selectedRepo[ownerPath] : undefined
     const activeRepoRoot = resolveActiveRepository({

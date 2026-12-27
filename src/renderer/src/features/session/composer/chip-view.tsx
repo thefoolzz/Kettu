@@ -14,7 +14,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { isFullAccessMode } from '@shared/agents'
 import { isSameSessionProject } from '@shared/bot-session-mentions'
-import { githubReferenceFromLink, type GitHubReference } from '@shared/git'
+import type { GitHubReference } from '@shared/git'
 import { AgentDotWrap, AgentMark } from '@renderer/components/agents/agent-mark'
 import { useAgentDot } from '@renderer/components/agents/use-agent-dot'
 import { SiteIconImage } from '@renderer/components/site-icon-image'
@@ -36,6 +36,7 @@ import { loadReference, referenceSummaryOf, useGitStore } from '@renderer/stores
 import { findProjectForPath, useProjectsStore } from '@renderer/stores/projects'
 import { useSessionsStore } from '@renderer/stores/sessions'
 import { loadSiteIcons, useSiteIcon } from '@renderer/stores/site-icons'
+import { githubPreview } from '../open-link'
 import { shortLinkPath, type Chip } from './chips'
 import { MODE_GLYPH, modeLook } from './modes'
 import { useSessionMentionDeleted } from './session-mentions'
@@ -159,7 +160,7 @@ function ReferenceBody({ reference }: { reference: GitHubReference }) {
 }
 
 function LinkBody({ chip }: { chip: Extract<Chip, { kind: 'link' }> }) {
-  const reference = useMemo(() => githubReferenceFromLink(chip.url), [chip.url])
+  const reference = useMemo(() => githubPreview(chip.url), [chip.url])
   if (reference) return <ReferenceBody reference={reference} />
   return (
     <>

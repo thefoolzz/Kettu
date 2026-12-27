@@ -37,7 +37,7 @@ import {
   DropdownMenuSubTrigger,
 } from '@renderer/components/ui/dropdown-menu'
 import { mapWslPathToWindows } from '@shared/wsl-path'
-import { OpenInEditorMenu } from '@renderer/features/files/open-in-editor-menu'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { useLocalWslDistroForHost } from '@renderer/features/files/wsl-local'
 import { openHostSettingsItem } from '@renderer/features/settings/host-sections'
 import { MenuGlyph } from '@renderer/features/shell/glyph'
@@ -124,7 +124,7 @@ export function ProjectMenuItems({
     : wslDistro
       ? mapWslPathToWindows(hostPath(project.path), wslDistro)
       : null
-  const terminal = useTerminalAllowed(project.path)
+  const terminal = useTerminalAllowed(project.path) && showDeveloperTools
   const gone = project.missing
   // Only this computer's (and same-machine WSL 2 on Windows) folders open in its file manager.
   const revealable = !isWeb && localProjectPath !== null
@@ -195,9 +195,7 @@ export function ProjectMenuItems({
           </DropdownMenuItem>
         )
       case 'openInEditor':
-        return localProjectPath && !disabled ? (
-          <OpenInEditorMenu key={item} path={localProjectPath} />
-        ) : null
+        return null
     }
   }
   const renderItem = (item: ProjectMenuItem) => {
@@ -253,12 +251,12 @@ export function ProjectMenuItems({
           </DropdownMenuSub>
         )
       case 'importSessions':
-        return (
+        return showDeveloperTools ? (
           <DropdownMenuItem key={item} disabled={disabled} onClick={onImport}>
             <MenuGlyph icon={InboxDownloadIcon} />
             {t('project.importSessions')}
           </DropdownMenuItem>
-        )
+        ) : null
       case 'archiveFinished':
         return (
           <DropdownMenuItem key={item} disabled={disabled} onClick={onArchiveFinished}>
@@ -369,7 +367,7 @@ export function NoProjectMenuItems({
   const groups = noProjectMenuGroups({
     local: hostId === null,
     canPin: pinned !== undefined,
-    canImport: hostImportsToNoProject(hostVersion),
+    canImport: showDeveloperTools && hostImportsToNoProject(hostVersion),
     finishedCount: onArchiveFinished ? finishedCount : 0,
     away,
   })

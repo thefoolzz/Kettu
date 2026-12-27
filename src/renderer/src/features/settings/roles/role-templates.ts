@@ -1,6 +1,7 @@
 // Starter role templates shared between the empty-state picker and Settings › Roles.
 
-export type RoleStarterTemplateKey = 'reviewer' | 'architect' | 'translator'
+const starters = ['editor', 'copywriter', 'researcher', 'proofreader', 'translator'] as const
+export type RoleStarterTemplateKey = (typeof starters)[number]
 
 export interface RoleStarterTemplate {
   key: RoleStarterTemplateKey
@@ -10,29 +11,13 @@ export interface RoleStarterTemplate {
   instructionsKey: `roles.templates.${RoleStarterTemplateKey}.instructions`
 }
 
-export const ROLE_STARTER_TEMPLATES: readonly RoleStarterTemplate[] = [
-  {
-    key: 'reviewer',
-    slug: 'code-reviewer',
-    titleKey: 'roles.templates.reviewer.title',
-    descriptionKey: 'roles.templates.reviewer.description',
-    instructionsKey: 'roles.templates.reviewer.instructions',
-  },
-  {
-    key: 'architect',
-    slug: 'architect',
-    titleKey: 'roles.templates.architect.title',
-    descriptionKey: 'roles.templates.architect.description',
-    instructionsKey: 'roles.templates.architect.instructions',
-  },
-  {
-    key: 'translator',
-    slug: 'translator',
-    titleKey: 'roles.templates.translator.title',
-    descriptionKey: 'roles.templates.translator.description',
-    instructionsKey: 'roles.templates.translator.instructions',
-  },
-] as const
+export const ROLE_STARTER_TEMPLATES = starters.map((key): RoleStarterTemplate => ({
+  key,
+  slug: key,
+  titleKey: `roles.templates.${key}.title`,
+  descriptionKey: `roles.templates.${key}.description`,
+  instructionsKey: `roles.templates.${key}.instructions`,
+}))
 
 export const ROLE_EDITOR_ITEM_NEW = 'new'
 export const ROLE_EDITOR_ITEM_TEMPLATE_PREFIX = 'template:'

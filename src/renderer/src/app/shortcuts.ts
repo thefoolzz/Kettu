@@ -361,7 +361,7 @@ export function useKeyboardShortcuts(): void {
       }
 
       // 1. 切换终端（可自定义，默认 Ctrl+`）。
-      if (matchCustom('toggleTerminal')) {
+      if (client === 'web' && matchCustom('toggleTerminal')) {
         // A session's More menu opens its own session's terminal on Ctrl+`.
         if (
           event.ctrlKey &&
@@ -382,6 +382,7 @@ export function useKeyboardShortcuts(): void {
 
       // 固定内置：新建终端（Ctrl+Shift+`）。
       if (
+        client === 'web' &&
         event.ctrlKey &&
         event.shiftKey &&
         !event.metaKey &&

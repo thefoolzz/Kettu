@@ -34,6 +34,7 @@ import {
   ContextMenuTrigger,
 } from '@renderer/components/ui/context-menu'
 import { toast } from '@renderer/components/ui/toast'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { PaneIcon, PaneSpinner } from '@renderer/features/shell/panel-button'
 import { ProjectFolderMark } from '@renderer/features/shell/project-icon'
 import { i18n } from '@renderer/lib/i18n'
@@ -795,7 +796,7 @@ export function MultiRootFileTree({
             {menuRow.folder ? t('transfer.downloadZip') : t('transfer.download')}
           </ContextMenuItem>
         )}
-        {terminal && (
+        {showDeveloperTools && terminal && (
           <ContextMenuItem onClick={() => openTerminalIn(panel, menuFolder, menuRoot.path)}>
             <PaneIcon icon={ComputerTerminal01Icon} size={16} />
             {t('tree.openTerminal')}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, type ReactNode } from 'react'
 import { lazyPart } from '@renderer/components/lazy-part'
 import { PartBoundary } from '@renderer/components/part-boundary'
 import { ErrorBoundary } from '@renderer/components/ui/error-boundary'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { LaunchState } from '@renderer/features/shell/launch-state'
 import { useNarrowWindow, usePhoneWindow } from '@renderer/features/shell/narrow'
 import { SHEET } from '@renderer/features/shell/sheet'
@@ -228,7 +229,7 @@ function MainAreaContent() {
   )
 
   useEffect(() => {
-    if (!multiRepoSignature) return
+    if (!showDeveloperTools || !multiRepoSignature) return
     for (const line of multiRepoSignature.split('\n')) {
       const projectPath = line.slice(0, line.indexOf('\0'))
       if (projectPath) void loadProjectRepositories(projectPath).catch(() => {})
@@ -238,6 +239,7 @@ function MainAreaContent() {
   // Every shown project's active repository (and any worktree) keeps its git status live.
   // Non-selected sub-repositories are not watched to keep resource usage bounded.
   useEffect(() => {
+    if (!showDeveloperTools) return
     const rawPaths = [paths, worktrees].filter(Boolean).join('\n')
     const rawList = rawPaths ? [...new Set(rawPaths.split('\n'))] : []
     const resolved: string[] = []

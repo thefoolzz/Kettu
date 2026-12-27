@@ -56,6 +56,7 @@ import {
 } from '@renderer/components/ui/context-menu'
 import { toast } from '@renderer/components/ui/toast'
 import { chooseFiles } from '@renderer/features/session/composer/attachments'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { PaneIcon, PaneSpinner } from '@renderer/features/shell/panel-button'
 import { i18n } from '@renderer/lib/i18n'
 import {
@@ -1181,7 +1182,7 @@ export function FileTree({
               {shortcut('Alt+Mod+R')}
             </ContextMenuItem>
           )}
-          {terminal && (
+          {showDeveloperTools && terminal && (
             <ContextMenuItem onClick={() => openTerminalIn(panel, menuFolder)}>
               <PaneIcon icon={ComputerTerminal01Icon} size={16} />
               {t('tree.openTerminal')}

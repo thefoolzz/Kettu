@@ -20,11 +20,11 @@ import {
 } from '@dnd-kit/react'
 import {
   ArrowRight01Icon,
-  CodeIcon,
   FileAddIcon,
   FileUploadIcon,
   Folder01Icon,
   FolderAddIcon,
+  FolderOpenIcon,
   MinusSignSquareIcon,
   MoreHorizontalIcon,
   Search01Icon,
@@ -77,7 +77,7 @@ import {
   PanelButton,
 } from '@renderer/features/shell/panel-button'
 import { errorMessage, host } from '@renderer/lib/host'
-import { formatShortcut, isWeb } from '@renderer/lib/platform'
+import { fileManagerName, formatShortcut, isWeb } from '@renderer/lib/platform'
 import { layoutStorage } from '@renderer/lib/storage'
 import { fileReviewTabId, useFileReviews } from '@renderer/stores/file-reviews'
 import {
@@ -121,7 +121,6 @@ import {
   type WorkspaceRoot,
 } from './multi-root'
 import { MultiRootFileTree } from './multi-root-tree'
-import { openInEditor } from './open-in-editor'
 import { toLocalDesktopPath, useIsLocallyOpenablePath } from './wsl-local'
 import { collectKnownFolders, folderOf, isWithin, rankPaths, type PathMatch } from './paths'
 import { TruncatedListNotice } from './truncated-notice'
@@ -796,13 +795,13 @@ function FilesRail({
                       onClick={() => {
                         const target = toLocalDesktopPath(projectPath)
                         if (!target) return
-                        void openInEditor(target).catch((failure: unknown) =>
-                          toast(errorMessage(failure)),
-                        )
+                        void window.kettu.shell
+                          .showItem(target)
+                          .catch((failure: unknown) => toast(errorMessage(failure)))
                       }}
                     >
-                      <PaneIcon icon={CodeIcon} size={16} />
-                      {t('panel.openInEditor')}
+                      <PaneIcon icon={FolderOpenIcon} size={16} />
+                      {t('preview.showIn', { name: fileManagerName() })}
                     </DropdownMenuItem>
                   )}
                   {(isRepo || hasIgnored) && !bare && (

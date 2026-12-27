@@ -16,6 +16,7 @@ import { ReferenceIcon } from '@renderer/features/git/gh-reference'
 import { referenceTitleOf, useReferenceData } from '@renderer/features/git/gh-reference-data'
 import { sessionLinkProps } from '@renderer/features/session/open-link'
 import { Glyph } from '@renderer/features/shell/glyph'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { opensOnPress } from '@renderer/features/theme-components/opens-on-press'
 import { ThemePart } from '@renderer/features/theme-components/theme-part'
 import { mediumAgo } from '@renderer/lib/format'
@@ -35,6 +36,7 @@ const ROWS = 3
  * each.
  */
 function referencesOf(summary: SessionSummary, outputs: SessionOutputs): GitHubReference[] {
+  if (!showDeveloperTools) return []
   const refs: GitHubReference[] = []
   const seen = new Set<string>()
   for (const url of [...(summary.prs ?? []).map((pr) => pr.url), ...outputs.references]) {

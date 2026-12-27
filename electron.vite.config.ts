@@ -15,7 +15,10 @@ import { themeIcons } from './tools/build/theme-icons'
 import { thirdPartyNotices } from './tools/build/third-party-notices'
 
 const sharedAlias = { '@shared': resolve('src/shared') }
-const desktopEdition = { __KETTU_BUNDLED_CLAUDE__: process.env.KETTU_BUNDLED_CLAUDE === '1' }
+const desktopEdition = {
+  __KETTU_CREATOR_DESKTOP__: true,
+  __KETTU_BUNDLED_CLAUDE__: process.env.KETTU_BUNDLED_CLAUDE === '1',
+}
 const notices = thirdPartyNotices(resolve('.'))
 const runtime = (): ReturnType<typeof pageRuntime> =>
   pageRuntime(resolve('src/shared/artifact-runtime/runtime.ts'))

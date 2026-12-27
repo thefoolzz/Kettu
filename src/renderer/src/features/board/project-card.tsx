@@ -11,6 +11,7 @@ import { openGitPane } from '@renderer/features/git/pane/open-pane'
 import { contextSummary, shownUsage } from '@renderer/features/session/composer/context-bar'
 import { useHostInfo } from '@renderer/features/session/composer/host-info'
 import { WORKTREE_ICON } from '@renderer/features/session/worktree/worktree-icon'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { NO_PROJECT_ICON } from '@renderer/features/shell/no-project-icon'
 import { PaneIcon } from '@renderer/features/shell/panel-button'
 import { ProjectMark } from '@renderer/features/shell/project-icon'
@@ -114,11 +115,13 @@ export function ProjectCard({
   const hostId = workFolder ? hostOfPath(workFolder) : null
   const hostInfo = useHostInfo(hostId)
   const terminalAllowed = useTerminalAllowed(workFolder || null)
-  const gitStatus = useGitStore(
-    (s) =>
+  const gitStatus = useGitStore((s) => {
+    if (!showDeveloperTools) return undefined
+    return (
       (workFolder ? s.status[workFolder] : undefined) ??
-      (summary ? s.status[summary.projectPath] : undefined),
-  )
+      (summary ? s.status[summary.projectPath] : undefined)
+    )
+  })
   const usage = useThreadsStore((s) =>
     summary ? (s.replicas[sessionId]?.state?.session.usage ?? null) : null,
   )
@@ -156,7 +159,9 @@ export function ProjectCard({
   const scopeText = isBotMain ? hostScope : `${hostScope} · ${workspaceKind}`
   const workspaceDetail = `${hostScope} · ${workspaceKind}`
 
-  const branch = gitStatus?.head.branch ?? summary?.worktree?.branch ?? summary?.branch ?? null
+  const branch = showDeveloperTools
+    ? (gitStatus?.head.branch ?? summary?.worktree?.branch ?? summary?.branch ?? null)
+    : null
   const ahead = gitStatus?.upstream?.ahead ?? gitStatus?.base?.ahead ?? 0
   const behind = gitStatus?.upstream?.behind ?? gitStatus?.base?.behind ?? 0
   const changes = gitStatus ? changedFileCount(gitStatus.changes) : 0
@@ -272,7 +277,7 @@ export function ProjectCard({
               <ProjectMark
                 icon={project?.icon}
                 open
-                repo={isProjectRepository(project)}
+                repo={showDeveloperTools && isProjectRepository(project)}
                 size={15}
                 folderSize={16}
               />
@@ -393,7 +398,7 @@ export function ProjectCard({
                 {t('project.openGit')}
               </Button>
             )}
-            {terminalAllowed && (
+            {showDeveloperTools && terminalAllowed && (
               <Button variant="outline" size="xs" onClick={() => toggleTerminal(sessionId, true)}>
                 {t('project.openTerminal')}
               </Button>

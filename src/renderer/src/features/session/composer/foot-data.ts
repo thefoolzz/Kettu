@@ -6,6 +6,7 @@ import { planAccountKeys } from '@shared/plan-accounts'
 import { selectActiveModelLimit } from '@shared/plan-limits'
 import type { ComponentData } from '@shared/theme-components/catalog'
 import type { TemplateNode } from '@shared/theme-components/template'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { usageTone } from '@renderer/features/sidebar/plan-usage'
 import { limitShort } from '@renderer/lib/format'
 import { accountAgents, accountCardKey } from '@renderer/lib/plan-readings'
@@ -57,7 +58,7 @@ export function limitsData(
 }
 
 export const branchData = (git: GitStatus | null | undefined): Pick<FootData, 'branch'> =>
-  git?.head.branch
+  showDeveloperTools && git?.head.branch
     ? {
         branch: {
           name: git.head.branch,

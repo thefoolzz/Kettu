@@ -16,6 +16,7 @@ import {
 } from 'electron'
 import type { BusyCounts } from '@shared/host-control'
 import { relaySummary, type RemoteStatus } from '@shared/remote/status'
+import { CREATOR_DESKTOP } from '@shared/creator-settings'
 import {
   DEFAULT_SETTINGS,
   DEFAULT_TRAY_ICON_COLOR,
@@ -368,6 +369,7 @@ export class KettuTray {
   }
 
   setRemote(remote: Pick<RemoteStatus, 'state' | 'online' | 'relay'>): void {
+    if (CREATOR_DESKTOP) return
     const same =
       remoteLine(remote) === remoteLine(this.remote) && relayLine(remote) === relayLine(this.remote)
     if (same) return
@@ -430,7 +432,9 @@ export class KettuTray {
       ...(isDebugRun()
         ? [{ label: t('tray.debugMode'), click: () => this.deps.openDebugMode() }]
         : []),
-      { label: t('tray.checkForUpdates'), click: () => this.deps.checkForUpdates() },
+      ...(!CREATOR_DESKTOP
+        ? [{ label: t('tray.checkForUpdates'), click: () => this.deps.checkForUpdates() }]
+        : []),
       {
         label: t('tray.quit', { name: app.name }),
         ...key('CmdOrCtrl+Q'),

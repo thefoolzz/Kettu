@@ -250,8 +250,6 @@ export interface SessionEvents {
   /** The user looked at the session; unlike `seen`, a turn that starts does not count. */
   viewed?(sessionId: string): void
   busy(counts: BusyCounts): void
-  /** A turn of a session the user started themselves ended normally. */
-  completed(sessionId: string): void
 }
 
 /** The artifacts service and the Marketplace's servers, as the sessions pass them to their agents. */

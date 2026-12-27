@@ -14,6 +14,7 @@ import type {
 import { mapWslPathToWindows } from '@shared/wsl-path'
 import { isLocalProject } from '@renderer/features/files/operations'
 import { useLocalWslDistroForHost } from '@renderer/features/files/wsl-local'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { errorMessage } from '@renderer/lib/host'
 import { hostPath } from '@renderer/lib/host-paths'
 import { isWeb } from '@renderer/lib/platform'
@@ -142,7 +143,7 @@ export function useSessionWorkspaceModel(
     const canOpenExternal = !isWeb && localExternalTarget !== null
     const ownerProjectPath = ownerProject?.path ?? null
     const scripts = ownerProject?.scripts ?? EMPTY_SCRIPTS
-    const canEditScripts = ownerProjectPath !== null && !archived && !botWork
+    const canEditScripts = showDeveloperTools && ownerProjectPath !== null && !archived && !botWork
     const canRunScripts = canEditScripts && terminalAllowed
 
     const cwd = summary.projectPath
@@ -182,7 +183,7 @@ export function useSessionWorkspaceModel(
             name: repoPathBasename(folder),
             location: loc,
             kind,
-            git: gitByPath(folder),
+            git: showDeveloperTools && gitByPath(folder),
           }
         })
       : []
@@ -203,7 +204,7 @@ export function useSessionWorkspaceModel(
       localExternalTarget,
       cwdLocation: compactDisplayPath(displayFolder),
       cwdName: repoPathBasename(displayFolder),
-      worktreeBranch: summary.worktree?.branch ?? null,
+      worktreeBranch: showDeveloperTools ? (summary.worktree?.branch ?? null) : null,
       ownerProjectPath,
       scripts,
       canOpenExternal,

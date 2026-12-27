@@ -11,6 +11,7 @@ import { HostChip } from '@renderer/features/session/composer/host-chip'
 import { useHostInfo } from '@renderer/features/session/composer/host-info'
 import { HostMenuLoad } from '@renderer/features/settings/host-menu-load'
 import { HostIcon } from '@renderer/features/settings/remote-parts'
+import { isWeb } from '@renderer/lib/platform'
 import { isAway, useActiveWorkspaceNewSessionScope, useOtherHosts } from '@renderer/stores/hosts'
 import { THIS_COMPUTER } from '@renderer/stores/view'
 
@@ -100,8 +101,7 @@ export function HostMenuContent({
 
 /**
  * New session's host, the first of the tray's choices: this computer and the other hosts, whose
- * projects and agents follow it. With no other host there is nothing to choose, so it is shown
- * as the session's tray shows it.
+ * projects and agents follow it. A single local desktop has nothing to choose.
  */
 export function HostMenu({
   hostId,
@@ -118,7 +118,7 @@ export function HostMenu({
   const chosen = useHostInfo(hostId)
   const [open, setOpen] = useState(false)
   if (disabled && open) setOpen(false)
-  if (hosts.length === 0) return <HostChip hostId={hostId} />
+  if (hosts.length === 0) return isWeb || hostId !== null ? <HostChip hostId={hostId} /> : null
 
   return (
     <DropdownMenu

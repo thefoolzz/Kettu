@@ -1,7 +1,6 @@
 import { Alert02Icon, BubbleChatIcon, GlobalIcon, SparklesIcon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import { isFullAccessMode } from '@shared/agents'
-import { githubReferenceFromLink } from '@shared/git'
 import type { SlashCommand } from '@shared/thread'
 import { AgentDotWrap, AgentMark } from '@renderer/components/agents/agent-mark'
 import { useAgentDot } from '@renderer/components/agents/use-agent-dot'
@@ -13,6 +12,7 @@ import {
   type FileHoverPreviewKind,
 } from '@renderer/features/files/file-hover-preview'
 import { REFERENCE_CARD_CLASS, ReferenceCard } from '@renderer/features/git/gh-reference'
+import { githubPreview } from '@renderer/features/session/open-link'
 import { Glyph } from '@renderer/features/shell/glyph'
 import { compactAgo, fileUrlPath, relativePath } from '@renderer/lib/format'
 import { hostOfPath } from '@renderer/lib/host-paths'
@@ -320,7 +320,7 @@ export function ChipPreview({
     )
   }
   if (chip.kind === 'link') {
-    const reference = githubReferenceFromLink(chip.url)
+    const reference = githubPreview(chip.url)
     if (reference) {
       const targetHost = hostId ?? (projectPath ? hostOfPath(projectPath) : null)
       return (

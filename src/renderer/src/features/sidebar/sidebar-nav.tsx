@@ -26,7 +26,7 @@ import { useShownRoutines } from '@renderer/features/routines/window-routines'
 import { useSidebarPages, type SidebarPageEntry } from '@renderer/features/slots/sidebar-slot'
 import { useThemeComponent, useThemeLayout } from '@renderer/features/theme-components/hooks'
 import { ThemedControl } from '@renderer/features/theme-components/themed-control'
-import { formatShortcut } from '@renderer/lib/platform'
+import { formatShortcut, isWeb } from '@renderer/lib/platform'
 import { usePendingSession } from '@renderer/stores/pending-sessions'
 import { useProjectsStore } from '@renderer/stores/projects'
 import { useSessionsStore } from '@renderer/stores/sessions'
@@ -80,10 +80,14 @@ export interface SidebarNavModel {
 export function useSidebarNavModel(): SidebarNavModel {
   const { t } = useTranslation('sidebar')
   const labels = { newSession: t('nav.newSession'), more: t('nav.more') }
-  const pages = useSidebarPages()
+  const allPages = useSidebarPages()
   const routines = useRoutinesRow()
   const overviewBadge = useOverviewBadge()
   const remoteDesktop = useRemoteDesktopAvailability()
+  const pages =
+    isWeb || remoteDesktop.liveCount > 0 || remoteDesktop.pausedCount > 0
+      ? allPages
+      : allPages.filter((page) => page.key !== 'remoteDesktop')
   const marketplaceSummary = useLocalMarketplaceSummary()
   const marketplaceSignal = deriveSidebarMarketplaceSignal(marketplaceSummary)
   const focusedPaneId = useViewStore((s) => s.layout.focus)

@@ -32,7 +32,6 @@ import {
   Settings02Icon,
   SidebarLeftIcon,
   StackStarIcon,
-  StarIcon,
   Store01Icon,
   TimeScheduleIcon,
   UserStar01Icon,
@@ -41,7 +40,6 @@ import {
 import type { IconSvgElement } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import { newSession, openProjectDialog } from '@renderer/app/actions'
-import { starFromPalette } from '@renderer/features/github-star/palette'
 import { Icon } from '@renderer/components/affect/app-shell'
 import {
   CommandMenu,
@@ -207,9 +205,6 @@ function runAction(action: SearchAction): void {
       break
     case 'toggleSidebar':
       toggleSidebar()
-      break
-    case 'starKettu':
-      starFromPalette()
       break
     // Its entry runs it, for the session it was listed for.
     case 'restartSession':
@@ -811,7 +806,6 @@ const ACTION_ICON: Record<SearchAction, IconSvgElement> = {
   openSettings: Settings02Icon,
   showShortcuts: KeyboardIcon,
   toggleSidebar: SidebarLeftIcon,
-  starKettu: StarIcon,
 }
 
 const KIND_ICON: Record<ArtifactKind, IconSvgElement> = {

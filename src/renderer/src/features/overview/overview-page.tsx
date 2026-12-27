@@ -89,6 +89,7 @@ import {
 } from '@renderer/features/reminders/model'
 import { reminderTimeShort } from '@renderer/features/reminders/times'
 import { useCaptioned, useCornered } from '@renderer/features/shell/corner'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { SHEET_HEAD } from '@renderer/features/shell/sheet'
 import { CaptionSpace, CornerControlsSpace } from '@renderer/features/shell/top-bar'
 import { eventOriginTarget } from '@renderer/lib/affect-popover'
@@ -2956,7 +2957,7 @@ function SourceBar({
             </span>
           </>
         )}
-        {branch && (
+        {showDeveloperTools && branch && (
           <span className="k-ov-branch-chip k-ov-mono" title={branch}>
             <Icon icon={GitBranchIcon} size={11} />
             <span className="truncate">{branch}</span>

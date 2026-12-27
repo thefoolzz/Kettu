@@ -54,6 +54,7 @@ import { useSwarmSidebarMembers } from '@renderer/features/swarm/use-swarm-sideb
 import { findBotWorkRequest } from '@renderer/lib/bot-ui-state'
 import { compactAgo } from '@renderer/lib/format'
 import { isMac, isMod } from '@renderer/lib/platform'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { useNow } from '@renderer/lib/use-now'
 import { cn } from '@renderer/lib/utils'
 import { isAway, useOtherHost } from '@renderer/stores/hosts'
@@ -597,7 +598,7 @@ export const SessionRow = memo(function SessionRow({
     () => (context ? null : sessionDirectoryTag(summary, ownerProject)),
     [context, summary, ownerProject],
   )
-  const hasWorktreeBadge = Boolean(summary.worktree)
+  const hasWorktreeBadge = showDeveloperTools && Boolean(summary.worktree)
   const hasPrBadge = useMemo(() => sessionPullRequests(summary).length > 0, [summary])
   const hasSubagentBadge = useViewStore(
     (s) =>
@@ -743,7 +744,7 @@ export const SessionRow = memo(function SessionRow({
       {title}
     </span>
   )
-  const worktreeMark = summary.worktree && (
+  const worktreeMark = showDeveloperTools && summary.worktree && (
     <WorktreeRowMark
       worktree={summary.worktree}
       onOpen={() => {
@@ -1183,7 +1184,7 @@ export const SessionRow = memo(function SessionRow({
         agent: summary.agentId,
         agentName: agentName(summary.agentId, hostId),
         model: summary.model ?? undefined,
-        branch: summary.branch ?? undefined,
+        branch: showDeveloperTools ? (summary.branch ?? undefined) : undefined,
         ...statusFields(t, away ? null : status, expiring, indicatorLabel),
         current,
         away,

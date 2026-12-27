@@ -18,7 +18,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
-import { githubReferenceFromLink, type GitHubReference } from '@shared/git'
+import type { GitHubReference } from '@shared/git'
 import type { DefaultBrowser } from '@shared/ipc'
 import type { IconGapProps } from '@shared/markdown-icon-link-gap'
 import type { PluginLinkCard } from '@shared/plugin-refs'
@@ -65,7 +65,7 @@ import {
   type LinkContext,
   type LinkPlan,
 } from '../link-open'
-import { openLinkIn, rememberDestination, useLinkSessionId } from '../open-link'
+import { githubPreview, openLinkIn, rememberDestination, useLinkSessionId } from '../open-link'
 import { InsideLink } from './live'
 import { LinkCardView, PluginReferenceCard, PluginReferenceText } from './plugin-link'
 import {
@@ -374,7 +374,7 @@ function OuterWebLink({
   const label = children ?? url
   const bare = isBareLink(textOf(label), url)
   const formatBare = bare && !preserveText
-  const reference = useMemo<GitHubReference | null>(() => githubReferenceFromLink(url), [url])
+  const reference = useMemo(() => githubPreview(url), [url])
   // A link a plugin knows, which is plain until the plugin's card for it has come.
   const {
     link: pluginLink,

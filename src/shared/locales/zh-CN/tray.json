@@ -1,6 +1,6 @@
 {
   "label": "菜单栏面板",
-  "newSession": "新建会话",
+  "newSession": "新建创作",
   "openKettu": "打开 Kettu",
   "remote": {
     "title": "远程访问",
@@ -80,8 +80,8 @@
     "label": "页面",
     "usage": "用量",
     "routines": "定时任务",
-    "artifacts": "产物",
-    "marketplace": "市场"
+    "artifacts": "作品库",
+    "marketplace": "扩展中心"
   },
   "routineSignal": {
     "waiting_other": "定时任务，{{count}} 个等你处理",
@@ -114,7 +114,7 @@
     "cachePct": "{{percent}}% 缓存",
     "emptyTitle": "今日暂无用量记录",
     "emptyWeekTitle": "近 7 天暂无用量记录",
-    "emptySub": "发起会话或导入本地 Agent 日志",
+    "emptySub": "开始创作后会显示用量",
     "open": "打开"
   },
   "limits": {
@@ -146,8 +146,8 @@
   },
   "catalog": {
     "new-session": {
-      "name": "新建会话",
-      "desc": "打开主窗口并新建会话 (⌘N)"
+      "name": "新建创作",
+      "desc": "打开主窗口并开始创作"
     },
     "open-kettu": {
       "name": "打开 Kettu",
@@ -155,7 +155,7 @@
     },
     "pages": {
       "name": "常用页面",
-      "desc": "用量、定时任务、产物与市场"
+      "desc": "用量、定时任务、作品库与扩展中心"
     },
     "remote": {
       "name": "远程访问",

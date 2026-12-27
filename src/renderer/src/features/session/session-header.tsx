@@ -15,6 +15,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui
 import { usePane } from '@renderer/features/split/pane-context'
 import { usePaneDragSource } from '@renderer/features/split/session-drag-model'
 import { PrBarChip } from '@renderer/features/git/pr-bar-chip'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph } from '@renderer/features/shell/glyph'
 import { HeaderTools, SessionMoreMenu } from '@renderer/features/shell/header-tools'
 import { SwarmHeaderChip } from '@renderer/features/swarm/swarm-header-chip'
@@ -251,7 +252,7 @@ export const SessionHeader = memo(function SessionHeader({
   const folder = sessionFolder(summary)
   const branchState = useBranchNavigatorState(summary, session, archived, !botWork)
   const workspaceModel = useSessionWorkspaceModel(summary, session)
-  const pr = useGitStore((s) => s.currentPr?.[folder] ?? null)
+  const pr = useGitStore((s) => (showDeveloperTools ? (s.currentPr?.[folder] ?? null) : null))
   const planEligible = Boolean(session && !archived && summary.origin !== 'subagent' && !botWork)
   const planState = useSessionPlanState(summary.id, session?.status, planEligible)
   const viewersState = useSessionViewers(summary.id, summary.projectPath)

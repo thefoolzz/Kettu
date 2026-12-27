@@ -25,6 +25,7 @@ import {
 import { HostIcon } from '@renderer/features/settings/remote-parts'
 import { Glyph, MenuGlyph } from '@renderer/features/shell/glyph'
 import { cn } from '@renderer/lib/utils'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { hostPlatform } from '@renderer/lib/platform'
 import { isAway, useOtherHosts } from '@renderer/stores/hosts'
 import { openSessionImportDialog } from '@renderer/stores/session-import'
@@ -118,7 +119,7 @@ export function ProjectsHeadingMenuItems({
   return (
     <>
       <HeadingViewMenuItems sort={sort} collapse={collapse} onNewGroup={onNewGroup} />
-      {importHostId !== undefined && (
+      {showDeveloperTools && importHostId !== undefined && (
         <>
           <DropdownMenuSeparator />
           <DropdownMenuItem

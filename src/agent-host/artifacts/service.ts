@@ -3431,7 +3431,7 @@ export class ArtifactService {
       }
     }
     if (isDeviceToolName(name)) {
-      if (!this.deviceTools) {
+      if (!this.devicesOn || !this.deviceTools) {
         throw new McpError(ErrorCode.InternalError, `${name} is not available on this host`)
       }
       try {

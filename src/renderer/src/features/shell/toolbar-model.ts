@@ -46,6 +46,7 @@ import {
   toggleTerminal,
   useViewStore,
 } from '@renderer/stores/view'
+import { showDeveloperTools } from './developer-tools'
 
 /** Storage key shared with Workbench for persisting the sidebar width. */
 export const SIDEBAR_WIDTH_STORAGE_KEY = 'sidebar-width'
@@ -171,6 +172,7 @@ export function toolbarItemThere(
   plugins: ReadonlyMap<ToolbarItem, unknown>,
 ): boolean {
   if (!isKettuToolbarItem(item)) return plugins.has(item)
+  if (item === 'terminal') return showDeveloperTools
   return canCustomizeToolbarPin || item !== 'pin'
 }
 

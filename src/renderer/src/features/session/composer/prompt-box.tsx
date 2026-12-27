@@ -50,6 +50,7 @@ import { AgentMark } from '@renderer/components/agents/agent-mark'
 import { GlideHighlight } from '@renderer/components/glide-highlight'
 import { Spinner } from '@renderer/components/ui/spinner'
 import { HostPopoverTopLayer } from '@renderer/components/ui/top-layer'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph } from '@renderer/features/shell/glyph'
 import { SWARM_ICON } from '@renderer/features/swarm/swarm-icon'
 import '@renderer/features/swarm/swarm.css'
@@ -526,7 +527,7 @@ export const PromptBox = memo(function PromptBox({
   )
   const ownerPath = ownerProject?.path ?? null
   const githubReposKey = useGitStore((s) => {
-    if (box.noProject || !projectPath) return ''
+    if (!showDeveloperTools || box.noProject || !projectPath) return ''
     const summaries = ownerPath ? s.repositories[ownerPath] : undefined
     const selectedRepo = ownerPath ? s.selectedRepo[ownerPath] : undefined
     const activeRepoRoot = resolveActiveRepository({

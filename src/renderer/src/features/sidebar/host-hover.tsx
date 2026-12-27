@@ -16,6 +16,7 @@ import { listed } from '@shared/session-groups'
 import { AgentMark } from '@renderer/components/agents/agent-mark'
 import { BotAvatar } from '@renderer/features/bots/bot-avatar'
 import { Glyph } from '@renderer/features/shell/glyph'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { NO_PROJECT_ICON } from '@renderer/features/shell/no-project-icon'
 import { ProjectMark } from '@renderer/features/shell/project-icon'
 import { mediumAgo } from '@renderer/lib/format'
@@ -469,8 +470,9 @@ function ProjectCard({
       return [total, live, fresh]
     }),
   )
-  const { repos, changes } = useRepoCounts(project)
-  const reposPath = project && isMultiRepoProject(project) ? project.path : null
+  const { repos, changes } = useRepoCounts(showDeveloperTools ? project : null)
+  const reposPath =
+    showDeveloperTools && project && isMultiRepoProject(project) ? project.path : null
   useEffect(() => {
     if (reposPath) void loadProjectRepositories(reposPath).catch(() => {})
   }, [reposPath])
@@ -483,7 +485,7 @@ function ProjectCard({
     .filter(Boolean)
     .join(t('hostHover.sep'))
   const rows: [string, ReactNode][] = [[t('hostHover.sessions'), sessions]]
-  if (project) {
+  if (showDeveloperTools && project) {
     rows.push([
       t('hostHover.repos'),
       repos === 0
@@ -513,7 +515,7 @@ function ProjectCard({
         </div>
       </div>
       <CardRows rows={rows} />
-      {project && isMultiRepoProject(project) && (
+      {project && reposPath && (
         <div className="kettu-host-card__repos">
           <ProjectReposCard project={project} onClose={onClose} />
         </div>

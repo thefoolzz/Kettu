@@ -3,6 +3,7 @@
 import { createContext, useContext, type MouseEvent } from 'react'
 import { create } from 'zustand'
 import { isDraftBrowserSession } from '@shared/browser'
+import { githubReferenceFromLink, type GitHubReference } from '@shared/git'
 import type { LinkDestination } from '@shared/settings'
 import { isSummaryBotWorkReadOnly } from '@renderer/stores/bots'
 import { toast } from '@renderer/components/ui/toast'
@@ -11,6 +12,7 @@ import { i18n } from '@renderer/lib/i18n'
 import { isMod, isWeb } from '@renderer/lib/platform'
 import { withSiteDomains } from '@renderer/lib/site-domain'
 import { openBotChat } from '@renderer/features/bots/open-bot-chat'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { openBotBrowser } from '@renderer/stores/bot-panel'
 import { allPanes } from '@renderer/features/split/layout'
 import { useProjectsStore } from '@renderer/stores/projects'
@@ -34,6 +36,11 @@ import {
   type LinkPlan,
 } from './link-open'
 import { SessionIdContext } from './media/grants'
+
+/** Leave GitHub URLs as ordinary links on clients without GitHub previews. */
+export function githubPreview(url: string): GitHubReference | null {
+  return showDeveloperTools ? githubReferenceFromLink(url) : null
+}
 
 /**
  * The session whose browser a link in this subtree may open in. Kept separate from

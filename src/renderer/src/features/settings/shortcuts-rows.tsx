@@ -408,7 +408,7 @@ export function ShortcutsCheatSheet({
 
   const rows = useMemo(() => {
     const all = shortcutList(sendKey, runningSend, !isWeb, overrides).filter(
-      (row) => row.action !== 'toggleWindow',
+      (row) => row.action !== 'toggleWindow' && (isWeb || row.group !== 'terminal'),
     )
     return all.filter((row) => {
       const name = isCustomizableShortcutId(row.action)

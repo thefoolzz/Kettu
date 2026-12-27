@@ -542,13 +542,16 @@ describe('what an agent reads before it searches its tools', () => {
 
 // 主机上没有设备工具时，device_* 工具与设备的说明都不列出；还不知道时照常列出。
 describe('the device tools of a host', () => {
-  async function withDevices(found?: () => boolean): Promise<ArtifactService> {
+  async function withDevices(
+    found?: () => boolean,
+    call = async () => ({ result: { text: '' } }),
+  ): Promise<ArtifactService> {
     const deps = {
       log: () => {},
       plan: {},
       sessions: {},
       devices: {
-        call: () => Promise.reject(new Error('not in this test')),
+        call,
         ...(found ? { found } : {}),
       },
     } as unknown as ArtifactServiceDeps
@@ -557,6 +560,14 @@ describe('the device tools of a host', () => {
     await service.start()
     return service
   }
+
+  it('does not forward a direct call to a device tool that is unavailable', async () => {
+    const call = vi.fn(async () => ({ result: { text: '' } }))
+    const service = await withDevices(() => false, call)
+    const result = await answer(service, 'tools/call', { name: 'device_list', arguments: {} })
+    expect(call).not.toHaveBeenCalled()
+    expect(result.error?.message).toContain('not available')
+  })
 
   it('are listed while device tools are found or not yet known, and left out otherwise', async () => {
     const cases: [(() => boolean) | undefined, boolean][] = [

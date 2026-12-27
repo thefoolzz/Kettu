@@ -122,10 +122,10 @@ function shownTools(value: unknown): McpShownTool[] {
   })
 }
 
-/** Checks the parameters of the `mcp.*`, `market.*`, `avatarPacks.*`, `plugins.*`, `star.*` methods. */
+/** Checks the parameters of the `mcp.*`, `market.*`, `avatarPacks.*` and `plugins.*` methods. */
 export function marketValidators(
   platform: Platform,
-): ValidatorsOf<'mcp' | 'market' | 'avatarPacks' | 'plugins' | 'star'> {
+): ValidatorsOf<'mcp' | 'market' | 'avatarPacks' | 'plugins'> {
   return {
     'mcp.status': none,
     'mcp.retry': none,
@@ -923,9 +923,5 @@ export function marketValidators(
       const o = fields(params)
       return { requestId: string(o, 'requestId', ID_CHARS), allow: flag(o, 'allow') }
     },
-    'star.state': none,
-    'star.add': none,
-    'star.dismiss': none,
-    'star.opened': none,
   }
 }

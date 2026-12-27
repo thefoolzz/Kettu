@@ -1,5 +1,4 @@
-// Settings › Appearance › Text: unified 4-row table (UI, Reply, Code, Terminal) pairing primary
-// font, optional CJK font, and size controls with a single live 4-line preview below.
+// Settings > Appearance > Text: primary font, optional CJK font, and a live preview.
 
 import { useRef, useState } from 'react'
 import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox'
@@ -82,10 +81,8 @@ const ROLE_THEME_FALLBACK: Record<UserFontRole, string> = {
   code: 'var(--theme-code-face)',
 }
 
-/**
- * Settings › Appearance › Text: 4-row table (UI, Reply, Code, Terminal) combining font, CJK font,
- * and size controls with one live 4-line preview below.
- */
+const textRoles = USER_FONT_ROLES.filter((role) => isWeb || role !== 'code')
+
 export function TextCard() {
   const { t } = useTranslation('settings')
   const { useSettingsStore } = useHostScope()
@@ -116,7 +113,7 @@ export function TextCard() {
           <span role="columnheader">{t('appearance.text.columns.size')}</span>
         </div>
 
-        {USER_FONT_ROLES.map((role) => {
+        {textRoles.map((role) => {
           const cjkKey = cjkFontKey(role)
           const primary = fonts[role] ?? null
           const cjk = fonts[cjkKey] ?? null
@@ -214,40 +211,42 @@ export function TextCard() {
           )
         })}
 
-        <div role="row" data-setting-row="font-family" className="k-row k-text-table__row">
-          <FlashMark id="font-family" />
-          <span role="rowheader" className="k-text-table__role">
-            {t('appearance.text.terminalLabel')}
-          </span>
-          <span role="cell" className="k-text-table__cell">
-            <FontPicker
-              label={t('terminal.fontFamily.name')}
-              family={terminalFontFamily}
-              defaultLabel={t('terminal.fontFamily.default')}
-              monospace
-              fallback="var(--font-mono)"
-              triggerClassName="k-select--full"
-              error={null}
-              onPick={(id) => apply({ terminal: { fontFamily: id } })}
-            />
-          </span>
-          <span role="cell" className="k-text-table__cell">
-            <span className="k-text-table__muted">{t('appearance.text.sameAsCode')}</span>
-          </span>
-          <span role="cell" data-setting-row="font-size" className="k-row k-text-table__cell">
-            <FlashMark id="font-size" />
-            <NumberField
-              label={t('terminal.fontSize.name')}
-              value={terminalFontSize}
-              spec={TERMINAL_SIZE_NUMBER_FIELD}
-              fullWidth
-              data-number-field="terminal-size"
-              onChange={(next) => {
-                if (next !== null) apply({ terminal: { fontSize: next } })
-              }}
-            />
-          </span>
-        </div>
+        {isWeb && (
+          <div role="row" data-setting-row="font-family" className="k-row k-text-table__row">
+            <FlashMark id="font-family" />
+            <span role="rowheader" className="k-text-table__role">
+              {t('appearance.text.terminalLabel')}
+            </span>
+            <span role="cell" className="k-text-table__cell">
+              <FontPicker
+                label={t('terminal.fontFamily.name')}
+                family={terminalFontFamily}
+                defaultLabel={t('terminal.fontFamily.default')}
+                monospace
+                fallback="var(--font-mono)"
+                triggerClassName="k-select--full"
+                error={null}
+                onPick={(id) => apply({ terminal: { fontFamily: id } })}
+              />
+            </span>
+            <span role="cell" className="k-text-table__cell">
+              <span className="k-text-table__muted">{t('appearance.text.sameAsCode')}</span>
+            </span>
+            <span role="cell" data-setting-row="font-size" className="k-row k-text-table__cell">
+              <FlashMark id="font-size" />
+              <NumberField
+                label={t('terminal.fontSize.name')}
+                value={terminalFontSize}
+                spec={TERMINAL_SIZE_NUMBER_FIELD}
+                fullWidth
+                data-number-field="terminal-size"
+                onChange={(next) => {
+                  if (next !== null) apply({ terminal: { fontSize: next } })
+                }}
+              />
+            </span>
+          </div>
+        )}
       </div>
 
       {!isWeb && (
@@ -276,21 +275,23 @@ export function TextCard() {
         </RowFrame>
       )}
 
-      <RowFrame
-        id="code-ligatures"
-        text={
-          <RowText
-            name={t('appearance.codeLigatures.name')}
-            description={t('appearance.codeLigatures.description')}
+      {isWeb && (
+        <RowFrame
+          id="code-ligatures"
+          text={
+            <RowText
+              name={t('appearance.codeLigatures.name')}
+              description={t('appearance.codeLigatures.description')}
+            />
+          }
+        >
+          <SettingSwitch
+            label={t('appearance.codeLigatures.name')}
+            checked={codeLigatures}
+            onChange={(next) => apply({ appearance: { codeLigatures: next } })}
           />
-        }
-      >
-        <SettingSwitch
-          label={t('appearance.codeLigatures.name')}
-          checked={codeLigatures}
-          onChange={(next) => apply({ appearance: { codeLigatures: next } })}
-        />
-      </RowFrame>
+        </RowFrame>
+      )}
 
       {error && (
         <RowShell>
@@ -306,7 +307,7 @@ export function TextCard() {
             {t('appearance.fonts.previewLabel')}
           </span>
           <div aria-hidden className="k-inset k-font-preview" data-testid="font-preview">
-            {USER_FONT_ROLES.map((role) => (
+            {textRoles.map((role) => (
               <div
                 key={role}
                 className={`k-font-preview__line k-font-preview__line--${role}`}
@@ -323,23 +324,25 @@ export function TextCard() {
                 </span>
               </div>
             ))}
-            <div
-              className="k-font-preview__line k-font-preview__line--terminal"
-              data-font-preview-role="terminal"
-            >
-              <span className="k-font-preview__tag">{t('appearance.text.terminalLabel')}</span>
-              <span
-                className="k-font-preview__sample"
-                style={{
-                  fontFamily: terminalFontFamily
-                    ? terminalFontStack(terminalFontFamily, 'var(--code-face)')
-                    : 'var(--code-face)',
-                  fontSize: terminalFontSize,
-                }}
+            {isWeb && (
+              <div
+                className="k-font-preview__line k-font-preview__line--terminal"
+                data-font-preview-role="terminal"
               >
-                ~/code/kettu main $ pnpm test · ✓ 29 passed
-              </span>
-            </div>
+                <span className="k-font-preview__tag">{t('appearance.text.terminalLabel')}</span>
+                <span
+                  className="k-font-preview__sample"
+                  style={{
+                    fontFamily: terminalFontFamily
+                      ? terminalFontStack(terminalFontFamily, 'var(--code-face)')
+                      : 'var(--code-face)',
+                    fontSize: terminalFontSize,
+                  }}
+                >
+                  ~/code/kettu main $ pnpm test · ✓ 29 passed
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </RowShell>

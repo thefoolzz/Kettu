@@ -41,7 +41,7 @@ import { isAway, useOtherHost } from '@renderer/stores/hosts'
 import { prefersReducedMotion } from '@renderer/stores/settings'
 import { sortAgentsForSettingsList } from '@shared/agent-availability'
 import { FLEET_UPDATE_ROW } from '@shared/fleet-harness-updates'
-import { BUNDLED_CLAUDE, visibleSettingsSection } from '@shared/bundled-claude'
+import { CREATOR_PARENT } from '@shared/creator-settings'
 import { arrange } from '@shared/theme-components/layout'
 import { queryWords } from '@shared/word-match'
 import {
@@ -52,6 +52,7 @@ import {
   settingsBack,
   useViewStore,
   type SettingsPart,
+  type SettingsSection,
 } from '@renderer/stores/view'
 import { guardSettingsNavigation } from '@renderer/stores/unsaved-guard'
 import { SetButton, Skel } from './controls'
@@ -73,6 +74,7 @@ import { SETTINGS_CORE_STYLES } from './settings-styles'
 import { ThemedFrame } from './themed-frame'
 import { ThemedNav } from './themed-nav'
 import { webClusters } from './web-sections'
+import { creatorPages } from './creator-pages'
 import { useClientParts, useSettingsSections, type ClientParts } from './pages'
 
 const FLASH_MS = 1200
@@ -173,11 +175,7 @@ function SettingsLayout({
   // The list and the page come from the same sections, so the web client lists only its own.
   // Another host's sections leave out what is this computer's own.
   const { sections, groups } = useMemo(() => {
-    const listed = isWeb
-      ? webClusters(all)
-      : BUNDLED_CLAUDE
-        ? all.map((group) => group.filter((s) => visibleSettingsSection(s.id)))
-        : all
+    const listed = isWeb ? webClusters(all) : all
     const clusters =
       scope.hostId === null
         ? listed
@@ -188,6 +186,7 @@ function SettingsLayout({
                 : section,
             ),
           )
+    if (!isWeb) return creatorPages(clusters)
     const flat = clusters.flat()
     // Drawn as three groups, as the settings list has them: this client's, the host's, About.
     const grouped =
@@ -213,7 +212,7 @@ function SettingsLayout({
       ),
     [groups, navLayout],
   )
-  const picker = !isWeb
+  const picker = !isWeb && scope.hostId !== null
   const [query, setQuery] = useState('')
   const needle = query.trim()
   const searching = needle.length > 0
@@ -233,12 +232,15 @@ function SettingsLayout({
   }, [searching, needle, sections, hasEnglish])
   const shown = useViewStore((s) => s.settings.section)
   const requestedItem = useViewStore((s) => s.settings.item)
-  const active = shown && visibleSettingsSection(shown) ? shown : 'general'
+  const target = !isWeb && shown === 'updates' ? 'about' : shown
+  const page = sections.find((s) => s.id === target) ?? sections[0]!
+  const active = page.id
   const item = shown === active ? requestedItem : null
+  const parent = isWeb ? undefined : CREATOR_PARENT[active as SettingsSection]
+  const selected = parent ?? active
   const phone = usePhoneWindow()
   // A phone shows one screen at a time: the list, the search over it with its results, or a page.
   const phoneView = searching ? 'results' : shown ? 'page' : 'list'
-  const page = sections.find((s) => s.id === active) ?? sections[0]!
   const hostPage = HOST_SECTIONS.has(page.id)
   // Another host's values show once it sent them, never the defaults in their place.
   const waiting = scope.useSettingsStore((s) => !s.loaded) && hostPage && scope.hostId !== null
@@ -499,7 +501,7 @@ function SettingsLayout({
                   <NavRow
                     key={section.id}
                     section={section}
-                    selected={!searching && section.id === page.id}
+                    selected={!searching && section.id === selected}
                     dim={searching && count === 0}
                     count={searching && count > 0 ? count : null}
                     onChoose={() => choose(section.id)}
@@ -525,7 +527,7 @@ function SettingsLayout({
       }
       listRef={navList}
       groups={arranged}
-      current={searching ? null : page.id}
+      current={searching ? null : selected}
       counts={searching ? new Map(hits.map((hit) => [hit.id, hit.rows.length])) : null}
       phone={phone}
       title={
@@ -564,7 +566,7 @@ function SettingsLayout({
                 back above its title the bar takes the place of. */}
           <button type="button" onClick={settingsBack} className="k-back">
             <Icon icon={ArrowLeft01Icon} size={16} />
-            {item ? page.title : t('page.title')}
+            {item ? page.title : parent ? t(`sections.${parent}`) : t('page.title')}
           </button>
           <button
             type="button"
@@ -592,6 +594,12 @@ function SettingsLayout({
               {searching && <SearchResults query={needle} hits={hits} count={hitCount} onGo={go} />}
               {/* Keep the active settings page/editor mounted during search so unsaved drafts survive typing. */}
               <div hidden={searching}>
+                {parent && !phone && !item && (
+                  <button type="button" onClick={settingsBack} className="k-back">
+                    <Icon icon={ArrowLeft01Icon} size={16} />
+                    {t(`sections.${parent}`)}
+                  </button>
+                )}
                 {item && page.itemPage ? (
                   waiting ? (
                     <SettingsSkeleton />

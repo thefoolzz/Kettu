@@ -79,7 +79,7 @@ import {
 } from '@renderer/components/ui/dropdown-menu'
 import { toast } from '@renderer/components/ui/toast'
 import { mapWslPathToWindows } from '@shared/wsl-path'
-import { OpenInEditorMenu } from '@renderer/features/files/open-in-editor-menu'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { isLocalProject } from '@renderer/features/files/operations'
 import { useLocalWslDistroForPath } from '@renderer/features/files/wsl-local'
 import { PrIcon } from '@renderer/features/git/pr-icon'
@@ -304,7 +304,7 @@ export function SessionMenuItems({
       : null
   // A session a pane shows already, in view or folded, has no Open in split view.
   const inSplit = useViewStore((s) => !!paneWithSession(s.layout, summary.id))
-  const terminal = useTerminalAllowed(summary.projectPath)
+  const terminal = useTerminalAllowed(summary.projectPath) && showDeveloperTools
   const hostSupportsExistingWorktree = useHostSupportsExistingWorktree(hostId)
   const unread = isMarkedUnread(summary)
   const shownSessions = useShownSessions()
@@ -338,7 +338,7 @@ export function SessionMenuItems({
       ? mapWslPathToWindows(hostPath(sessionDir), wslDistro)
       : null
   const local = localSessionDir !== null
-  const resume = resumeCommand(summary, hostPath(sessionDir))
+  const resume = showDeveloperTools ? resumeCommand(summary, hostPath(sessionDir)) : null
   const { id } = summary
   const regeneratingTitle = useSessionsStore((s) => Boolean(s.regeneratingTitles?.[id]))
   const archiveChecking = useArchiveChecking(id)
@@ -812,8 +812,6 @@ export function SessionMenuItems({
           )
         )
       }
-      case 'openInEditor':
-        return localSessionDir ? <OpenInEditorMenu key={name} path={localSessionDir} /> : null
       case 'showInFolder':
         return (
           <DropdownMenuItem
@@ -1048,7 +1046,7 @@ export function SessionMenuItems({
   }
 
   const context = {
-    canFork,
+    canFork: canFork && (showDeveloperTools || !hasLiveWorktree(summary)),
     shown: inSplit,
     current: isCurrentForReference,
     place,
@@ -1057,16 +1055,17 @@ export function SessionMenuItems({
     hasTerminals: terminalCount > 0,
     resume: resume !== null,
     rename: onRename !== undefined,
-    worktree: hasLiveWorktree(summary),
-    newInWorktree: canStartNewSessionInWorktree(summary, hostSupportsExistingWorktree),
-    removeWorktree: canRemoveWorktree(summary),
+    worktree: showDeveloperTools && hasLiveWorktree(summary),
+    newInWorktree:
+      showDeveloperTools && canStartNewSessionInWorktree(summary, hostSupportsExistingWorktree),
+    removeWorktree: showDeveloperTools && canRemoveWorktree(summary),
     subagents: listed.length > 0,
     leave: canLeave,
     botWorkActive,
     botWorkVisibility,
     canToggleBotWorkVisibility,
     restart: restart !== null,
-    scripts: place === 'more' && scripts !== undefined,
+    scripts: showDeveloperTools && place === 'more' && scripts !== undefined,
     remind,
   }
   const worktreeItems = rowWorktreeItems({

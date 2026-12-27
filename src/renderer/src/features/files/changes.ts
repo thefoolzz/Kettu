@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { ChangedFile, ChangeStatus } from '@shared/git'
 import { projectRelative } from '@renderer/features/git/sync'
 import { useChanges } from '@renderer/features/git/use-git-data'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { useGitStore } from '@renderer/stores/git'
 
 /** A changed file with the path the Files pane gives it, relative to the project. */
@@ -50,7 +51,9 @@ export interface FileChanges {
 
 /** The project's uncommitted changes, kept current while the Files pane shows. */
 export function useFileChanges(projectPath: string): FileChanges {
-  const root = useGitStore((s) => s.status[projectPath]?.repo?.root ?? null)
+  const root = useGitStore((s) =>
+    showDeveloperTools ? (s.status[projectPath]?.repo?.root ?? null) : null,
+  )
   const { data, error } = useChanges(projectPath, root !== null)
   return useMemo(() => {
     if (!root) return { list: EMPTY, byPath: NONE, error: null }

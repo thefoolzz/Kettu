@@ -16,12 +16,13 @@ export function artifactSharing(id: string): Sharing {
   return hostId === null ? localSharing : hostScope(hostId).sharing
 }
 
-/** Whether the artifact's host publishes pages: the desktop app does, a host without it not. */
+/** The desktop keeps existing links manageable but publishes new articles through media accounts. */
 export function useArtifactShares(id: string): boolean {
   const hostId = artifactHost(id)
   const scope = hostId === null ? LOCAL_SCOPE : hostScope(hostId)
   const known = scope.useInfoStore((s) => (s.info ? s.info.sharing : null))
-  return (isWeb || hostId !== null ? known : true) === true
+  const published = useArtifactPublished(id)
+  return isWeb ? known === true : published === true
 }
 
 /**

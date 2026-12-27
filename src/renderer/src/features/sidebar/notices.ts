@@ -2,12 +2,14 @@ import { useEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { AgentStatus } from '@shared/agent-host'
 import { needsAgentSignInPrompt } from '@shared/agent-availability'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { isAgentAffectedByProxyOutage, type ProxyHealthStatus } from '@shared/proxy-health'
 import { usesModelProviders } from '@renderer/features/agents/readiness'
 import { updateCardLabel, type UpdateCard } from '@renderer/features/updates/card-model'
 import { deriveFleetViewModel } from '@renderer/features/updates/fleet-view-model'
 import { useUpdates } from '@renderer/features/updates/use-updates'
 import { i18n } from '@renderer/lib/i18n'
+import { isWeb } from '@renderer/lib/platform'
 import { useClock } from '@renderer/lib/use-now'
 import { hostProviderStateOf, useAgentProvidersStore } from '@renderer/stores/agent-providers'
 import { useAgentsStore } from '@renderer/stores/agents'
@@ -108,7 +110,9 @@ export function useNotices(): Notices & { summary: NoticeSummary | null } {
   useEffect(() => {
     if (signedInAgain.length > 0) clearSignInDismissed(signedInAgain)
   }, [signedInAgain])
-  const signIn = requiredSignIn.filter((status) => !dismissedSignIn.includes(status.id))
+  const signIn = BUNDLED_CLAUDE
+    ? []
+    : requiredSignIn.filter((status) => !dismissedSignIn.includes(status.id))
   const currentProxyKey = proxyNoticeKey(proxyHealth)
   const proxyUnreachable =
     proxyHealth && currentProxyKey !== null && dismissedProxyKey !== currentProxyKey
@@ -116,11 +120,12 @@ export function useNotices(): Notices & { summary: NoticeSummary | null } {
       : null
   const now = useClock((at) => Math.floor(at / MINUTE)) * MINUTE
   const fleet = useFleetSidebarSummary()
+  const { card } = useUpdates()
   const notices: Notices = {
     proxyUnreachable,
     signIn,
-    update: useUpdates().card,
-    fleetLabel: fleetNoticeLabel(fleet, now),
+    update: isWeb ? card : null,
+    fleetLabel: isWeb ? fleetNoticeLabel(fleet, now) : null,
   }
   return { ...notices, summary: noticeSummary(notices) }
 }

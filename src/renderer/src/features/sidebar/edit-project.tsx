@@ -24,6 +24,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@renderer/componen
 import { Spinner } from '@renderer/components/ui/spinner'
 import { HostFolderDialog } from '@renderer/features/session/new-session/host-folder-dialog'
 import { Glyph } from '@renderer/features/shell/glyph'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { ProjectFolderMark } from '@renderer/features/shell/project-icon'
 import { basename } from '@renderer/lib/format'
 import { errorMessage } from '@renderer/lib/host'
@@ -123,11 +124,13 @@ function EditProjectForm({
     () => allProjects.find((p) => p.path === project.path) ?? project,
     [allProjects, project],
   )
-  const summaries = useGitStore((s) => s.repositories[project.path])
-  const statusMap = useGitStore((s) => s.status)
+  const summaries = useGitStore((s) =>
+    showDeveloperTools ? s.repositories[project.path] : undefined,
+  )
+  const statusMap = useGitStore((s) => (showDeveloperTools ? s.status : null))
   const hostId = hostOfPath(project.path)
   const local = hostId === null
-  const worktreeSettings = useProjectWorktreeSettings(liveProject)
+  const worktreeSettings = useProjectWorktreeSettings(liveProject) && showDeveloperTools
   const defaultName = basename(hostPath(project.path))
   const [opened] = useState(project)
   const [name, setName] = useState(project.name)
@@ -145,6 +148,7 @@ function EditProjectForm({
 
   const branchByPath = useMemo(() => {
     const map = new Map<string, string>()
+    if (!statusMap) return map
     for (const [keyPath, status] of Object.entries(statusMap)) {
       const branch = status.repo
         ? (status.head.branch ??
@@ -163,6 +167,7 @@ function EditProjectForm({
 
   const repoMetaByPath = useMemo(() => {
     const map = new Map<string, { git: boolean; missing?: true }>()
+    if (!showDeveloperTools) return map
     for (const repo of liveProject.repositories ?? []) {
       map.set(normalizeRepoPathKey(repo.path), { git: repo.git, missing: repo.missing })
     }
@@ -170,7 +175,7 @@ function EditProjectForm({
   }, [liveProject.repositories])
 
   const discovered = useMemo(
-    () => visibleDiscoveredRepositories(liveProject, ignored),
+    () => (showDeveloperTools ? visibleDiscoveredRepositories(liveProject, ignored) : []),
     [liveProject, ignored],
   )
   const addedFolders = useMemo(
@@ -178,7 +183,7 @@ function EditProjectForm({
     [folders, project.path],
   )
   const suggestions = useMemo(
-    () => availableSuggestedFolders(liveProject, folders, allProjects),
+    () => (showDeveloperTools ? availableSuggestedFolders(liveProject, folders, allProjects) : []),
     [liveProject, folders, allProjects],
   )
 
@@ -282,7 +287,7 @@ function EditProjectForm({
         ignoreRepositories: ignored,
       })
       const updated = await useProjectsStore.getState().update(project.path, patch)
-      if (needsRepositorySummaries(updated)) {
+      if (showDeveloperTools && needsRepositorySummaries(updated)) {
         void loadProjectRepositories(updated.path, { force: true }).catch(() => {})
       }
       // If New session currently targets a secondary folder that was just removed, fall back
@@ -355,7 +360,7 @@ function EditProjectForm({
               <ProjectIconPicker
                 value={icon}
                 projectPath={project.path}
-                repo={isProjectRepository(project)}
+                repo={showDeveloperTools && isProjectRepository(project)}
                 disabled={saving}
                 onChange={(next) => {
                   setIcon(next)
@@ -387,21 +392,23 @@ function EditProjectForm({
               {t('project.edit.foldersLabel')}
             </span>
             <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                disabled={saving || rescanning}
-                onClick={() => void rescan()}
-                className="h-6 gap-1 px-2 text-small text-secondary hover:text-primary"
-              >
-                {rescanning ? (
-                  <Spinner className="size-3" />
-                ) : (
-                  <Glyph icon={RefreshIcon} size={12} />
-                )}
-                {rescanning ? t('project.edit.rescanning') : t('project.edit.rescan')}
-              </Button>
+              {showDeveloperTools && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={saving || rescanning}
+                  onClick={() => void rescan()}
+                  className="h-6 gap-1 px-2 text-small text-secondary hover:text-primary"
+                >
+                  {rescanning ? (
+                    <Spinner className="size-3" />
+                  ) : (
+                    <Glyph icon={RefreshIcon} size={12} />
+                  )}
+                  {rescanning ? t('project.edit.rescanning') : t('project.edit.rescan')}
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -545,7 +552,7 @@ function EditProjectForm({
                 )
               })}
 
-              {ignored.map((relativePath) => {
+              {(showDeveloperTools ? ignored : []).map((relativePath) => {
                 const label = basename(relativePath)
                 return (
                   <li
@@ -716,12 +723,14 @@ function EditProjectForm({
             </div>
           )}
 
-          <EditProjectMcpSection
-            project={liveProject}
-            disabled={saving}
-            refreshNonce={mcpRefreshNonce}
-            onClose={onClose}
-          />
+          {showDeveloperTools && (
+            <EditProjectMcpSection
+              project={liveProject}
+              disabled={saving}
+              refreshNonce={mcpRefreshNonce}
+              onClose={onClose}
+            />
+          )}
 
           {worktreeSettings && (
             <div className="mt-4.5" data-slot="edit-project-worktrees">

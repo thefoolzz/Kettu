@@ -57,6 +57,7 @@ import {
   useViewStore,
   type SingleTab,
 } from '@renderer/stores/view'
+import { offersPane } from './developer-tools'
 import { usePhoneWindow } from './narrow'
 
 export type SurfaceRowId =
@@ -227,6 +228,7 @@ export function useSurfaceRows(panel: string, projectPath: string | null): Surfa
   const swarmShortcut = useFormattedShortcut('toggleSwarm')
   return ROWS.filter(
     (row) =>
+      offersPane(row.id) &&
       (row.id !== 'swarm' || swarm.hasSwarm) &&
       (!subagent || (row.id !== 'board' && row.id !== 'sideChat')) &&
       (!botWork ||

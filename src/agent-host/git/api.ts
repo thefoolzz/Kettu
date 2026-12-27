@@ -30,7 +30,6 @@ import type { CommitContext } from './commit-context'
 import type { MergeRequest } from './merge'
 import type { PullRequestContext, PullRequestContextOptions } from './pull-request-context'
 import type { RepositoryTarget } from './repositories'
-import type { StarCheck } from './star'
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 
@@ -224,10 +223,6 @@ export interface GitServiceApi {
   repositories(targets: readonly RepositoryTarget[]): Promise<RepositorySummary[]>
   tools(): Promise<GitTools>
   reloadTools(): Promise<GitTools>
-  /** Whether the user starred Kettu's own repository, through their gh. */
-  starred(): Promise<StarCheck>
-  /** Stars Kettu's own repository through the user's gh; false when gh could not. */
-  star(): Promise<boolean>
   setEnvironment(env: NodeJS.ProcessEnv): void
   setBackgroundFetch(enabled: boolean): void
   /** Session events, for refreshes and for attributing commits and pushes to a session. */

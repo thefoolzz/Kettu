@@ -3,6 +3,7 @@
 // among them under the name of its entry, once the user put it there.
 
 import { isPluginSlotKey, type PluginSlotKey } from './plugin-slot-key'
+import { CREATOR_DESKTOP } from './creator-settings'
 
 export const TRAY_WIDGET_KINDS = [
   'new-session',
@@ -67,10 +68,15 @@ export function widgetMetaOf(kind: TrayWidgetKind): TrayWidgetMeta {
 
 export type TrayPresetId = 'balanced' | 'compact' | 'power'
 
+/** Older layouts may still have switches that are unavailable on this desktop. */
+export function visibleTrayWidget({ kind }: Pick<TrayWidgetItem, 'kind'>): boolean {
+  return !CREATOR_DESKTOP || (kind !== 'remote' && kind !== 'prevent-sleep')
+}
+
 export const TRAY_WIDGET_PRESETS: Record<TrayPresetId, readonly TrayWidgetItem[]> = {
   balanced: [
     { kind: 'new-session', size: '4x1' },
-    { kind: 'remote', size: '2x1' },
+    { kind: CREATOR_DESKTOP ? 'open-kettu' : 'remote', size: '2x1' },
     { kind: 'island', size: '1x1' },
     { kind: 'sound', size: '1x1' },
     { kind: 'usage', size: '4x2' },
@@ -78,7 +84,7 @@ export const TRAY_WIDGET_PRESETS: Record<TrayPresetId, readonly TrayWidgetItem[]
   ],
   compact: [
     { kind: 'new-session', size: '4x1' },
-    { kind: 'remote', size: '2x1' },
+    { kind: CREATOR_DESKTOP ? 'open-kettu' : 'remote', size: '2x1' },
     { kind: 'usage', size: '2x2' },
     { kind: 'island', size: '1x1' },
     { kind: 'sound', size: '1x1' },
@@ -86,10 +92,10 @@ export const TRAY_WIDGET_PRESETS: Record<TrayPresetId, readonly TrayWidgetItem[]
   ],
   power: [
     { kind: 'new-session', size: '2x1' },
-    { kind: 'remote', size: '2x1' },
+    { kind: CREATOR_DESKTOP ? 'open-kettu' : 'remote', size: '2x1' },
     { kind: 'island', size: '1x1' },
     { kind: 'sound', size: '1x1' },
-    { kind: 'prevent-sleep', size: '2x1' },
+    { kind: CREATOR_DESKTOP ? 'theme' : 'prevent-sleep', size: '2x1' },
     { kind: 'routines', size: '4x1' },
     { kind: 'usage', size: '4x1' },
     { kind: 'limits', size: '4x2-bars' },

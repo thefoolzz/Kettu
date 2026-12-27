@@ -33,6 +33,7 @@ import { Skeleton } from '@renderer/components/ui/skeleton'
 import { Spinner } from '@renderer/components/ui/spinner'
 import { toast } from '@renderer/components/ui/toast'
 import { FileTypeIcon } from '@renderer/features/files/file-type-icon'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph } from '@renderer/features/shell/glyph'
 import { errorMessage, host } from '@renderer/lib/host'
 import { hostOfPath, onHost } from '@renderer/lib/host-paths'
@@ -203,7 +204,7 @@ function TurnUndoDialogBody({
       const total =
         result.revertedFiles.length + result.deletedFiles.length + result.restoredFiles.length
       toast(t('session:undoTurn.applied', { count: total }))
-      refreshGitProject(projectPath)
+      if (showDeveloperTools) refreshGitProject(projectPath)
       refreshFiles(projectPath)
       const hostId = hostOfPath(projectPath)
       for (const root of result.roots ?? []) {
@@ -212,12 +213,14 @@ function TurnUndoDialogBody({
             ? onHost(hostId, root.rootPath)
             : root.rootPath
         if (!sameRepoPath(qualified, projectPath)) {
-          refreshGitProject(qualified)
+          if (showDeveloperTools) refreshGitProject(qualified)
           refreshFiles(qualified)
         }
       }
-      const owner = findProjectForRepoPath(useProjectsStore.getState().projects, projectPath)
-      if (owner) void loadProjectRepositories(owner.path).catch(() => {})
+      if (showDeveloperTools) {
+        const owner = findProjectForRepoPath(useProjectsStore.getState().projects, projectPath)
+        if (owner) void loadProjectRepositories(owner.path).catch(() => {})
+      }
       onApplied?.()
       onClose()
     } catch (err) {

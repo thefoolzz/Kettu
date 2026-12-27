@@ -41,7 +41,7 @@ class FakePort implements PortChannel<unknown> {
 }
 
 /** A handler per method that waits until released, counting its calls. */
-function hub(): {
+function hub(managedSsh = true): {
   hub: PortHub
   calls: { method: string; params: unknown }[]
   release: (index?: number) => void
@@ -57,7 +57,7 @@ function hub(): {
   const handlers = new Proxy({} as Handlers, { get: (_, method: string) => handler(method) })
   const validators = new Proxy({} as Validators, { get: () => (params: unknown) => params })
   return {
-    hub: new PortHub({ handlers, validators, closed: () => {}, log: () => {} }),
+    hub: new PortHub({ handlers, validators, managedSsh, closed: () => {}, log: () => {} }),
     calls,
     release: (index = 0) => waiting.splice(index, 1)[0]?.(),
   }
@@ -66,6 +66,19 @@ function hub(): {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 const SUMMARY = { dayStarts: [1, 2, 3], from: 1, to: 4, scope: 'computer' }
+
+it('refuses SSH probes and key discovery on hosts without managed SSH', async () => {
+  const { hub: h, calls } = hub(false)
+  const port = new FakePort()
+  h.add(port)
+  const methods = ['ssh.probeDraft', 'ssh.probeServers', 'ssh.listKeyFiles', 'ssh.listAgentKeys']
+  methods.forEach((method, id) => port.request(id, method, {}))
+  await settle()
+  expect(calls).toEqual([])
+  methods.forEach((_, id) => {
+    expect(port.answer(id)).toMatchObject({ type: 'error', error: { code: 'unavailable' } })
+  })
+})
 
 describe('a method that managed harness plugins', () => {
   it('answers that Kettu no longer manages them, and runs nothing', async () => {

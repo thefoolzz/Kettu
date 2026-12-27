@@ -21,11 +21,9 @@ import {
 } from './host-account'
 import { useDiscoveredHosts } from './use-discovered'
 import {
-  AddHostButton,
   AutoUpdateSshDaemonsSwitch,
   HostRowById,
   HostsLoading,
-  HostsNote,
   OtherAccountHosts,
   SelfRowFromStore,
   ThisComputerNameChoice,
@@ -170,11 +168,7 @@ function useDesktopHostsSection(): SectionDef {
           })
         : []
     const hasSshHosts = hostItems.some((host) => host.hasSsh)
-    const list = group('hosts', t('hosts.connectedGroup'), {
-      count: hasStatus ? 1 + hostItems.length : undefined,
-      actions: <AddHostButton />,
-      note: <HostsNote />,
-    })
+    const list = group('hosts', t('hosts.connectedGroup'), { count: hostItems.length })
     const rows: RowDef[] = [
       {
         id: 'hosts',

@@ -25740,7 +25740,6 @@ describe('sendNow fallback on promptRequired and released cache TTL persistence'
           viewers: () => {},
           returned: () => {},
           seen: () => {},
-          completed: () => {},
         },
       },
     )

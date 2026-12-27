@@ -17,6 +17,7 @@ import { AgentMarkHost } from '@renderer/components/agents/agent-mark-host'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
 import { BranchTrayLink } from '@renderer/features/git/git-status'
 import { useCacheLeft, useCachePhase } from '@renderer/features/prompt-cache/cache-phase'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph } from '@renderer/features/shell/glyph'
 import { useHostLabel } from '@renderer/features/sidebar/host-label'
 import { StatusSlot } from '@renderer/features/slots/status-slot'
@@ -161,8 +162,8 @@ const ComposerMeters = memo(function ComposerMeters(foot: ComposerFootProps) {
   return (
     <span className="kettu-tray__group kettu-tray__group--end">
       <StatusSlot hostId={foot.hostId} sessionId={foot.sessionId} />
-      <SpeedButton {...speedOf(read)} />
-      <CacheButton {...cacheOf(read, foot)} />
+      {showDeveloperTools && <SpeedButton {...speedOf(read)} />}
+      {showDeveloperTools && <CacheButton {...cacheOf(read, foot)} />}
       <AgentMarkHost.Provider value={foot.hostId}>
         <ContextButton {...contextOf(read, foot)} />
       </AgentMarkHost.Provider>
@@ -178,6 +179,7 @@ function FootBranch({
   agentWorktree,
 }: ComposerFootProps): ReactNode {
   const { t } = useTranslation('session')
+  if (!showDeveloperTools) return null
   if (!swarmWorker) {
     return isBotMain ? null : <BranchTrayLink projectPath={folder} sessionId={sessionId} />
   }
@@ -233,7 +235,7 @@ function useFootData(foot: ComposerFootProps, read: Readings): ComponentData<'co
   const now = useNow()
   const place = useSessionPlace(sessionId, foot.projectPath)
   const hostName = useHostLabel(hostOfPath(foot.projectPath))
-  const git = useGitStore((s) => s.status[foot.folder])
+  const git = useGitStore((s) => (showDeveloperTools ? s.status[foot.folder] : undefined))
   const cache = authoritativeExpiry(read.cache)
   const phase = useCachePhase(cache)
   const left = useCacheLeft(cache?.expiresAt ?? null, (ms) => Math.ceil(ms / 1000), true)

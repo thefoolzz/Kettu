@@ -581,6 +581,7 @@ import type { SessionProviderLaunchSpec } from './providers/adapters'
 import { CodexTerminalCatalogs } from './providers/codex-terminal-catalog'
 import { AgentProviderManager } from './providers/manager'
 import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
+import { CREATOR_DESKTOP } from '@shared/creator-settings'
 import { migrateLegacyAgentApiKeys, type LegacyApiKeyAgent } from './providers/migration'
 import { ProviderModelWatch } from './providers/model-watch'
 import { createHostProviderLibraryPort } from './providers/port'
@@ -613,7 +614,6 @@ import {
 } from './storage'
 import { sendsFile } from './sends'
 import { fromThere, sideOverrides, startTaskOnce } from './host/sent-once'
-import { GitHubStar, gitHubStarFile } from './github-star'
 import { ThreadStore } from './threads/store'
 import { UsageManager } from './usage/manager'
 import { recordHidden } from './usage/record'
@@ -720,7 +720,6 @@ export class AgentHost {
   private readonly updates: JsonFile<AgentUpdatesFile>
   private readonly registryListing: JsonFile<RegistryListingFile>
   private readonly harnessManifest: JsonFile<HarnessManifestFile>
-  private readonly star: GitHubStar
   /** Each agent's config options from its last new session, for New session. */
   private readonly agentOptions: AgentOptionsStore
   /** New session's prepared sessions not yet adopted or removed, for the host after a crash. */
@@ -1421,17 +1420,20 @@ export class AgentHost {
     )
     this.env.setAgentProxies(options.settings.agentProxies ?? {})
     this.env.setConfigFolders(configFolders(catalog, options.settings))
-    // 只查文件，在 shell 环境就绪后探测一次：没有设备工具的主机不必向 agent 列出 device_* 工具。
-    void this.env
-      .ready()
-      .then(() => hasDeviceTools(this.env.agentEnv(), platform))
-      .then(
-        (found) => {
-          this.devicesFound = found
-        },
-        (error: unknown) =>
-          log('warn', `Cannot look for device tools: ${(error as Error).message}`),
-      )
+    if (CREATOR_DESKTOP) {
+      this.devicesFound = false
+    } else {
+      void this.env
+        .ready()
+        .then(() => hasDeviceTools(this.env.agentEnv(), platform))
+        .then(
+          (found) => {
+            this.devicesFound = found
+          },
+          (error: unknown) =>
+            log('warn', `Cannot look for device tools: ${(error as Error).message}`),
+        )
+    }
     const ready = (): Promise<void> => this.env.ready()
     this.execRunner = createExec(() => this.env.agentEnv() as NodeJS.ProcessEnv, { ready })
     const resolveSystemProxy: SystemProxyResolver | undefined =
@@ -2076,12 +2078,6 @@ export class AgentHost {
     })
     this.providerLibrary.onModelsChecked(() => this.hub.broadcast({ type: 'providers.changed' }))
     this.providerModelWatch = new ProviderModelWatch(this.providerLibrary)
-    this.star = new GitHubStar({
-      file: gitHubStarFile(options.userDataPath, log),
-      git: () => this.git,
-      changed: (state) => this.broadcast({ type: 'star.changed', state }),
-      log,
-    })
     this.agentOptions = new AgentOptionsStore({
       file: agentOptionsFile(options.userDataPath, log),
       changed: (changed) => this.sendOptions(changed.agentId, changed),
@@ -2889,7 +2885,7 @@ export class AgentHost {
       decision: this.decisionTools,
       inbox: this.inboxTools,
       fileAccess: this.fileAccessTools,
-      ssh: this.sshTools,
+      ...(!CREATOR_DESKTOP ? { ssh: this.sshTools } : {}),
       plugins: this.pluginTools,
       skills: {
         of: (sessionId) => {
@@ -4196,7 +4192,6 @@ export class AgentHost {
         },
         busy: (counts) => options.send({ type: 'host:busy-changed', ...counts }),
         subagentEnded: () => options.send({ type: 'host:sound', scenario: 'subtask' }),
-        completed: () => void this.star.turnCompleted(),
       },
     })
     // Watch every state file under userDataPath so ENOSPC on sessions.json, agent-processes.json,
@@ -5002,6 +4997,7 @@ export class AgentHost {
     this.hub = new PortHub({
       handlers: this.handlers(),
       validators: createValidators(platform),
+      managedSsh: !CREATOR_DESKTOP,
       closed: (portId) => this.portClosed(portId),
       broadcasted: (event) => {
         this.syncedChanges.saw(event)
@@ -5250,7 +5246,8 @@ export class AgentHost {
       tasksById: host.threads ? new Map(host.tasks.list().map((task) => [task.id, task])) : null,
     })
     await host.reminders.store.load()
-    await host.autofix.load()
+    // Leave saved watches untouched when the client has no way to manage them.
+    if (!CREATOR_DESKTOP) await host.autofix.load()
     // After the tasks, whose drafts keep their texts.
     await host.workflowSuggestions.sweep()
     host.agents.restore(remembered)
@@ -5454,7 +5451,7 @@ export class AgentHost {
   }
 
   private wireGit(git: GitServiceApi): void {
-    git.setBackgroundFetch(this.settings.git.backgroundFetch)
+    git.setBackgroundFetch(!CREATOR_DESKTOP && this.settings.git.backgroundFetch)
     this.gitUnsubscribe = [
       git.onChanged((status) => {
         this.sendToRetainers(status.projectPath, { type: 'git.changed', status })
@@ -5464,10 +5461,7 @@ export class AgentHost {
         this.sendToRetainers(projectPath, { type: 'git.pr', projectPath, pr })
         if (pr) this.autofix.enqueueEvaluate(pr)
       }),
-      git.onTools((tools) => {
-        this.broadcast({ type: 'git.tools', tools })
-        this.star.recheck()
-      }),
+      git.onTools((tools) => this.broadcast({ type: 'git.tools', tools })),
       git.onBranchPullRequests((projectPath) => this.sessions.pullRequestsChanged(projectPath)),
       git.onReferenceChanged((url, found) => {
         this.hub.send(git.referenceWatchers(url), { type: 'git.reference', url, found })
@@ -5903,7 +5897,7 @@ export class AgentHost {
       this.scratch.setSessionSubdirs(next.scratchSessionSubdirs ?? true)
       await this.sessions.dropPreparedScratch()
     }
-    if (previous.git.backgroundFetch !== next.git.backgroundFetch) {
+    if (!CREATOR_DESKTOP && previous.git.backgroundFetch !== next.git.backgroundFetch) {
       this.git?.setBackgroundFetch(next.git.backgroundFetch)
     }
     this.usage.setFromComputer(next.usage.fromComputer)
@@ -10387,7 +10381,6 @@ export class AgentHost {
       ['writing updates', () => this.updates.flush()],
       ['writing the registry listing', () => this.registryListing.flush()],
       ['writing the harness manifest', () => this.harnessManifest.flush()],
-      ['writing the star record', () => this.star.flush()],
       ['writing the process record', () => this.trees.flush()],
       ['writing agent options', () => this.agentOptions.flush()],
       ['writing prepared sessions', () => this.preparedRecords.flush()],
@@ -12609,6 +12602,7 @@ export class AgentHost {
         this.gitProjectCall(projectPath, (g, p) => g.currentPullRequest(p)),
       'git.tools': () => this.gitCall((g) => g.tools()),
       'autofix.toggle': async ({ projectPath, pr, enabled }) => {
+        if (CREATOR_DESKTOP) throw new HostError('unavailable', 'AutoFix is unavailable')
         await this.env.ready()
         const existing = this.autofix.get(pr.url)
         const wantEnable = enabled ?? !this.autofix.hasActiveWatch(pr.url)
@@ -12646,6 +12640,7 @@ export class AgentHost {
         return this.autofix.toggle({ projectPath: canonical, pr, enabled: wantEnable })
       },
       'autofix.retry': async ({ prUrl }) => {
+        if (CREATOR_DESKTOP) throw new HostError('unavailable', 'AutoFix is unavailable')
         await this.env.ready()
         const existing = this.autofix.get(prUrl)
         if (existing) {
@@ -12673,16 +12668,6 @@ export class AgentHost {
         const canonical = await this.gitProject(params.projectPath)
         return this.autofix.snapshot(canonical)
       },
-      'star.state': async () => {
-        await this.env.ready()
-        return this.star.state()
-      },
-      'star.add': async () => {
-        await this.env.ready()
-        return this.star.star()
-      },
-      'star.dismiss': () => this.star.dismiss(),
-      'star.opened': () => this.star.opened(),
       'attachments.add': ({ source, thumb }) =>
         'projectPath' in source
           ? this.filesCall(source.projectPath, async (root) => {

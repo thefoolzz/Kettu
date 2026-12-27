@@ -33,7 +33,7 @@ export function shortcutList(
     captureArea,
     historyShortcuts: HISTORY_SHORTCUTS,
     stashPromptShortcut: PROMPT_STASH_SHORTCUT,
-  })
+  }).filter((row) => !desktop || row.group !== 'terminal')
 }
 
 const KEY_RANGE = /^(\d)-(\d)$/

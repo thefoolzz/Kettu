@@ -1295,7 +1295,7 @@ export const DEFAULT_SETTINGS: SettingsFile = {
     sendKey: 'enter',
     runningSend: 'queue',
     restoreLastSession: true,
-    newSessionList: 'sessions',
+    newSessionList: 'artifacts',
     confirmQuitWhileRunning: true,
     openAtLogin: false,
     background: false,

@@ -49,6 +49,8 @@ export type Validators = { [M in HostMethod]: (params: unknown) => HostParams<M>
 export interface PortHubDeps {
   handlers: Handlers
   validators: Validators
+  /** Hosts without a vault must not run direct probes or read local SSH keys either. */
+  managedSsh?: boolean
   /** A port closed: its watches and retains go with it. */
   closed(portId: string): void
   /** Sees every event broadcast, whether or not a port is open. */
@@ -717,6 +719,9 @@ export class PortHub {
     raw: unknown,
     ctx: RequestContext,
   ): Promise<HostResult<M> | DeviceResult<M>> {
+    if (this.deps.managedSsh === false && method.startsWith('ssh.')) {
+      throw new HostError('unavailable', 'Managed SSH is unavailable')
+    }
     let params: HostParams<M>
     try {
       params = this.deps.validators[method](raw)

@@ -22,7 +22,6 @@ import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { lazyPart } from '@renderer/components/lazy-part'
 import { PartBoundary } from '@renderer/components/part-boundary'
-import { StarLine } from '@renderer/features/github-star/star-prompts'
 import type { KettuRole, Project, SessionSummary, StartNotice } from '@shared/agent-host'
 import type { BotView } from '@shared/bots'
 import type { GitStatus, RepositorySummary } from '@shared/git'
@@ -118,7 +117,8 @@ import { useCloudOff } from '@renderer/lib/cloud'
 import { basename, limitPhrase, longAgo, resetTime } from '@renderer/lib/format'
 import { errorMessage, host, hostAt } from '@renderer/lib/host'
 import { hostOfPath } from '@renderer/lib/host-paths'
-import { isMod } from '@renderer/lib/platform'
+import { isMod, isWeb } from '@renderer/lib/platform'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { useClock, useNow } from '@renderer/lib/use-now'
 import { ThemeRegionBackground } from '@renderer/components/theme-region-background'
 import { useThemeComponent } from '@renderer/features/theme-components/hooks'
@@ -351,8 +351,8 @@ function draftHoldsMessage(key: string): boolean {
 }
 
 /**
- * Bridges live `BoxText` updates from `DraftComposer` to sibling/child `holdsMessage` consumers
- * (`StartList`, `StarLine`) in the same synchronous commit without re-rendering `NewSessionView`.
+ * Bridges live `BoxText` updates from `DraftComposer` to `StartList` in the same synchronous
+ * commit without re-rendering `NewSessionView`.
  */
 class DraftTextBridge {
   private draftKey: string | null = null
@@ -407,17 +407,6 @@ const StartListSlot = memo(function StartListSlot({
 }) {
   const hidden = useDraftHoldsMessage(bridge, draftKey)
   return <StartList hidden={hidden} />
-})
-
-const StarLineSlot = memo(function StarLineSlot({
-  bridge,
-  draftKey,
-}: {
-  bridge: DraftTextBridge
-  draftKey: string
-}) {
-  const hidden = useDraftHoldsMessage(bridge, draftKey)
-  return <StarLine hidden={hidden} />
 })
 
 /**
@@ -587,9 +576,6 @@ export function NewSessionView({
                 </DraftComposer>
               </section>
             </ColumnScroller>
-            {!parent && !inWorkflowMode && (
-              <StarLineSlot bridge={draftBridge} draftKey={draftKey} />
-            )}
             <DropOverlay shown={drop.over} starting={false} agentName="" />
           </div>
         </div>
@@ -677,7 +663,6 @@ function DraftComposer({
   scratchFolder: string | null
   parent: SessionSummary | undefined
   selectedBot: BotView | null
-  /** Shared live text bridge so Pick up / StarLine hide in the same commit without re-rendering NewSessionView. */
   draftBridge: DraftTextBridge
   children?: ReactNode
 }) {
@@ -738,18 +723,17 @@ function DraftComposer({
   const guide = useGuideStatuses()
   const name = agentId ? agentName(agentId, hostId) : null
   // A sub-session of a session started with No project shares its parent's scratch folder.
-  const inScratch = noProject || !!parent?.scratch
+  const inScratch = noProject || !!parent?.scratch || (!isWeb && !parent && !project)
   const projectPath = parent?.projectPath ?? (noProject ? null : (folder ?? project?.path ?? null))
   const folderMissing =
     !inBotMode && !inScratch && !!project && !!projectPath && isFolderMissing(project, projectPath)
-  // A sub-session works in its parent's worktree, so only a top-level session in a repository
-  // with a commit (or a multi-repo project with at least one valid repository) chooses one.
+  // A desktop draft uses its selected folder directly, even if an old worktree preference remains.
   const workingPath =
-    !parent && !inBotMode && !inScratch && project ? (projectPath ?? project.path) : null
+    showDeveloperTools && !parent && !inBotMode && !inScratch && project ? projectPath : null
   // A task runs in a project of its own host, never as a sub-session, Bot chat, or with No project.
   const taskProject =
     !parent && !inBotMode && !inScratch && project && !folderMissing ? project : null
-  const taskPath = taskProject ? (workingPath ?? taskProject.path) : null
+  const taskPath = taskProject ? (projectPath ?? taskProject.path) : null
   const workflowEnabled = useSettingsStore((s) => s.settings.workflow.enabled !== false)
   const sessionMode = useWorkflowChoice((s) => (taskPath ? (s.modes[taskPath] ?? 'chat') : 'chat'))
   const workflowMode = workflowEnabled && !!taskPath && sessionMode === 'workflow'
@@ -780,7 +764,7 @@ function DraftComposer({
   const holdsMessage = (text: string) =>
     hasMessage(text, attachments, artifacts, browserAnnotations)
   const gitStatus = useWorktreeStatus(workingPath ?? '')
-  const multiRepoWorktree = !parent && !inScratch && shouldUseMultiRepoWorktree(project)
+  const multiRepoWorktree = !!workingPath && shouldUseMultiRepoWorktree(project)
   const repoCandidates = useWorktreeRepoCandidates(multiRepoWorktree ? project : null, workingPath)
   const ownerProjectPath = project?.path ?? workingPath ?? ''
   const userPickedRepos = useWorktreeChoice((s) =>
@@ -814,8 +798,7 @@ function DraftComposer({
   const plainProjectRoot =
     multiRepoWorktree &&
     !!project?.repositories?.some((repo) => repo.source === 'root' && !repo.git)
-  const shouldLoadProjectRepos =
-    !parent && !inScratch && !!project && needsRepositorySummaries(project)
+  const shouldLoadProjectRepos = !!workingPath && !!project && needsRepositorySummaries(project)
   useEffect(() => {
     if (shouldLoadProjectRepos && project) {
       void loadProjectRepositories(project.path).catch(() => {})
@@ -2412,11 +2395,11 @@ function DraftComposer({
               hostId={hostId}
               agentId={agentId}
               project={inBotMode ? undefined : project?.name}
-              git={inBotMode || inScratch ? undefined : gitStatus}
+              git={workingPath ? gitStatus : undefined}
               place={
                 parent ? (
                   <>
-                    <HostChip hostId={hostId} />
+                    {hostId !== null && <HostChip hostId={hostId} />}
                     <ParentProject
                       project={project ?? findProjectForSession(projects, parent) ?? null}
                       scratch={parent.scratch}
@@ -2448,6 +2431,7 @@ function DraftComposer({
                 )
               }
               branch={
+                showDeveloperTools &&
                 !inBotMode &&
                 (startingTask && taskWorktreeEligible && workingPath ? (
                   <WorktreeMenu
@@ -2742,7 +2726,7 @@ function NoAgentLine({ stopped, hostId }: { stopped: NoAgentReason; hostId: stri
 
 /** A sub-session's project, shown and not chosen: it works in its parent's. */
 function ParentProject({ project, scratch }: { project: Project | null; scratch: boolean }) {
-  const { t } = useTranslation('session')
+  const { t } = useTranslation(['session', 'sidebar'])
   return (
     <Tooltip>
       <TooltipTrigger render={<span className="ui-as-tray-link" data-static="" />}>
@@ -2752,12 +2736,12 @@ function ParentProject({ project, scratch }: { project: Project | null; scratch:
           <ProjectMark
             icon={project?.icon}
             open
-            repo={isProjectRepository(project)}
+            repo={showDeveloperTools && isProjectRepository(project)}
             folderSize={17}
           />
         )}
         <span className="kettu-tray-link__text">
-          {scratch ? t('newSession.noProject') : project?.name}
+          {scratch ? t('sidebar:project.noProject') : project?.name}
         </span>
         {project?.missing && !scratch && (
           <span className="kettu-tray-link__danger">{t('newSession.missing')}</span>
@@ -2809,7 +2793,7 @@ function StartList({ hidden }: { hidden: boolean }) {
  * project, to open again; with none, nothing shows. Hidden while a message is written, as the draft is the work at hand.
  */
 function PickUp({ hidden }: { hidden: boolean }) {
-  const { t } = useTranslation('session')
+  const { t } = useTranslation(['session', 'sidebar'])
   // 用户开始输入隐藏该区块后停止订阅 s.byId，避免后台并发心跳反复触发 O(N) 过滤排序，同时保留旧节点完成淡出动画。
   const byId = useSessionsStore((s) => (hidden ? null : s.byId))
   const others = useOtherHosts()
@@ -2863,7 +2847,7 @@ function PickUp({ hidden }: { hidden: boolean }) {
             <PickupStatus session={session} now={now} />
             <span className="kettu-pickup__project">
               {session.scratch
-                ? t('newSession.noProject')
+                ? t('sidebar:project.noProject')
                 : (findProjectForSession(projects, session)?.name ?? basename(session.projectPath))}
             </span>
           </button>

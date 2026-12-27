@@ -26,9 +26,11 @@ import { BotAvatar } from '@renderer/features/bots/bot-avatar'
 import { HostIcon } from '@renderer/features/settings/remote-parts'
 import { errorMessage, hostAt } from '@renderer/lib/host'
 import { hostOfPath, hostPath } from '@renderer/lib/host-paths'
+import { isWeb } from '@renderer/lib/platform'
 import { useFormattedShortcut } from '@renderer/lib/shortcuts'
 import { cn } from '@renderer/lib/utils'
 import { Glyph } from '@renderer/features/shell/glyph'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { NO_PROJECT_ICON } from '@renderer/features/shell/no-project-icon'
 import { ProjectMark } from '@renderer/features/shell/project-icon'
 import { useBotsStore } from '@renderer/stores/bots'
@@ -353,7 +355,7 @@ export function ProjectMenu({
               <ProjectMark
                 icon={project?.icon}
                 open={chip}
-                repo={isProjectRepository(project)}
+                repo={showDeveloperTools && isProjectRepository(project)}
                 folderSize={17}
                 fallback={chip ? 'folder-mark' : 'folder-glyph'}
               />
@@ -361,7 +363,8 @@ export function ProjectMenu({
             <span className={chip ? 'kettu-tray-link__text' : 'truncate text-foreground'}>
               {noProject
                 ? t('newSession.noProject')
-                : (project?.name ?? t('newSession.chooseProjectShort'))}
+                : (project?.name ??
+                  t(chip && !isWeb ? 'newSession.chooseProjectShort' : 'newSession.chooseProject'))}
             </span>
             {!chip && !noProject && projectHost && (
               <span className="min-w-0 shrink-5 truncate text-muted-foreground">
@@ -457,7 +460,7 @@ export function ProjectMenu({
                               <span className="kettu-menu-mark">
                                 <ProjectMark
                                   icon={p.icon}
-                                  repo={isProjectRepository(p)}
+                                  repo={showDeveloperTools && isProjectRepository(p)}
                                   folderSize={17}
                                 />
                               </span>
@@ -654,7 +657,11 @@ function HostProjects({
                     title={hostPath(path)}
                   >
                     <span className="kettu-menu-mark">
-                      <ProjectMark icon={p.icon} repo={isProjectRepository(p)} folderSize={17} />
+                      <ProjectMark
+                        icon={p.icon}
+                        repo={showDeveloperTools && isProjectRepository(p)}
+                        folderSize={17}
+                      />
                     </span>
                     <ProjectName name={p.name} hint={hints.get(path)} />
                     {p.missing && (

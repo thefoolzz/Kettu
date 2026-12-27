@@ -12,6 +12,7 @@ import {
 } from '@shared/project-groups'
 import { DropdownMenuItem } from '@renderer/components/ui/dropdown-menu'
 import { toast } from '@renderer/components/ui/toast'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph, MenuGlyph } from '@renderer/features/shell/glyph'
 import { ProjectMark } from '@renderer/features/shell/project-icon'
 import { errorMessage } from '@renderer/lib/host'
@@ -103,7 +104,7 @@ export const GroupedProjectList = memo(function GroupedProjectList({
         <ProjectMark
           icon={project.icon}
           open={false}
-          repo={isProjectRepository(project)}
+          repo={showDeveloperTools && isProjectRepository(project)}
           folderSize={16}
         />
       )}

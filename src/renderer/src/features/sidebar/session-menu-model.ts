@@ -10,6 +10,7 @@ import {
   rootSessionIds,
 } from '@shared/session-archive'
 import { sessionPinScope, supportsProjectPin } from '@shared/session-pin'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import type { WorkAtStake } from './running-work'
 
 export {
@@ -44,7 +45,6 @@ export type SessionMenuItem =
   | 'referenceInConversation'
   | 'openInSplit'
   | 'pullRequest'
-  | 'openInEditor'
   | 'showInFolder'
   | 'openTerminal'
   | 'projectScripts'
@@ -199,6 +199,9 @@ export function sessionMenuGroups(
   }: SessionMenuContext,
 ): SessionMenuItem[][] {
   const running = isRunning(summary)
+  const copy = showDeveloperTools ? 'copyMenu' : 'exportConversation'
+  const pullRequest: SessionMenuItem[] =
+    showDeveloperTools && (summary.prs?.length ?? (summary.pr ? 1 : 0)) > 0 ? ['pullRequest'] : []
   const restartItem: SessionMenuItem[] = restart ? ['restart'] : []
   const remindItem: SessionMenuItem[] = remind ? ['remindMenu'] : []
   // Its parent archives and deletes a subagent, so its menu opens it, finds it, or stops it.
@@ -240,8 +243,8 @@ export function sessionMenuGroups(
       place === 'more'
         ? [
             [...remindItem, ...editItems, ...visibilityItem, ...restartItem],
-            ['openInEditor', 'showInFolder'],
-            ['copyMenu'],
+            ['showInFolder'],
+            [copy],
             ending,
           ]
         : [
@@ -249,15 +252,13 @@ export function sessionMenuGroups(
             [
               ...(projectVisible && !current ? (['referenceInConversation'] as const) : []),
               ...(shown ? [] : (['openInSplit'] as const)),
-              ...((summary.prs?.length ?? (summary.pr ? 1 : 0)) > 0
-                ? (['pullRequest'] as const)
-                : []),
+              ...pullRequest,
               'showInFolder',
-              'copyMenu',
+              copy,
             ],
             ending,
           ]
-    const missing = new Set<SessionMenuItem>(local ? [] : ['openInEditor', 'showInFolder'])
+    const missing = new Set<SessionMenuItem>(local ? [] : ['showInFolder'])
     return groups
       .map((group) => group.filter((item) => !missing.has(item)))
       .filter((group) => group.length > 0)
@@ -272,7 +273,7 @@ export function sessionMenuGroups(
     const groups: SessionMenuItem[][] = [
       recovery,
       ['unread', ...(place === 'row' && rename ? (['regenerateTitle'] as const) : [])],
-      ['copyMenu', ...restartItem],
+      [copy, ...restartItem],
       running ? ['stop'] : [],
     ]
     return groups.filter((group) => group.length > 0)
@@ -317,7 +318,7 @@ export function sessionMenuGroups(
       [
         ...(summary.origin === 'user' && !current ? (['referenceInConversation'] as const) : []),
         ...(shown ? [] : (['openInSplit'] as const)),
-        ...((summary.prs?.length ?? (summary.pr ? 1 : 0)) > 0 ? (['pullRequest'] as const) : []),
+        ...pullRequest,
         'showInFolder',
       ],
       [
@@ -325,7 +326,7 @@ export function sessionMenuGroups(
         ...newSubSession,
         ...(subagents ? (['subagents'] as const) : []),
         ...(worktreeItems.length > 0 ? (['worktreeMenu'] as const) : []),
-        'copyMenu',
+        copy,
         ...restartItem,
       ],
       ['closeTerminals', ...(canArchive ? (['archive'] as const) : []), 'delete'],
@@ -352,13 +353,12 @@ export function sessionMenuGroups(
             ...newInWorktreeItems,
           ],
           [
-            'openInEditor',
             'showInFolder',
             'openTerminal',
             ...(scripts ? (['projectScripts'] as const) : []),
             'closeTerminals',
           ],
-          ['copyMenu', ...restartItem],
+          [copy, ...restartItem],
           ending,
         ]
       : [
@@ -375,9 +375,7 @@ export function sessionMenuGroups(
               ? (['referenceInConversation'] as const)
               : []),
             ...(shown ? [] : (['openInSplit'] as const)),
-            ...((summary.prs?.length ?? (summary.pr ? 1 : 0)) > 0
-              ? (['pullRequest'] as const)
-              : []),
+            ...pullRequest,
             'copyResume',
             'copySessionId',
             'showInFolder',
@@ -387,7 +385,7 @@ export function sessionMenuGroups(
           ending,
         ]
   const missing = new Set<SessionMenuItem>([
-    ...(local ? [] : (['openInEditor', 'showInFolder'] as const)),
+    ...(local ? [] : (['showInFolder'] as const)),
     ...(terminal ? [] : (['openTerminal'] as const)),
     ...(terminal && hasTerminals ? [] : (['closeTerminals'] as const)),
     ...(resume ? [] : (['copyResume'] as const)),

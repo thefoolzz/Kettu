@@ -33612,8 +33612,8 @@ describe('renderer store async synchronization races', { timeout: 20_000 }, () =
         JSON.stringify({
           sidePanes: { bad: 7, unknown: 'nope', ok: 'files' },
           sideLast: { bad: null },
-          sideTabs: { bad: 7, mixed: [null, 'git'], ok: ['files'] },
-          sideOrder: { bad: 'files:', mixed: [null, 'git:'], ok: ['files:'] },
+          sideTabs: { bad: 7, mixed: [null, 'git', 'artifacts'], ok: ['files'] },
+          sideOrder: { bad: 'files:', mixed: [null, 'git:', 'artifacts:'], ok: ['files:'] },
           sideDocs: {
             bad: [
               null,
@@ -33637,8 +33637,8 @@ describe('renderer store async synchronization races', { timeout: 20_000 }, () =
       const state = useViewStore.getState()
       expect(state.sidePane).toEqual({ ok: 'files' })
       expect(state.sideLast).toEqual({})
-      expect(state.sideTabs).toEqual({ mixed: ['git'], ok: ['files'] })
-      expect(state.sideOrder).toEqual({ mixed: ['git:'], ok: ['files:'] })
+      expect(state.sideTabs).toEqual({ mixed: ['artifacts'], ok: ['files'] })
+      expect(state.sideOrder).toEqual({ mixed: ['artifacts:'], ok: ['files:'] })
       expect(state.sideDocs).toEqual({ mixed: [file], ok: [file] })
       expect(state.sideDoc).toEqual({})
       expect(state.sideFile).toEqual({ ok: 'file:a.ts' })

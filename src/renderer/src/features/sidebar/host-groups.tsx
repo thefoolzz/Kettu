@@ -31,7 +31,7 @@ import { opens } from '@renderer/features/theme-components/active'
 import { useThemeComponent } from '@renderer/features/theme-components/hooks'
 import { MenuPress, ThemedControl } from '@renderer/features/theme-components/themed-control'
 import { ThemedRowMenu } from './themed-row-menu'
-import { hostPlatform } from '@renderer/lib/platform'
+import { hostPlatform, isWeb } from '@renderer/lib/platform'
 import { useNow } from '@renderer/lib/use-now'
 import { cn } from '@renderer/lib/utils'
 import { isAway, useHostsStore, useOtherHost, type OtherHost } from '@renderer/stores/hosts'
@@ -144,7 +144,7 @@ export const HostHeading = memo(function HostHeading({
     </button>
   )
   const prefetchRemoteDesktop = () => {
-    if (hostId !== null && host && !isAway(host.connection)) {
+    if (isWeb && hostId !== null && host && !isAway(host.connection)) {
       prefetchRemoteDesktopHostStatus(hostId)
     }
   }

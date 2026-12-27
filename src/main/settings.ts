@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { join } from 'node:path'
 import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
+import { CREATOR_DESKTOP } from '@shared/creator-settings'
 import {
   FIGMA_LOCAL_MCP_URL,
   FIGMA_MCP_ID,
@@ -151,6 +152,24 @@ async function migrateAgentRegistration(
 }
 
 function desktopSettings(settings: SettingsFile): SettingsFile {
+  if (CREATOR_DESKTOP) {
+    // A profile from an older edition must not keep sharing a screen or listening for
+    // connections after the controls to stop those services have gone away.
+    settings = {
+      ...settings,
+      cloud: { ...settings.cloud, enabled: false },
+      remote: {
+        ...settings.remote,
+        enabled: false,
+        discoverable: false,
+        allowUserForwards: false,
+        allowLanForwards: false,
+        autoUpdateSshDaemons: false,
+      },
+      remoteDesktop: { ...settings.remoteDesktop, enabled: false },
+      computerUse: { ...settings.computerUse, allowRemoteAgentAutomation: false },
+    }
+  }
   if (!BUNDLED_CLAUDE) return settings
   const claude = { ...settings.agents['claude-code'], enabled: true, autoUpdate: false as const }
   delete claude.binaryPath
@@ -160,7 +179,6 @@ function desktopSettings(settings: SettingsFile): SettingsFile {
     ...settings,
     initialSetup: { done: true },
     onboarding: { done: true, step: 'welcome' },
-    cloud: { ...settings.cloud, enabled: false },
     general: { ...settings.general, defaultAgent: 'claude-code', autoSwitchAccountOnLimit: false },
     agents: { ...settings.agents, 'claude-code': claude },
     disabledAgents: settings.disabledAgents.filter((id) => id !== 'claude-code'),

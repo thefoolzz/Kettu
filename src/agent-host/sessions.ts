@@ -34297,9 +34297,6 @@ export class SessionManager {
       // A run's end notifies as the routine's, once, and a step's as its task's, so its session
       // sends nothing here.
       if (!routineTurn) {
-        if (stopReason === 'end_turn' && live.record.origin === 'user' && !live.record.startedBy) {
-          this.deps.events.completed(live.id)
-        }
         const reply = stopReason === 'end_turn' ? replySummary(live.thread) : null
         const changed = stopReason === 'end_turn' ? changedFiles(live.thread) : 0
         if (live.record.lastTurn && live.record.lastTurn.reason === stopReason) {

@@ -442,7 +442,7 @@
   padding-right: 2px;
 }
 /* These lists lie on the subtle ground, which most installed themes also hover in. */
-[data-installed-theme] :is(.ks-changes, .ks-undo__body, .ks-workspace-open-list) {
+[data-installed-theme] :is(.ks-changes, .ks-undo__body) {
   --glide-fill-bg: var(--bg-selected);
 }
 .ks-undo__banner {

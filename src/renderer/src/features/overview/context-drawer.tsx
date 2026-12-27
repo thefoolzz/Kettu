@@ -21,6 +21,7 @@ import { Icon } from '@renderer/components/affect/app-shell'
 import { Button } from '@renderer/components/ui/button'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import { openGitPane } from '@renderer/features/git/pane/open-pane'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { useOutputs } from '@renderer/features/sidebar/use-outputs'
 import { stepTitle } from '@renderer/features/tasks/model'
 import { longAgo } from '@renderer/lib/format'
@@ -300,7 +301,7 @@ export function ContextDrawer({
                     )}
                   </div>
                 ))}
-                {targetSessionId && subject.projectPath && (
+                {showDeveloperTools && targetSessionId && subject.projectPath && (
                   <Button
                     variant="outline"
                     size="xs"
@@ -339,7 +340,7 @@ export function ContextDrawer({
                       <code className="k-ov-inline-code">{subject.delivery.base}</code>
                     </p>
                   )}
-                  {targetSessionId && subject.projectPath && (
+                  {showDeveloperTools && targetSessionId && subject.projectPath && (
                     <Button
                       variant="outline"
                       size="xs"

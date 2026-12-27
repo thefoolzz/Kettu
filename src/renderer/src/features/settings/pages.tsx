@@ -19,7 +19,6 @@ import { isWeb } from '@renderer/lib/platform'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { openSettingsItem, type SettingsSection } from '@renderer/stores/view'
 import { useWebHostStore } from '@renderer/stores/web-host'
-import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import type { Platform } from '@shared/platform'
 import type { SettingId } from '@shared/settings-catalog'
 import { useAdvancedSection } from './advanced-section'
@@ -348,7 +347,7 @@ export function useSettingsSections(client: ClientParts): SectionDef[][] {
             ...take(general, ['background', 'close-window', 'confirm-quit']),
           ],
         ),
-        ...(BUNDLED_CLAUDE
+        ...(!isWeb
           ? under(
               group('marketplace', t('sections.marketplace')),
               take(general, ['marketplace-catalog']),
@@ -696,13 +695,17 @@ export function useSettingsSections(client: ClientParts): SectionDef[][] {
           allowedSitesCount,
           true,
         ),
-        alwaysAllowRow(
-          'always-allow-devices',
-          'devices.allowed-devices',
-          allowedDevicesPage,
-          allowedDevicesCount,
-          true,
-        ),
+        ...(isWeb || allowedDevicesCount > 0
+          ? [
+              alwaysAllowRow(
+                'always-allow-devices',
+                'devices.allowed-devices',
+                allowedDevicesPage,
+                allowedDevicesCount,
+                true,
+              ),
+            ]
+          : []),
         alwaysAllowRow(
           'always-allow-apps',
           'computer-use.allowed-apps',
@@ -722,7 +725,9 @@ export function useSettingsSections(client: ClientParts): SectionDef[][] {
           projectConfigCount,
         ),
         ...here(pageRows('permissions', allowedSitesPage)),
-        ...here(pageRows('permissions', allowedDevicesPage)),
+        ...(isWeb || allowedDevicesCount > 0
+          ? here(pageRows('permissions', allowedDevicesPage))
+          : []),
         ...pageRows('permissions', allowedAppsPage),
         ...pageRows('permissions', artifactConsentsPage),
         ...pageRows('permissions', projectConfigPage),

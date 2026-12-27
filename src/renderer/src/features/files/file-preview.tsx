@@ -14,7 +14,6 @@ import {
   Alert02Icon,
   BrowserIcon,
   Cancel01Icon,
-  CodeIcon,
   Comment01Icon,
   Download01Icon,
   FileNotFoundIcon,
@@ -151,7 +150,6 @@ import { askAboutPassage, usePassageComment } from './passage-send'
 import { resolveFilePath } from './file-location'
 import { rootFileDisplayPath } from './multi-root'
 import { copyPaths } from './operations'
-import { openInEditor } from './open-in-editor'
 import { nameOf } from './paths'
 import { PreviewSelectionToolbar } from './preview-selection-toolbar'
 import type { DocumentFailure } from './document-failure'
@@ -651,14 +649,6 @@ export function FilePreview({
                 <PaneIcon icon={MessageAdd01Icon} />
               </PanelButton>
             )}
-            {local && (
-              <PanelButton
-                label={t('panel.openInEditor')}
-                onClick={() => openOutside(openInEditor, fileRoot, relPath)}
-              >
-                <PaneIcon icon={CodeIcon} />
-              </PanelButton>
-            )}
             {remoteDownloadable && (
               <PanelButton label={t('transfer.download')} onClick={triggerDownload}>
                 <PaneIcon icon={Download01Icon} />
@@ -701,9 +691,7 @@ export function FilePreview({
                   </DropdownMenuItem>
                 )}
                 {local && (
-                  <DropdownMenuItem
-                    onClick={() => openOutside(window.kettu.shell.showItem, fileRoot, relPath)}
-                  >
+                  <DropdownMenuItem onClick={() => revealFile(fileRoot, relPath)}>
                     <PaneIcon icon={FolderOpenIcon} size={16} />
                     {t('preview.showIn', { name: fileManagerName() })}
                   </DropdownMenuItem>
@@ -1117,12 +1105,12 @@ function NextStep({
   )
 }
 
-/** Shows the file in the editor or the file manager; a failure says why in a toast. */
-function openOutside(open: (path: string) => Promise<void>, projectPath: string, path: string) {
+/** Shows the file in the file manager; a failure says why in a toast. */
+function revealFile(projectPath: string, path: string) {
   const resolved = resolveFilePath(projectPath, path).absolutePath ?? path
   const target = toLocalDesktopPath(resolved, projectPath)
   if (!target) return
-  open(target).catch((failure: unknown) => toast(errorMessage(failure)))
+  window.kettu.shell.showItem(target).catch((failure: unknown) => toast(errorMessage(failure)))
 }
 
 /** Downloads a resolved open-file target using its workspace root and relative (or agent) path. */
@@ -1235,12 +1223,8 @@ function Body({
         })}
       >
         {local && (
-          <button
-            type="button"
-            className="kp-btn"
-            onClick={() => openOutside(openInEditor, fileRoot, relPath)}
-          >
-            {t('panel.openInEditor')}
+          <button type="button" className="kp-btn" onClick={() => revealFile(fileRoot, relPath)}>
+            {t('preview.showIn', { name: fileManagerName() })}
           </button>
         )}
         {downloadable && (
@@ -1366,11 +1350,7 @@ function BinaryFile({
       description={t('preview.binaryDescription', { size: bytes(size) })}
     >
       {local && (
-        <button
-          type="button"
-          className="kp-btn"
-          onClick={() => openOutside(window.kettu.shell.showItem, fileRoot, relPath)}
-        >
+        <button type="button" className="kp-btn" onClick={() => revealFile(fileRoot, relPath)}>
           {t('preview.showIn', { name: fileManagerName() })}
         </button>
       )}

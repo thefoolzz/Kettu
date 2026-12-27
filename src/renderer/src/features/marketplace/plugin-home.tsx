@@ -29,7 +29,6 @@ import {
 } from '@hugeicons/core-free-icons'
 import type { IconSvgElement } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
-import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { sortedBotsForHost } from '@shared/bot-sidebar-dedupe'
 import { TOOL_STOP_AGENTS } from '@shared/plugin-controls'
 import { parseLinkPattern } from '@shared/plugin-refs'
@@ -346,7 +345,7 @@ function WhereSection({ plugin }: { plugin: InstalledKettuPlugin }) {
       />,
     )
   }
-  if (contents.syncBackend && !BUNDLED_CLAUDE) {
+  if (contents.syncBackend && isWeb) {
     const sb = contents.syncBackend
     const sbTitle = languageText(sb.title, locale) || sb.id
     const sbDesc = sb.description ? languageText(sb.description, locale) : null

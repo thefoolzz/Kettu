@@ -81,6 +81,7 @@ import { ConnectButton } from '@renderer/features/marketplace/connect'
 import { useConnection } from '@renderer/features/marketplace/hooks'
 import { InstallButton } from '@renderer/features/marketplace/install'
 import { pinOf, pinValues } from '@renderer/features/marketplace/workflow-model'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph } from '@renderer/features/shell/glyph'
 import { TurnDots } from '../turn-dots'
 import { usePane } from '@renderer/features/split/pane-context'
@@ -502,15 +503,16 @@ function Pending({ card, agent }: { card: WorkflowSuggestion; agent: string }) {
   const workingPath =
     summary && !summary.scratch ? (summary.projectPath ?? project?.path ?? null) : null
   const ownerProjectPath = project?.path ?? workingPath ?? ''
-  const gitStatus = useWorktreeStatus(workingPath ?? '')
-  const multiRepo = !save && shouldUseMultiRepoWorktree(project)
+  const gitStatus = useWorktreeStatus(showDeveloperTools ? (workingPath ?? '') : '')
+  const multiRepo = showDeveloperTools && !save && shouldUseMultiRepoWorktree(project)
   const plainRoot =
     multiRepo && !!project?.repositories?.some((repo) => repo.source === 'root' && !repo.git)
   const repoCandidates = useWorktreeRepoCandidates(multiRepo ? project : null, workingPath)
   const defaultRepoSetting = useWorktreeChoice((s) =>
     ownerProjectPath ? s.defaultRepositories[ownerProjectPath] : undefined,
   )
-  const shouldLoadProjectRepos = !save && !!project && needsRepositorySummaries(project)
+  const shouldLoadProjectRepos =
+    showDeveloperTools && !save && !!project && needsRepositorySummaries(project)
   useEffect(() => {
     if (shouldLoadProjectRepos && project) {
       void loadProjectRepositories(project.path).catch(() => {})
@@ -542,6 +544,7 @@ function Pending({ card, agent }: { card: WorkflowSuggestion; agent: string }) {
     [multiRepo, repoCandidates, pickedRepos, defaultRepoSetting],
   )
   const canUseWorktree =
+    showDeveloperTools &&
     !save &&
     (multiRepo ? repoCandidates.length > 0 : Boolean(gitStatus) || card.facts.worktree === true)
   const defaultWorkspace: WorkspaceWhere =

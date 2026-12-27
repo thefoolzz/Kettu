@@ -12,7 +12,7 @@ import { openSettingsRow } from '@renderer/stores/view'
 
 /**
  * Explains why Kettu's public catalog is absent in Local mode and links directly to
- * Settings › Account › Marketplace catalog instead of flipping the switch inline.
+ * Settings > General instead of flipping the switch inline.
  */
 export function LocalCatalogOffCard({
   className,
@@ -45,7 +45,7 @@ export function LocalCatalogOffCard({
             <Button
               size="md"
               variant="secondary"
-              onClick={() => openSettingsRow('account', null, 'marketplace-catalog')}
+              onClick={() => openSettingsRow('general', null, 'marketplace-catalog')}
             >
               {t('localCatalog.openSettings')}
             </Button>

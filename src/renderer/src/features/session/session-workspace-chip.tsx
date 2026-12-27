@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-  type RefObject,
-} from 'react'
+import { useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { GlideList } from '@renderer/components/glide-list'
 import {
   Alert02Icon,
@@ -13,8 +6,6 @@ import {
   ArrowLeft01Icon,
   ArrowUp01Icon,
   Book02Icon,
-  ComputerIcon,
-  ComputerTerminal01Icon,
   Delete02Icon,
   Folder01Icon,
   FolderOpenIcon,
@@ -22,11 +13,9 @@ import {
   PencilEdit02Icon,
   PlayIcon,
   PlusSignIcon,
-  Tick02Icon,
 } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import type { SessionSummary } from '@shared/agent-host'
-import type { EditorApp, EditorList } from '@shared/editors'
 import {
   MAX_PROJECT_SCRIPTS,
   PROJECT_SCRIPT_COMMAND_MAX,
@@ -42,30 +31,22 @@ import { Popover, PopoverContent, PopoverTrigger } from '@renderer/components/ui
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
 import { Textarea } from '@renderer/components/ui/textarea'
 import { toast } from '@renderer/components/ui/toast'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { Glyph } from '@renderer/features/shell/glyph'
 import { errorMessage } from '@renderer/lib/host'
 import { fileManagerName, isMod } from '@renderer/lib/platform'
 import { cn } from '@renderer/lib/utils'
 import {
-  FILE_MANAGER_TARGET_ID,
-  groupExternalApps,
   moveProjectScript,
-  readPreferredOpenTarget,
   removeProjectScript,
-  resolveDefaultOpenTarget,
   upsertProjectScript,
-  writePreferredOpenTarget,
-  type WorkspaceOpenTarget,
 } from '@renderer/lib/workspace-popover'
 import { useProjectsStore } from '@renderer/stores/projects'
 import { useHeaderChip } from './header-chip'
 import { runProjectScriptInTerminal, SCRIPT_ICON_GLYPH, scriptFailed } from './project-scripts'
-import { rowGlide } from '@renderer/lib/row-glide'
 import { useSessionWorkspaceModel, type SessionWorkspaceModel } from './session-header-hooks'
 import { TurnDots } from './turn-dots'
 import { WORKTREE_ICON } from './worktree/worktree-icon'
-
-const glideTargets = rowGlide('.ks-workspace-open-item')
 
 function ScriptIcon({ icon, size = 14 }: { icon?: ProjectScriptIcon; size?: number }) {
   return (
@@ -77,33 +58,7 @@ function ScriptIcon({ icon, size = 14 }: { icon?: ProjectScriptIcon; size?: numb
   )
 }
 
-function ExternalAppIcon({ app, size = 14 }: { app: EditorApp; size?: number }) {
-  if (app.icon) {
-    return (
-      <img
-        src={app.icon}
-        alt=""
-        width={size}
-        height={size}
-        className="size-3.5 shrink-0 rounded-[3px]"
-        draggable={false}
-      />
-    )
-  }
-  return (
-    <Glyph
-      icon={app.kind === 'terminal' ? ComputerTerminal01Icon : ComputerIcon}
-      size={size}
-      className="shrink-0"
-    />
-  )
-}
-
-/**
- * 会话顶栏紧凑工作区入口芯片：
- * 整合「在 ... 中打开」（文件管理器 / 编辑器 / 外部终端）、「项目级自定义一键脚本」与多目录授权详情，
- * 不额外堆叠顶栏按钮，并完整兼容 `#4560` 的紧凑档位与 `+N` 溢出菜单。
- */
+/** The folders a session can use, including any limits on access to additional folders. */
 export function SessionWorkspaceChip({
   summary,
   session,
@@ -255,82 +210,16 @@ export function SessionWorkspacePopoverContent({
   onClose?: () => void
 }) {
   const { t } = useTranslation(['session', 'sidebar'])
-  const [editorList, setEditorList] = useState<EditorList | null>(null)
-  const [editorError, setEditorError] = useState<string | null>(null)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [preferredTargetId, setPreferredTargetId] = useState<string | null>(() =>
-    readPreferredOpenTarget(),
-  )
   const [runningScriptId, setRunningScriptId] = useState<string | null>(null)
   const [savingScripts, setSavingScripts] = useState(false)
   const [editor, setEditor] = useState<ScriptEditorState | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!model.canOpenExternal) return
-    let cancelled = false
-    window.kettu.editors.list().then(
-      (next) => {
-        if (!cancelled) {
-          setEditorList(next)
-          setEditorError(null)
-        }
-      },
-      (failure: unknown) => {
-        if (!cancelled) setEditorError(errorMessage(failure))
-      },
-    )
-    return () => {
-      cancelled = true
-    }
-  }, [model.canOpenExternal])
-
-  const apps = useMemo(() => editorList?.editors ?? [], [editorList])
-  const grouped = useMemo(() => groupExternalApps(apps), [apps])
-  const defaultTarget = useMemo(
-    () => resolveDefaultOpenTarget(apps, editorList?.last ?? null, preferredTargetId),
-    [apps, editorList?.last, preferredTargetId],
-  )
-  const fmName = fileManagerName()
-
-  const openWithTarget = async (target: WorkspaceOpenTarget) => {
+  const revealFolder = async () => {
     const externalPath = model.localExternalTarget
     if (!externalPath) return
     try {
-      if (target.kind === 'file-manager') {
-        await window.kettu.shell.showItem(externalPath)
-        writePreferredOpenTarget(FILE_MANAGER_TARGET_ID)
-        setPreferredTargetId(FILE_MANAGER_TARGET_ID)
-      } else {
-        await window.kettu.editors.open(target.app.id, externalPath)
-        writePreferredOpenTarget(target.app.id)
-        setPreferredTargetId(target.app.id)
-        setEditorList((prev) => (prev ? { ...prev, last: target.app.id } : prev))
-      }
-      setPickerOpen(false)
-      onClose?.()
-    } catch (failure: unknown) {
-      toast(errorMessage(failure))
-    }
-  }
-
-  const chooseCustomApp = async () => {
-    const externalPath = model.localExternalTarget
-    if (!externalPath) return
-    try {
-      const picked = await window.kettu.editors.choose(externalPath)
-      if (!picked) return
-      writePreferredOpenTarget(picked.id)
-      setPreferredTargetId(picked.id)
-      setEditorList((prev) => {
-        if (!prev) return { editors: [picked], last: picked.id }
-        const exists = prev.editors.some((item) => item.id === picked.id)
-        return {
-          editors: exists ? prev.editors : [...prev.editors, picked],
-          last: picked.id,
-        }
-      })
-      setPickerOpen(false)
+      await window.kettu.shell.showItem(externalPath)
       onClose?.()
     } catch (failure: unknown) {
       toast(errorMessage(failure))
@@ -400,13 +289,11 @@ export function SessionWorkspacePopoverContent({
 
   const openAddForm = () => {
     setFormError(null)
-    setPickerOpen(false)
     setEditor({ mode: 'add', name: '', command: '', icon: 'play' })
   }
 
   const openEditForm = (script: ProjectScript) => {
     setFormError(null)
-    setPickerOpen(false)
     setEditor({
       mode: 'edit',
       id: script.id,
@@ -572,11 +459,6 @@ export function SessionWorkspacePopoverContent({
     )
   }
 
-  const primaryOpenLabel =
-    defaultTarget.kind === 'file-manager'
-      ? t('session:workspace.openIn.fileManagerAction', { name: fmName })
-      : t('session:workspace.openIn.appAction', { name: defaultTarget.app.name })
-
   return (
     <>
       {showHeader && (
@@ -621,133 +503,16 @@ export function SessionWorkspacePopoverContent({
 
       {model.canOpenExternal && (
         <div className="ks-workspace-section" data-workspace-open-section="">
-          <div className="ks-workspace-open-split">
-            <button
-              type="button"
-              className="ks-workspace-open-split__main"
-              onClick={() => void openWithTarget(defaultTarget)}
-            >
-              {defaultTarget.kind === 'file-manager' ? (
-                <Glyph icon={FolderOpenIcon} size={14} className="shrink-0 text-icon" />
-              ) : (
-                <ExternalAppIcon app={defaultTarget.app} />
-              )}
-              <span className="min-w-0 flex-1 truncate">{primaryOpenLabel}</span>
-            </button>
-            <button
-              type="button"
-              aria-label={t('session:workspace.openIn.chooseTarget')}
-              aria-expanded={pickerOpen}
-              className="ks-workspace-open-split__toggle"
-              onClick={() => setPickerOpen((prev) => !prev)}
-            >
-              <Glyph
-                icon={pickerOpen ? ArrowUp01Icon : ArrowDown01Icon}
-                size={12}
-                className="shrink-0"
-              />
-            </button>
-          </div>
-
-          {pickerOpen && (
-            <div ref={glideTargets} className="ks-workspace-open-list" data-workspace-open-list="">
-              <div className="ks-workspace-open-list__group">
-                <div className="ks-workspace-open-list__label">
-                  {t('session:workspace.openIn.groupFileManager')}
-                </div>
-                <button
-                  type="button"
-                  className="ks-workspace-open-item"
-                  onClick={() =>
-                    void openWithTarget({ kind: 'file-manager', id: FILE_MANAGER_TARGET_ID })
-                  }
-                >
-                  <Glyph icon={FolderOpenIcon} size={14} className="shrink-0 text-icon" />
-                  <span className="min-w-0 flex-1 truncate">{fmName}</span>
-                  {defaultTarget.id === FILE_MANAGER_TARGET_ID && (
-                    <Glyph icon={Tick02Icon} size={12} className="ks-workspace-open-item__check" />
-                  )}
-                </button>
-              </div>
-
-              {editorError ? (
-                <div className="ks-workspace-open-list__state">{editorError}</div>
-              ) : editorList === null ? (
-                <div className="ks-workspace-open-list__state">
-                  {t('sidebar:row.findingEditors')}
-                </div>
-              ) : (
-                <>
-                  {grouped.editors.length > 0 && (
-                    <div className="ks-workspace-open-list__group">
-                      <div className="ks-workspace-open-list__label">
-                        {t('session:workspace.openIn.groupEditors')}
-                      </div>
-                      {grouped.editors.map((app) => (
-                        <button
-                          key={app.id}
-                          type="button"
-                          className="ks-workspace-open-item"
-                          onClick={() => void openWithTarget({ kind: 'app', id: app.id, app })}
-                        >
-                          <ExternalAppIcon app={app} />
-                          <span className="min-w-0 flex-1 truncate">{app.name}</span>
-                          {defaultTarget.id === app.id && (
-                            <Glyph
-                              icon={Tick02Icon}
-                              size={12}
-                              className="ks-workspace-open-item__check"
-                            />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {grouped.terminals.length > 0 && (
-                    <div className="ks-workspace-open-list__group">
-                      <div className="ks-workspace-open-list__label">
-                        {t('session:workspace.openIn.groupTerminals')}
-                      </div>
-                      {grouped.terminals.map((app) => (
-                        <button
-                          key={app.id}
-                          type="button"
-                          className="ks-workspace-open-item"
-                          onClick={() => void openWithTarget({ kind: 'app', id: app.id, app })}
-                        >
-                          <ExternalAppIcon app={app} />
-                          <span className="min-w-0 flex-1 truncate">{app.name}</span>
-                          {defaultTarget.id === app.id && (
-                            <Glyph
-                              icon={Tick02Icon}
-                              size={12}
-                              className="ks-workspace-open-item__check"
-                            />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-
-              <div className="ks-workspace-open-list__footer">
-                <button
-                  type="button"
-                  className="ks-workspace-open-item"
-                  onClick={() => void chooseCustomApp()}
-                >
-                  <Glyph icon={FolderOpenIcon} size={14} className="shrink-0 text-icon" />
-                  <span className="min-w-0 flex-1 truncate">{t('sidebar:row.chooseApp')}</span>
-                </button>
-              </div>
-            </div>
-          )}
+          <Button variant="outline" size="sm" onClick={() => void revealFolder()}>
+            <Glyph icon={FolderOpenIcon} size={14} className="shrink-0 text-icon" />
+            <span className="truncate">
+              {t('session:workspace.openIn.fileManagerAction', { name: fileManagerName() })}
+            </span>
+          </Button>
         </div>
       )}
 
-      {model.ownerProjectPath !== null && (
+      {showDeveloperTools && model.ownerProjectPath !== null && (
         <div className="ks-workspace-section" data-workspace-scripts-section="">
           <div className="ks-workspace-section__head">
             <span className="ks-workspace-section__title">

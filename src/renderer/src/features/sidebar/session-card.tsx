@@ -20,6 +20,7 @@ import { Glyph } from '@renderer/features/shell/glyph'
 import { ProjectMark } from '@renderer/features/shell/project-icon'
 import { countdown, duration, longAgo } from '@renderer/lib/format'
 import { hostPlatform, isWeb, platform as clientPlatform } from '@renderer/lib/platform'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { useNow } from '@renderer/lib/use-now'
 import { agentName } from '@renderer/stores/agents'
 import { useBotsStore } from '@renderer/stores/bots'
@@ -112,7 +113,7 @@ export function SessionCard({
                   {ownerProject && (
                     <ProjectMark
                       icon={ownerProject.icon}
-                      repo={isProjectRepository(ownerProject)}
+                      repo={showDeveloperTools && isProjectRepository(ownerProject)}
                       size={12}
                     />
                   )}
@@ -142,10 +143,10 @@ export function SessionCard({
           <div className="flex min-w-0 items-center gap-1.5 text-hint text-tertiary">
             <AgentMark agent={summary.agentId} size={14} hostId={hostId} />
             <span className="min-w-0 truncate">
-              {agentName(summary.agentId, hostId)}
-              {model && <> · {model}</>}
+              {model && !showDeveloperTools ? model : agentName(summary.agentId, hostId)}
+              {showDeveloperTools && model && <> · {model}</>}
             </span>
-            {summary.branch && (
+            {showDeveloperTools && summary.branch && (
               <span className="flex min-w-0 items-center gap-1">
                 <Glyph icon={GitBranchIcon} size={12} className="shrink-0 text-icon" />
                 <span className="truncate font-mono text-code">{summary.branch}</span>

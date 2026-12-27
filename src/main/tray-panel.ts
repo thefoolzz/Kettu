@@ -5,6 +5,7 @@
 import { join } from 'node:path'
 import { screen, type BrowserWindow, type Rectangle, type WebContents } from 'electron'
 import type { Locale } from '@shared/locale'
+import { CREATOR_DESKTOP } from '@shared/creator-settings'
 import {
   TRAY_BROADCASTS,
   TRAY_PANEL_HEIGHT,
@@ -209,6 +210,7 @@ export class TrayPanel {
   }
 
   switchTile(which: TraySwitch, action: TraySwitchAction): void {
+    if (CREATOR_DESKTOP && (which === 'remote' || which === 'prevent-sleep')) return
     this.deps.toggle(which, action)
   }
 

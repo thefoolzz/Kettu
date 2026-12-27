@@ -124,7 +124,6 @@ import {
 import { readUnpushedTags } from './push-tags'
 import { readStashes, stashApply, stashDrop, stashPop, stashPush } from './stash'
 import { createReferenceWatcher, REFERENCE_REFRESH_MS } from './references'
-import { checkStarred, starRepository } from './star'
 import { createRepositorySummaries, type RepositorySummaryGitPart } from './repositories'
 import {
   createRepoCache,
@@ -3266,10 +3265,6 @@ export function createGitService(
     },
 
     tools: () => getTools(),
-
-    starred: () => track(checkStarred(exec, homedir())),
-
-    star: () => track(starRepository(exec, homedir())),
 
     async reloadTools() {
       toolsGeneration += 1

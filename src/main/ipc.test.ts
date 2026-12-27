@@ -57,12 +57,12 @@ const {
   notificationSoundPresetArg,
   optionalNotificationSoundScenarioArg,
   openSessionBrowserLink,
-  openSshConfigFile,
   registerTrayIpc,
   registerWindowReloadIpc,
   unsavedGuardNames,
   whenSettled,
 } = await import('./ipc')
+const { openSshConfigFile, registerSshVaultIpc, sshAgentDeps } = await import('./ssh-vault-ipc')
 const { isRevoked, watchSubframes } = await import('./subframes')
 const { createDevToolsWindow, markOverlay, markPanel, reloadMainWindow } = await import('./window')
 const { rendererLoadUrl } = await import('./renderer')
@@ -888,6 +888,24 @@ describe('openSessionBrowserLink', () => {
     expect(absolutePath('/C:/literal/linux.md', 'linux')).toBe('/C:/literal/linux.md')
     expect(() => absolutePath('/C:/Users/Administrator/bad%00.md', 'win32')).toThrow(/NUL/i)
     expect(() => absolutePath('relative\\file.md', 'win32')).toThrow(/absolute/i)
+  })
+})
+
+it('exposes only an empty snapshot when managed SSH is not installed', async () => {
+  expect(sshAgentDeps(undefined, {} as never)).toEqual({})
+  const channels: string[] = []
+  let snapshot: unknown
+  registerSshVaultIpc((channel, arity, run) => {
+    channels.push(channel)
+    expect(arity).toBe(0)
+    snapshot = run({ window: null })
+  })
+  expect(channels).toEqual(['ssh-vault:get'])
+  expect(await snapshot).toEqual({
+    enabled: false,
+    servers: [],
+    credentials: [],
+    plainTextSecrets: false,
   })
 })
 

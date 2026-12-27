@@ -63,7 +63,6 @@ import {
 import { sidebarPageForSearchAction } from '@shared/sidebar-nav-hidden'
 import { useMissingSearchActions } from '@renderer/features/slots/own-slots'
 import { useSlotHosts } from '@renderer/features/slots/use-slot-hosts'
-import { useGitHubStarStore } from '@renderer/stores/github-star'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useTasksStore } from '@renderer/stores/tasks'
 import {
@@ -74,7 +73,7 @@ import {
   useWindowHosts,
 } from '@renderer/stores/window-host'
 import { useWorkflowsStore, workflowsKey } from '@renderer/stores/workflows'
-import { visibleSettingsSection } from '@shared/bundled-claude'
+import { CREATOR_SECTIONS } from '@shared/creator-settings'
 import { SETTINGS_SECTIONS } from '@shared/settings-catalog'
 import { haystackOf, SEARCH_ACTIONS, type SearchAction, type SearchEntry } from './search-model'
 
@@ -866,7 +865,6 @@ function useActionEntries(): SearchEntry[] {
   const front = useFrontSession()
   const restart = useRestartOption(front)
   const { t } = useTranslation('sidebar')
-  const starred = useGitHubStarStore((s) => s.state?.starred ?? false)
   const overrides = useSettingsStore((s) => s.settings.shortcuts?.overrides)
   const sidebarHidden = useSettingsStore((s) => s.settings.appearance.sidebarHidden)
   const missing = useMissingSearchActions().join(' ')
@@ -880,9 +878,9 @@ function useActionEntries(): SearchEntry[] {
       ]),
     )
     const listed = (action: SearchAction): boolean =>
+      (isWeb || (action !== 'openRemoteDesktop' && action !== 'importSessions')) &&
       !(isWeb && action === 'openProject') &&
       !(action === 'restartSession' && (!restart || restart.state === 'running')) &&
-      !(starred && action === 'starKettu') &&
       !missing.split(' ').includes(action)
     return SEARCH_ACTIONS.filter(listed).map((action): SearchEntry => {
       const title =
@@ -914,7 +912,7 @@ function useActionEntries(): SearchEntry[] {
           : {}),
       }
     })
-  }, [overrides, sidebarHidden, t, starred, missing, hasEnglish, front, restart])
+  }, [overrides, sidebarHidden, t, missing, hasEnglish, front, restart])
 }
 
 /**
@@ -1065,10 +1063,9 @@ function useSectionEntries(): SearchEntry[] {
   const hasEnglish = useHasEnglish()
   return useMemo(() => {
     const english = i18n.getFixedT('en', ['settings', 'usage'])
-    const visible = SETTINGS_SECTIONS.filter(
-      (id) =>
-        visibleSettingsSection(id) && !(isWeb && (id === 'account' || id === 'media-accounts')),
-    )
+    const visible = isWeb
+      ? SETTINGS_SECTIONS.filter((id) => id !== 'account' && id !== 'media-accounts')
+      : CREATOR_SECTIONS
     return visible.map((id): SearchEntry => {
       const title = t(`settings:sections.${id}`)
       const inEnglish = hasEnglish ? english(`settings:sections.${id}`) : null

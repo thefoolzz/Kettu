@@ -108,9 +108,12 @@ import { getReenterableRemoteDesktopSession } from '@renderer/stores/remote-desk
 import type { RoutineExampleId } from '@renderer/features/routines/examples'
 import type { RoutineDuplicateDraft } from '@renderer/features/routines/model'
 import type { BotAvatar, BotCreatedBy, BotExampleId, BotGrant, BotLimits } from '@shared/bots'
+import { offersPane } from '@renderer/features/shell/developer-tools'
 import { isNarrowWindow, isPhoneWindow, NARROW_WINDOW } from '@renderer/features/shell/narrow'
 import { armStopGuard } from '@renderer/features/session/composer/stop-guard'
 import { hostOfPath } from '@renderer/lib/host-paths'
+import { isWeb } from '@renderer/lib/platform'
+import { CREATOR_PARENT } from '@shared/creator-settings'
 import { readJson, writeRaw } from '@renderer/lib/storage'
 import { dropFormDrafts, newBotDraftKey } from '@renderer/stores/form-drafts'
 import { resetArtifactsListState, useArtifactsStore } from '@renderer/stores/artifacts'
@@ -884,7 +887,7 @@ function savedPanels(from: Partial<Persisted>): SidePanels {
   const sideDocs: Record<string, DocTab[]> = {}
   for (const [panel, docs] of Object.entries(from.sideDocs ?? {})) {
     if (!Array.isArray(docs)) continue
-    const kept = docs.filter(validDocTab)
+    const kept = docs.filter(validDocTab).filter((tab) => offersPane(tab.kind))
     if (kept.length > 0) sideDocs[panel] = kept
   }
   const sideDoc = savedStrings(from.sideDoc)
@@ -922,8 +925,10 @@ function savedPanels(from: Partial<Persisted>): SidePanels {
   const held = (panel: string, pane: SidePane) =>
     !isDocKind(pane) || sideDoc[panel]?.startsWith(`${pane}:`)
   const migratePane = (pane: SidePane): SidePane => (pane === 'file' ? 'files' : pane)
-  // A Bot's work and memory moved from side panel tabs to the Bot page's own panel.
-  const retired = (pane: string) => RETIRED_PANES.has(pane)
+  const retired = (key: string) => {
+    const kind = key.split(':', 1)[0]!
+    return RETIRED_PANES.has(kind) || !offersPane(kind)
+  }
   for (const [panel, order] of Object.entries(sideOrder)) {
     if (
       order.some((key) => retired(key) || (isNewSessionPanel(panel) && key.startsWith('browser:')))
@@ -942,6 +947,7 @@ function savedPanels(from: Partial<Persisted>): SidePanels {
         .filter(
           ([panel, pane]) =>
             isSidePane(pane) &&
+            offersPane(pane) &&
             !(isNewSessionPanel(panel) && pane === 'browser') &&
             held(panel, pane),
         ),
@@ -951,7 +957,7 @@ function savedPanels(from: Partial<Persisted>): SidePanels {
   const sideTabs: Record<string, SingleTab[]> = {}
   for (const [panel, tabs] of Object.entries(from.sideTabs ?? {})) {
     if (!Array.isArray(tabs)) continue
-    const kept = tabs.filter((tab) => isSingleTab(tab))
+    const kept = tabs.filter((tab) => isSingleTab(tab) && offersPane(tab))
     if (kept.length > 0) sideTabs[panel] = kept
   }
   for (const [panel, pane] of [...Object.entries(sideLast), ...Object.entries(sidePane)]) {
@@ -961,7 +967,7 @@ function savedPanels(from: Partial<Persisted>): SidePanels {
   }
   const terminalPlacement = readTerminalPlacement(from.terminalPlacement)
   const bottomTerminalOpen: Record<string, true> = {}
-  if (from.bottomTerminals && typeof from.bottomTerminals === 'object') {
+  if (offersPane('terminal') && from.bottomTerminals && typeof from.bottomTerminals === 'object') {
     for (const [panel, open] of Object.entries(from.bottomTerminals)) {
       if (open === true) bottomTerminalOpen[panel] = true
     }
@@ -4019,7 +4025,9 @@ export function settingsBack(): void {
   if (!settings.open) return
   guardSettingsNavigation(() => {
     const current = useViewStore.getState().settings
+    const parent = !isWeb && current.section ? CREATOR_PARENT[current.section] : null
     if (current.item) openSettingsItem(current.section ?? 'agents', null)
+    else if (parent) openSettings(parent)
     else if (current.section && isPhoneWindow()) openSettings()
     else closeSettings()
   })

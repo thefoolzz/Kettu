@@ -21,7 +21,7 @@ const COUNT = 3
  * page; with none, nothing shows. Hidden while a message is written, like the sessions to pick up.
  */
 export function RecentArtifacts({ hidden }: { hidden: boolean }) {
-  const { t } = useTranslation('session')
+  const { t } = useTranslation(['session', 'sidebar'])
   const { list } = useWindowArtifacts()
   const openedAt = useArtifactsStore((s) => s.openedAt)
   const projects = useProjectsStore((s) => s.projects)
@@ -69,7 +69,7 @@ export function RecentArtifacts({ hidden }: { hidden: boolean }) {
             </span>
             <span className="kettu-pickup__project">
               {artifact.scratch
-                ? t('newSession.noProject')
+                ? t('sidebar:project.noProject')
                 : (findProjectForPath(projects, artifact.project)?.name ??
                   basename(artifact.project))}
             </span>

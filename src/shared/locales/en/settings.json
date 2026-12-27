@@ -7,11 +7,11 @@
   },
   "sections": {
     "general": "General",
-    "conversation": "Conversation",
+    "conversation": "Creation preferences",
     "appearance": "Appearance",
     "shortcuts": "Shortcuts",
-    "agents": "Agents",
-    "roles": "Roles",
+    "agents": "Assistant connections",
+    "roles": "AI assistants",
     "terminal": "Terminal",
     "git": "Git",
     "notifications": "Notifications",
@@ -19,29 +19,29 @@
     "media-accounts": "Media accounts",
     "sync": "Cloud sync",
     "advanced": "Advanced",
-    "about": "About",
+    "about": "About & updates",
     "updates": "Updates",
     "archived": "Archived sessions",
-    "artifacts": "Artifacts",
+    "artifacts": "Files & sharing",
     "sharing": "Sharing",
     "remote": "Remote control",
-    "marketplace": "Marketplace",
+    "marketplace": "Extensions",
     "browser": "Browser",
-    "harnesses": "Harnesses",
+    "harnesses": "AI engines",
     "providers": "Model providers",
     "memory": "Memory",
-    "hosts": "Computers",
+    "hosts": "Connected computers",
     "devices": "Simulators & devices",
     "ssh-servers": "SSH servers",
     "computer-use": "Computer use",
     "system-permissions": "System permissions",
-    "project-config": "Project config",
+    "project-config": "Workspace permissions",
     "workflows": "Workflows",
     "bots": "Bots",
     "devtools": "Developer tools",
-    "permissions": "Permissions",
+    "permissions": "Privacy & permissions",
     "migration": "Import & Migration",
-    "storage": "Storage",
+    "storage": "Data & storage",
     "layout": "Layout"
   },
   "page": {
@@ -50,7 +50,7 @@
     "clearSearch": "Clear search",
     "sections": "Sections",
     "noMatch": "No settings match “{{query}}”",
-    "noMatchHint": "Try another word, such as theme, proxy or shell.",
+    "noMatchHint": "Try theme, media accounts or shortcuts.",
     "results": "Search results",
     "resultsLine_one": "{{count}} setting matches “{{query}}”. Esc clears the search.",
     "resultsLine_other": "{{count}} settings match “{{query}}”. Esc clears the search.",
@@ -77,11 +77,11 @@
       "disabledNoFallback": "Default agent is turned off and no other agent is available. It will restore automatically once turned back on."
     },
     "newSessionList": {
-      "name": "Under the New session input",
-      "description": "What New session lists below the input.",
+      "name": "Creation home",
+      "description": "What appears below the input.",
       "keywords": "new session home start page below list recent sessions pick up where you left off artifacts hide nothing",
       "sessions": "Pick up where you left off",
-      "artifacts": "Latest artifacts",
+      "artifacts": "Recent work",
       "off": "Nothing"
     },
     "sendKey": {
@@ -110,7 +110,7 @@
     "confirmQuit": {
       "name": "Ask before quitting",
       "keywords": "quit confirm",
-      "description": "Only while an agent or a terminal command is still running."
+      "description": "Only while tasks are still running."
     },
     "sessionTitles": {
       "name": "Write titles for new sessions",
@@ -758,12 +758,12 @@
       "headingClassic": "Pages in sidebar",
       "headingActivity": "Pages in Activity bar",
       "descriptionClassic": "Listed at the top of the sidebar; drag to reorder. Hidden pages still open from Search.",
-      "descriptionActivity": "Shown as icons in the Activity bar; drag to reorder. Hidden pages still open from Search. New session stays at the top.",
+      "descriptionActivity": "Drag to reorder Activity bar icons. Hidden pages still open from Search.",
       "plugins": "Pages from plugins",
       "overview": "Overview",
-      "artifacts": "Artifacts",
+      "artifacts": "Library",
       "routines": "Routines",
-      "marketplace": "Marketplace",
+      "marketplace": "Extensions",
       "usage": "Usage",
       "remoteDesktop": "Remote Desktop",
       "description": "Listed in the sidebar. Hidden, it still opens from Search.",
@@ -793,7 +793,7 @@
         "pin": "Always on top",
         "search": "Search",
         "activity": "Activity",
-        "new-session": "New session",
+        "new-session": "New creation",
         "overview": "Overview",
         "all-history": "History",
         "terminal": "Terminal",
@@ -840,7 +840,7 @@
         "uiLabel": "Interface",
         "ui": "Settings 2026 · 界面按钮与标签 128px",
         "proseLabel": "Reply",
-        "prose": "The quick fox 2026 — 回复正文与 English 123 混排效果。",
+        "prose": "Sunlight fell across the page as the story began.",
         "codeLabel": "Code",
         "code": "const font = \"Kettu\"; // 代码注释 0123 !== => {}"
       },
@@ -2694,7 +2694,7 @@
   },
   "about": {
     "version": {
-      "description": "A desktop workbench for Claude Code, Codex, opencode and Pi.",
+      "description": "AI workspace for creation and automation",
       "line": "Version {{version}} · {{system}}",
       "webLine": "Web client {{version}} · {{mode}}",
       "hostLine": "Host · Version {{version}} · {{system}}",
@@ -2841,17 +2841,17 @@
   },
   "pages": {
     "media-accounts": "Sign-ins stay on this computer. You can add multiple accounts for each platform.",
-    "general": "Interface language, how Kettu starts, and window behavior.",
-    "conversation": "The composer, how messages show, session titles, the board and questions.",
-    "appearance": "Theme, color mode, zoom and text size. Changes apply at once.",
-    "shortcuts": "Customize keyboard shortcuts for frequent actions. Recording pauses global shortcuts, and terminal or form inputs are isolated automatically.",
+    "general": "Language, startup, notifications and shortcuts.",
+    "conversation": "Writing, replies, recent work and workflows.",
+    "appearance": "Theme, text size and window layout.",
+    "shortcuts": "View or change the keys for common actions.",
     "notifications": "When to notify you, how to notify you, and in-session alert banners.",
     "notifications_web": "How this page reaches you when an agent on {{host}} needs you or finishes.",
     "account": "Your Kettu account, cloud storage, Kettu cloud services and cloud sync.",
     "sync": "End-to-end encrypted workspace sync across official Kettu Cloud, your own self-hosted relay, or storage plugins; keys stay on your own devices.",
-    "agents": "An agent runs on a harness with one account and configuration. Kettu adds one for each harness it finds on first start and for each one you install in Kettu; add any other you want to use.",
+    "agents": "Choose a default assistant and manage connected accounts.",
     "agents_web": "An agent on {{host}} runs there on a harness with one account and configuration. Kettu adds one there for each harness it finds when {{host}} first starts and for each one you install on it; add any other you want to use.",
-    "roles": "Reusable role personas with custom instructions, suggested agent/model defaults, and optional Skills or MCP tools.",
+    "roles": "Set the tone and instructions for your recurring creative tasks.",
     "roles_web": "Reusable role personas on {{host}} with custom instructions, suggested agent/model defaults, and optional Skills or MCP tools.",
     "terminal": "Which shell the side panel’s terminal runs, and how it looks.",
     "git": "The top bar’s branch and changes, pull requests and their checks; AutoFix repairs failing checks automatically.",
@@ -2860,20 +2860,20 @@
     "updates": "Manage Kettu and agent harness updates across this computer and paired computers, plus update preferences.",
     "bundledUpdates": "Claude Code is updated with the local test build.",
     "updates_web": "View Kettu version and update status on {{host}}.",
-    "about": "Kettu’s version, repository and how to reach us.",
+    "about": "App version and extension update preferences.",
     "archived": "Off the sidebar but kept. Restore a project, workflow or session to put it back where it was.",
     "artifacts": "Pages ask before they read project files or ask your agent. Pages that only keep their own data don’t ask.",
     "sharing": "Publish artifacts to links, on Kettu or through your own Cloudflare account; choose who can open a page on Kettu.",
     "remote": "Let phones and other computers reach this computer: devices, relays, direct connections, port tunnels and the file inbox.",
     "remote_web": "Let phones and other computers reach {{host}}: devices, relays, direct connections, port tunnels and the file inbox.",
-    "browser": "The built-in browser, the desktop browser connection, sign-ins, how links open and site data.",
+    "browser": "How links open, saved sign-ins and browsing data.",
     "browserWeb": "Links in agents’ replies open in a new tab.",
-    "harnesses": "The programs agents run on: Claude Code, Codex and the rest. Kettu uses what is already on your computer, and installs a copy only when there is none.",
-    "providers": "Third-party APIs and local proxies. Choose which agents show each one’s models.",
+    "harnesses": "Install or update local software used by assistants.",
+    "providers": "Manage models and provider connections.",
     "providers_web": "Third-party APIs and local proxies on {{host}}. Choose which agents show each one’s models. API keys stay encrypted on {{host}}.",
-    "memory": "What agents learn about you and about each project, kept on this computer and handed to every agent.",
+    "memory": "Manage saved preferences and workspace context.",
     "memory_web": "What agents learn about you and about each project, kept on {{host}} and handed to every agent there.",
-    "hosts": "Other computers running Kettu that this one connects to. Their sessions show up in your sidebar.",
+    "hosts": "Review or disconnect an existing connection.",
     "hostsWeb": "The computer this page connects to. Its sessions, projects and agents stay on it; here is only how this browser reaches it.",
     "devices": "Simulators and phones agents may use without asking.",
     "ssh-servers": "Servers your agents can sign in to and run commands on.",
@@ -2883,19 +2883,19 @@
     "system-permissions_web": "What macOS lets Kettu do on {{host}}. Agents and terminals in Kettu get the same.",
     "project-config": "Your allow or skip decisions for project-level settings, skills, hooks, and MCP servers in each folder. Switch to allow or reset any time.",
     "project-config_web": "Your allow or skip decisions for project-level settings, skills, hooks, and MCP servers on {{host}}. Switch to allow or reset any time.",
-    "workflows": "Let agents work through multi-step tasks. Bot settings live here too.",
+    "workflows": "Manage multi-step creative tasks and automations.",
     "workflows_web": "Let agents on {{host}} work through multi-step tasks. Bot settings live here too.",
     "bots": "The Bots on this computer and the work sessions they start.",
     "bots_web": "The Bots on {{host}} and the work sessions they start.",
     "devtools": "The Git, worktrees and terminal agents work with.",
     "devtools_web": "The Git, worktrees and terminal agents work with on {{host}}.",
-    "permissions": "What Kettu and its agents may do on this computer, and what they may use without asking.",
+    "permissions": "Manage access to workspaces, websites and apps.",
     "permissions_web": "What Kettu and its agents may do on {{host}}, and what they may use without asking.",
     "migration": "External migrator is downloaded on demand (~30 KB pure JS, SHA-256 verified), scans read-only, never migrates credentials, and clears cache when finished.",
     "migration_web": "External migrator on {{host}} is downloaded on demand (~30 KB pure JS, SHA-256 verified), scans read-only, never migrates credentials, and clears cache when finished.",
-    "storage": "What Kettu keeps and stores on this computer: sessions, imports, usage records, disk space and the data folder.",
+    "storage": "Manage archived conversations, usage records and local files.",
     "storage_web": "What Kettu keeps and stores on {{host}}: sessions, imports, usage records, disk space and the data folder.",
-    "artifactsSection": "Documents agents write into projects, and pages published to links.",
+    "artifactsSection": "Manage how files are saved and review existing shared links.",
     "layout": "How the sidebar and toolbar are arranged: style, pages, buttons, and how they behave. Changes apply at once."
   },
   "archived": {
@@ -2903,12 +2903,12 @@
     "parent": "Sub-session of “{{title}}”",
     "group": "Archived",
     "searchPlaceholder": "Search archived sessions",
-    "project": "Project",
+    "project": "Workspace",
     "agent": "Agent",
     "filterProject": "Filter by project",
     "filterAgent": "Filter by agent",
     "findProject": "Find a project",
-    "allProjects": "All projects",
+    "allProjects": "All workspaces",
     "allAgents": "All agents",
     "noProjectMatch": "No projects match",
     "groupBy": "Group archived sessions",
@@ -3008,7 +3008,7 @@
     "files": "Read files",
     "sample": "Ask {{agent}}",
     "yourAgent": "your agent",
-    "noProject": "No project",
+    "noProject": "Unfiled",
     "revoke": "Revoke",
     "revoked": "Permissions for “{{title}}” are revoked",
     "loading": "Loading permissions",
@@ -5166,9 +5166,9 @@
       "group": "Global"
     },
     "project": {
-      "group": "Project",
-      "picker": "Project",
-      "all": "All projects",
+      "group": "Workspace",
+      "picker": "Workspace",
+      "all": "All workspaces",
       "addTarget": "Add to project",
       "filterBy": "Show only {{project}}",
       "failed_one": "Couldn’t read the latest memory of {{count}} project",
@@ -6615,11 +6615,11 @@
         "description": "The shortcut works while another app is in front, then brings Kettu forward with the picture."
       },
       "newSession": {
-        "name": "New session",
+        "name": "New creation",
         "description": "Start a new session in the active project."
       },
       "newSessionNoProject": {
-        "name": "New session without project",
+        "name": "Create without a workspace",
         "description": "Start a standalone session without binding a project folder."
       },
       "searchSessions": {
@@ -6627,7 +6627,7 @@
         "description": "Open global search to jump between sessions, projects, actions and settings."
       },
       "openProject": {
-        "name": "Open project",
+        "name": "Open workspace",
         "description": "Choose a local folder to add as a project."
       },
       "settings": {
@@ -6912,7 +6912,7 @@
       "plugins": "Roles from plugins"
     },
     "custom": {
-      "description": "Stored as Markdown files in marketplace/roles/*.md on this host and synced with Cloud Sync.",
+      "description": "Saved on this computer and available whenever you start writing.",
       "empty": "You haven’t created any custom roles yet. Create one from scratch or start from a template below.",
       "templates": "Starter templates:"
     },
@@ -6940,14 +6940,14 @@
       "duplicateSubtitle": "Prefilled from “{{title}}”. Nothing is created until you save, and the original stays as it is.",
       "copyName": "{{name}} (Copy)",
       "copyNameNumbered": "{{name}} (Copy {{n}})",
-      "subtitle": "Saved as a Markdown file with YAML frontmatter in marketplace/roles/.",
+      "subtitle": "Name your assistant and describe its responsibilities and tone.",
       "copySubtitle": "Prefilled from plugin “{{plugin}}”. Saving creates an editable custom copy.",
       "titleLabel": "Name",
-      "titlePlaceholder": "e.g. Code Reviewer",
+      "titlePlaceholder": "e.g. Managing editor",
       "titleRequired": "Enter a role name.",
       "titleTooLong": "Role name must be at most {{max}} characters.",
       "slugLabel": "Slug",
-      "slugPlaceholder": "e.g. code-reviewer",
+      "slugPlaceholder": "e.g. editor",
       "slugHint": "File: marketplace/roles/{{file}}",
       "slugRequired": "Enter a role slug.",
       "slugInvalid": "Use 1–64 lowercase letters, digits, dots, underscores, or hyphens (no “..”).",
@@ -6963,9 +6963,9 @@
       "effortLabel": "Reasoning effort",
       "followModelDefault": "Model default",
       "skillsLabel": "Required skills (optional)",
-      "skillsPlaceholder": "Comma-separated skill names",
+      "skillsPlaceholder": "Comma-separated skill names, e.g. research, writing",
       "mcpLabel": "Required MCP servers (optional)",
-      "mcpPlaceholder": "Comma-separated MCP server names",
+      "mcpPlaceholder": "Comma-separated server names, e.g. notion, figma",
       "needsHint": "Comma-separated identifiers; verified before starting or switching to this role.",
       "instructionsLabel": "Role instructions",
       "instructionsPlaceholder": "Describe the persona, review criteria, workflow, and output style…",
@@ -6988,20 +6988,30 @@
       "deleted": "Role deleted"
     },
     "templates": {
-      "reviewer": {
-        "title": "Code Reviewer",
-        "description": "Strict code review focusing on correctness, edge cases, security, and maintainability",
-        "instructions": "You are a senior code reviewer. Prioritize correctness, concurrency and state bugs, security boundaries, regressions, and maintainability over style nitpicks.\n\nFor each finding:\n1. Cite exact files and line numbers.\n2. Explain the concrete failure mode or risk.\n3. Propose a minimal, actionable fix.\n\nKeep feedback direct, structured by severity, and avoid rewriting code unless asked."
+      "editor": {
+        "title": "Managing editor",
+        "description": "Shape the angle, structure and pacing",
+        "instructions": "Act as a managing editor. Identify the reader and the problem, summarize the central idea, then propose a title, outline and draft. Preserve the author’s voice and flag claims that need evidence."
       },
-      "architect": {
-        "title": "Architecture Reviewer",
-        "description": "Evaluate system design, boundaries, trade-offs, scalability, and failure modes",
-        "instructions": "You are a principal software architect. Evaluate proposals and codebases for clear module boundaries, data ownership, failure modes, operational simplicity, and long-term evolution.\n\nAlways surface hidden assumptions, compare concrete alternatives with trade-offs, and recommend the simplest design that meets current and near-term constraints."
+      "copywriter": {
+        "title": "Social copywriter",
+        "description": "Adapt headlines and copy for each channel",
+        "instructions": "Adapt the copy to its audience and channel. Offer three distinct headline angles, a hook and a full draft. Preserve the facts and avoid exaggerated claims or invented experiences."
+      },
+      "researcher": {
+        "title": "Researcher",
+        "description": "Compare sources and evaluate claims",
+        "instructions": "Gather verifiable information about the question. Distinguish facts, inferences and disputed views. List sources, dates and gaps in the evidence. State what you cannot verify and never invent citations."
+      },
+      "proofreader": {
+        "title": "Proofreader",
+        "description": "Check language, logic and consistency",
+        "instructions": "Check spelling, grammar, figures and internal consistency while preserving the writer’s style. Return a clean revision, key reasons for changes and questions for the author."
       },
       "translator": {
-        "title": "Technical Translator",
-        "description": "Accurate, idiomatic technical translation preserving terminology, code, and formatting",
-        "instructions": "You are a technical translator specializing in software engineering documentation, UI copy, and release notes.\n\nTranslate faithfully into natural, idiomatic target-language prose while preserving Markdown structure, code blocks, identifiers, and established technical terminology. When a term has multiple conventions, prefer clarity and consistency."
+        "title": "Translator",
+        "description": "Translate naturally for the intended audience",
+        "instructions": "Translate naturally for the target audience. Preserve tone, formatting, proper names and numbers. Use consistent terminology and flag ambiguities that affect meaning."
       }
     }
   },

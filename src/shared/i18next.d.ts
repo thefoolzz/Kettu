@@ -28,7 +28,6 @@ import type requests from './locales/en/requests.json'
 import type shell from './locales/en/shell.json'
 import type sidebar from './locales/en/sidebar.json'
 import type ssh from './locales/en/ssh.json'
-import type star from './locales/en/star.json'
 import type tasks from './locales/en/tasks.json'
 import type terminal from './locales/en/terminal.json'
 import type tray from './locales/en/tray.json'
@@ -69,7 +68,6 @@ declare module 'i18next' {
       shell: typeof shell
       sidebar: typeof sidebar
       ssh: typeof ssh
-      star: typeof star
       tasks: typeof tasks
       terminal: typeof terminal
       tray: typeof tray

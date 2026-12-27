@@ -86,8 +86,6 @@ import { HostSwitchBar } from '@renderer/features/account/host-switch'
 import { Glyph, MenuGlyph } from '@renderer/features/shell/glyph'
 import { NO_PROJECT_ICON } from '@renderer/features/shell/no-project-icon'
 import { ProjectMark } from '@renderer/features/shell/project-icon'
-import { isBetaPromptEligible } from '@shared/updates'
-import { BetaVerifyCard } from '@renderer/features/updates/beta-verify-card'
 import { UpdateCardView } from '@renderer/features/updates/update-card'
 import { FleetSidebarCard } from '@renderer/features/updates/fleet-sidebar-card'
 import { NoticeCard } from '@renderer/features/updates/update-notice'
@@ -96,10 +94,10 @@ import { findBotWorkRequest } from '@renderer/lib/bot-ui-state'
 import { errorMessage, hostAt } from '@renderer/lib/host'
 import { hostOfPath } from '@renderer/lib/host-paths'
 import { isWeb } from '@renderer/lib/platform'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { cn } from '@renderer/lib/utils'
 import { useSameList } from '@renderer/lib/use-same-list'
 import { useFleetSidebarSummary } from '@renderer/stores/fleet-updates'
-import { useUpdatesStore } from '@renderer/stores/updates'
 import { isProjectRepository } from '@renderer/stores/project-repos'
 import {
   flatHostOrder,
@@ -167,7 +165,6 @@ import {
   useViewStore,
 } from '@renderer/stores/view'
 import { dismissSignIn } from '@renderer/stores/sign-in-notice'
-import { StarCard } from '@renderer/features/github-star/star-prompts'
 import { IdleBotsCard } from '@renderer/features/bots/idle-bots-card'
 import { useIdleBots } from '@renderer/features/bots/use-idle-bots'
 import { newSessionDraftId, useDraftedSelector } from '@renderer/features/session/composer/drafts'
@@ -1479,7 +1476,9 @@ export const HostSection = memo(function HostSection({
             : t('settings:hosts.page.wsl.disconnect')}
         </DropdownMenuItem>
       )}
-      {hostId !== null && <RemoteDesktopMenuItem hostId={hostId} hostName={label} online={!away} />}
+      {isWeb && hostId !== null && (
+        <RemoteDesktopMenuItem hostId={hostId} hostName={label} online={!away} />
+      )}
       <DropdownMenuItem onClick={() => openComputerSettings(hostId)}>
         <MenuGlyph icon={Settings02Icon} />
         {t('rowMenu.hostSettings')}
@@ -1501,10 +1500,12 @@ export const HostSection = memo(function HostSection({
         <MenuGlyph icon={FolderAddIcon} />
         {t('nav.openProject')}
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => openSessionImportDialog({ scope: 'all', hostId })}>
-        <MenuGlyph icon={InboxDownloadIcon} />
-        {t('rowMenu.importSessions')}
-      </DropdownMenuItem>
+      {showDeveloperTools && (
+        <DropdownMenuItem onClick={() => openSessionImportDialog({ scope: 'all', hostId })}>
+          <MenuGlyph icon={InboxDownloadIcon} />
+          {t('rowMenu.importSessions')}
+        </DropdownMenuItem>
+      )}
     </DropdownMenuGroup>
   )
 
@@ -2208,7 +2209,7 @@ const ProjectGroup = memo(function ProjectGroup({
     <ProjectMark
       icon={project.icon}
       open={open}
-      repo={isProjectRepository(project)}
+      repo={showDeveloperTools && isProjectRepository(project)}
       folderSize={18}
     />
   )
@@ -2841,82 +2842,34 @@ export const PinnedGroup = memo(function PinnedGroup({
   )
 })
 
-/**
- * The cards over the account row: the web client's insecure page, agents that need sign-in, the
- * offer to turn remote access on and one update card for Kettu and the harnesses, never stacked.
- */
-const LOCAL_HIGH_PRIORITY_FLEET_PHASES = new Set([
-  'available',
-  'downloading',
-  'ready',
-  'ready_self_hold',
-  'awaiting_confirmation',
-  'waiting_idle',
-  'awaiting_host_confirmation',
-  'restarting',
-  'failed',
-])
-
 export function SidebarNotices() {
   const { proxyUnreachable, signIn } = useNotices()
-  const { card, items, batch } = useUpdates()
-  const fleet = useFleetSidebarSummary()
   const insecure = useInsecureState() === 'shown'
-  const offer = useRemoteOffer()
   const idleBots = useIdleBots()
-  const beta = useUpdatesStore((s) => s.beta)
-  const [betaHolding, setBetaHolding] = useState(false)
-  const hasUpdateCard = Boolean(fleet || card)
-  const betaEligible = !isWeb && isBetaPromptEligible(beta)
-  // Only active local downloads/restarts/confirmations or active batches supersede an eligible
-  // beta confirmation card; passive post-update notices, remote-only offers, and harness updates
-  // step aside until the user confirms, snoozes, or dismisses the beta prompt.
-  const fleetBlocksBeta = Boolean(
-    fleet &&
-    (fleet.batchActive ||
-      fleet.summary.nodes.some(
-        (node) => node.isSelf && LOCAL_HIGH_PRIORITY_FLEET_PHASES.has(node.phase),
-      )),
-  )
-  const cardBlocksBeta = Boolean(
-    card &&
-    (card.kind === 'installing' ||
-      card.kind === 'batch' ||
-      card.kind === 'waiting' ||
-      card.kind === 'failed' ||
-      (card.kind === 'one' && card.item.kind === 'app' && card.item.notice.kind !== 'updated') ||
-      (card.kind === 'several' &&
-        card.items.some((item) => item.kind === 'app' && item.notice.kind !== 'updated'))),
-  )
-  const showBetaCard = (betaEligible || betaHolding) && !fleetBlocksBeta && !cardBlocksBeta
   return (
     <div className="kettu-foot-cards">
       {insecure && <InsecureCard />}
       {proxyUnreachable && <ProxyNoticeCard status={proxyUnreachable} />}
       {signIn.length > 0 && <SignInCard agents={signIn} />}
-      {offer && <RemoteOfferCard offer={offer} />}
       {idleBots.length > 0 && <IdleBotsCard bots={idleBots} />}
-      {showBetaCard ? (
-        <BetaVerifyCard onHoldChange={setBetaHolding} />
-      ) : fleet ? (
+      {isWeb && <WebNotices />}
+    </div>
+  )
+}
+
+function WebNotices() {
+  const offer = useRemoteOffer()
+  const { card, items, batch } = useUpdates()
+  const fleet = useFleetSidebarSummary()
+  return (
+    <>
+      {offer && <RemoteOfferCard offer={offer} />}
+      {fleet ? (
         <FleetSidebarCard fleet={fleet} />
       ) : card ? (
         <UpdateCardView card={card} items={items} batch={batch} />
-      ) : (
-        <BetaVerifyCard onHoldChange={setBetaHolding} />
-      )}
-      <StarCard
-        blocked={
-          insecure ||
-          !!proxyUnreachable ||
-          signIn.length > 0 ||
-          !!offer ||
-          idleBots.length > 0 ||
-          hasUpdateCard ||
-          betaEligible
-        }
-      />
-    </div>
+      ) : null}
+    </>
   )
 }
 

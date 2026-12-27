@@ -1,7 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import {
   Award01Icon,
-  Book02Icon,
   CloudIcon,
   KeyboardIcon,
   LaptopPhoneSyncIcon,
@@ -15,13 +14,11 @@ import type { IconSvgElement } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import type { AccountPlan, AccountStatus } from '@shared/account'
 import { accountValues, isPaidPlan, UNLIMITED, type UsageValue } from '@shared/account-usage'
-import { RELEASES_URL, resolveUpdateStatusReleaseNotesTarget } from '@shared/updates'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { ProfileMenu } from '@renderer/components/affect/profile-menu'
 import { RingSpinner } from '@renderer/components/ui/spinner'
 import { useThemeComponent } from '@renderer/features/theme-components/hooks'
 import { connectionText } from '@renderer/features/settings/host-text'
-import { useCloudOff } from '@renderer/lib/cloud'
 import { storageBytes } from '@renderer/lib/format'
 import { formatShortcut, isHosted, isWeb } from '@renderer/lib/platform'
 import { useFormattedShortcut } from '@renderer/lib/shortcuts'
@@ -36,7 +33,6 @@ import {
 } from '@renderer/stores/account'
 import { useOverlayPresence } from '@renderer/stores/overlays'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { openReleaseNotes, useUpdatesStore } from '@renderer/stores/updates'
 import { openSettings, openSettingsRow, openUsage, showShortcuts } from '@renderer/stores/view'
 import { useWebHostStore } from '@renderer/stores/web-host'
 import { triggerWebLock, useWebLockStore } from '@renderer/stores/web-lock'
@@ -44,59 +40,37 @@ import { systemName, type Identity } from './model'
 import { useMenuClose } from './menu-close'
 import { ThemedAccountMenu, type AccountEntry } from './themed-account-menu'
 import { useThisComputerName } from './use-account'
-import { useStarMenuItem } from '@renderer/features/github-star/use-star'
-
-const DOCS_URL = 'https://github.com/KettuAI/Kettu#readme'
 
 /** An http(s) page in the system browser, as the app opens every outside link. */
 function openPage(url: string): void {
   window.open(url, '_blank', 'noreferrer')
 }
 
-/**
- * The account menu on affectUI's Profile Menu, opened from the account row: who you are, which
- * edits the profile, what the account uses of its plan, help, and signing in or out. The rows of
- * the plan only show it and open Settings › Account, where it is managed.
- */
+/** Only the hosted web client manages an app account. Media accounts belong to the desktop. */
 export function AccountMenu({ identity, close }: { identity: Identity; close: () => void }) {
-  const { t } = useTranslation('sidebar')
+  const { t } = useTranslation(['sidebar', 'usage'])
   const { t: ts } = useTranslation('settings')
   const status = useAccountStore((s) => s.status)
   const webLockEnabled = useWebLockStore((s) => s.enabled)
   const hidden = useSettingsStore((s) => s.settings.privacy.hideAccount)
-  const cloudOff = useCloudOff()
   const selfName = useThisComputerName()
-  // The served web client signs in to no account: the card names the host it shows, as the row does.
-  const plain = isWeb && !isHosted
-  const noAccount = plain || cloudOff
   const webHost = useWebHostStore((s) => s.host)
   const connection = useClock((now) => (webHost ? connectionText(ts, webHost, now) : ''))
   const info = useAppInfo()
-  const help = useHelpItems(close)
-  if (!isWeb) {
-    help.unshift({
-      id: 'media-accounts',
-      label: ts('sections.media-accounts'),
-      icon: <MenuIcon icon={News01Icon} />,
-      onSelect: () => {
-        close()
-        openSettings('media-accounts')
-      },
-    })
-  }
+  const showShortcutsKey = useFormattedShortcut('showShortcuts')
   useOverlayPresence(true, { dismissible: true })
   useMenuClose(close)
   useEffect(() => {
-    if (!noAccount) void checkAccount()
-  }, [noAccount])
+    if (isHosted) void checkAccount()
+  }, [])
 
   const then = (run: () => void) => () => {
     close()
     run()
   }
-  const signedIn = !noAccount && status?.state === 'signed-in' ? status : null
-  const signingIn = !noAccount && status?.state === 'signing-in'
-  const signedOut = !noAccount && status?.state === 'signed-out'
+  const signedIn = isHosted && status?.state === 'signed-in' ? status : null
+  const signingIn = isHosted && status?.state === 'signing-in'
+  const signedOut = isHosted && status?.state === 'signed-out'
   const usage = useUsageItems(signedIn, close)
   const themed = useThemeComponent('menu.account')
 
@@ -123,6 +97,31 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
         ]
       : []
 
+  const actions: AccountEntry[] = []
+  if (!isWeb) {
+    actions.push({
+      id: 'media-accounts',
+      label: ts('sections.media-accounts'),
+      icon: <MenuIcon icon={News01Icon} />,
+      onSelect: then(() => openSettings('media-accounts')),
+    })
+  }
+  actions.push(
+    {
+      id: 'usage',
+      label: t('usage:nav.usage'),
+      icon: <MenuIcon icon={PieChartIcon} />,
+      onSelect: then(openUsage),
+    },
+    {
+      id: 'shortcuts',
+      label: t('account.shortcuts'),
+      icon: <MenuIcon icon={KeyboardIcon} />,
+      shortcut: showShortcutsKey,
+      onSelect: then(() => showShortcuts(true)),
+    },
+  )
+
   const leave: AccountEntry[] = []
   if (isWeb && webLockEnabled) {
     leave.push({
@@ -147,10 +146,10 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
 
   let name: string
   let line: string
-  if (noAccount) {
+  if (!isHosted) {
     name = selfName
     // Self-hosted, the card names this computer and its system in place of the account.
-    line = plain
+    line = isWeb
       ? connection
       : info
         ? t('account.selfHostedLine', { system: systemName(info.system) })
@@ -163,8 +162,8 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
     line = !identity.email ? t('account.signedOutLine') : hidden ? MASK : identity.email
   }
 
-  const picture = <Avatar identity={identity} hidden={hidden || noAccount} />
-  const groups = [prompt.length > 0 ? prompt : usage, help, leave]
+  const picture = <Avatar identity={identity} hidden={hidden || !isHosted} />
+  const groups = [prompt.length > 0 ? prompt : usage, actions, leave]
   const own = (
     <div
       role="presentation"
@@ -192,10 +191,10 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
       name={name}
       line={line}
       state={
-        plain
-          ? 'host'
-          : cloudOff
-            ? 'self-hosted'
+        !isWeb
+          ? 'self-hosted'
+          : !isHosted
+            ? 'host'
             : signingIn
               ? 'signing-in'
               : identity.name
@@ -310,64 +309,4 @@ function Avatar({ identity, hidden }: { identity: Identity; hidden: boolean }) {
       {identity.initial && !hidden ? identity.initial : <Icon icon={UserIcon} size={18} />}
     </span>
   )
-}
-
-/** Usage, which the sidebar may hide, then help, laid open: what's new with the version, the keyboard shortcuts, the docs and the star. */
-function useHelpItems(close: () => void): AccountEntry[] {
-  const { t } = useTranslation(['sidebar', 'usage'])
-  const status = useUpdatesStore((s) => s.status)
-  const info = useAppInfo()
-  const state = status?.state
-  const latest =
-    state && 'version' in state ? state.version : (status?.current ?? info?.version ?? null)
-  const star = useStarMenuItem()
-  const showShortcutsKey = useFormattedShortcut('showShortcuts')
-  return [
-    {
-      id: 'usage',
-      label: t('usage:nav.usage'),
-      icon: <MenuIcon icon={PieChartIcon} />,
-      onSelect: () => {
-        close()
-        openUsage()
-      },
-    },
-    {
-      id: 'whats-new',
-      label: t('sidebar:account.whatsNew'),
-      icon: <MenuIcon icon={News01Icon} />,
-      // Not a shortcut, which phones hide.
-      note: latest ?? undefined,
-      onSelect: () => {
-        close()
-        const target = resolveUpdateStatusReleaseNotesTarget(status)
-        if (target) {
-          openReleaseNotes(target)
-        } else {
-          openPage(RELEASES_URL)
-        }
-      },
-    },
-    {
-      id: 'shortcuts',
-      label: t('sidebar:account.shortcuts'),
-      icon: <MenuIcon icon={KeyboardIcon} />,
-      shortcut: showShortcutsKey,
-      onSelect: () => {
-        close()
-        showShortcuts(true)
-      },
-    },
-    {
-      id: 'docs',
-      label: t('sidebar:account.docs'),
-      icon: <MenuIcon icon={Book02Icon} />,
-      note: '↗',
-      onSelect: () => {
-        close()
-        openPage(DOCS_URL)
-      },
-    },
-    star,
-  ]
 }

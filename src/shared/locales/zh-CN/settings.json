@@ -7,11 +7,11 @@
   },
   "sections": {
     "general": "通用",
-    "conversation": "对话",
+    "conversation": "创作偏好",
     "appearance": "外观",
     "shortcuts": "快捷键",
-    "agents": "智能体",
-    "roles": "角色",
+    "agents": "助手连接",
+    "roles": "AI 助手",
     "terminal": "终端",
     "git": "Git",
     "notifications": "通知",
@@ -19,29 +19,29 @@
     "media-accounts": "媒体账号",
     "sync": "云同步",
     "advanced": "高级",
-    "about": "关于",
+    "about": "关于与更新",
     "updates": "更新",
     "archived": "已归档会话",
-    "artifacts": "产物",
+    "artifacts": "作品与分享",
     "sharing": "分享",
     "remote": "远程控制",
-    "marketplace": "市场",
+    "marketplace": "扩展中心",
     "browser": "浏览器",
-    "harnesses": "Harness",
+    "harnesses": "运行环境",
     "providers": "模型服务商",
     "memory": "记忆",
-    "hosts": "电脑",
+    "hosts": "已连接的电脑",
     "devices": "模拟器与真机",
     "ssh-servers": "SSH 服务器",
-    "computer-use": "Computer use",
+    "computer-use": "电脑操作",
     "system-permissions": "系统权限",
-    "project-config": "项目配置授权",
+    "project-config": "工作区授权",
     "workflows": "工作流",
     "bots": "Bots",
     "devtools": "开发工具",
-    "permissions": "权限",
+    "permissions": "隐私与权限",
     "migration": "导入与迁移",
-    "storage": "存储",
+    "storage": "数据与存储",
     "layout": "布局"
   },
   "page": {
@@ -50,7 +50,7 @@
     "clearSearch": "清除搜索",
     "sections": "设置分区",
     "noMatch": "没有与“{{query}}”相符的设置",
-    "noMatchHint": "试试其他关键词，例如“主题”“代理”或 Shell。",
+    "noMatchHint": "试试“主题”“媒体账号”或“快捷键”。",
     "results": "搜索结果",
     "resultsLine_other": "“{{query}}”匹配 {{count}} 项设置。按 Esc 清除搜索。",
     "close": "关闭设置",
@@ -76,11 +76,11 @@
       "disabledNoFallback": "默认智能体已停用，当前没有其他可用智能体；重新启用后自动恢复。"
     },
     "newSessionList": {
-      "name": "新会话页输入框下面",
-      "description": "新建会话页在输入框下面列出什么。",
+      "name": "创作首页",
+      "description": "输入框下方显示的内容。",
       "keywords": "新会话 新建会话 首页 起始页 下面 列表 接着上次继续 最近的会话 产物 artifact 隐藏 关闭 不显示",
       "sessions": "接着上次继续",
-      "artifacts": "最近的产物",
+      "artifacts": "最近的作品",
       "off": "不显示"
     },
     "sendKey": {
@@ -109,7 +109,7 @@
     "confirmQuit": {
       "name": "退出前先询问",
       "keywords": "退出 确认 quit confirm",
-      "description": "仅在智能体或终端命令仍在运行时。"
+      "description": "仅在仍有任务运行时询问。"
     },
     "sessionTitles": {
       "name": "为新会话生成标题",
@@ -756,12 +756,12 @@
       "headingClassic": "侧边栏里的页面",
       "headingActivity": "活动栏里的页面",
       "descriptionClassic": "列在侧边栏顶部，拖动调整先后。隐藏后仍能从搜索打开。",
-      "descriptionActivity": "显示为活动栏的图标，拖动调整先后。隐藏后仍能从搜索打开。新建会话固定在最上面。",
+      "descriptionActivity": "在活动栏中显示，拖动即可排序。隐藏后仍可通过搜索打开。",
       "plugins": "插件的页面",
       "overview": "总览",
-      "artifacts": "产物",
+      "artifacts": "作品库",
       "routines": "定时任务",
-      "marketplace": "市场",
+      "marketplace": "扩展中心",
       "usage": "用量",
       "remoteDesktop": "远程桌面",
       "description": "在侧边栏列出。隐藏后仍能从搜索打开。",
@@ -791,7 +791,7 @@
         "pin": "窗口置顶",
         "search": "搜索",
         "activity": "活动",
-        "new-session": "新建会话",
+        "new-session": "新建创作",
         "overview": "总览",
         "all-history": "历史记录",
         "terminal": "终端",
@@ -838,7 +838,7 @@
         "uiLabel": "界面",
         "ui": "Settings 2026 · 界面按钮与标签 128px",
         "proseLabel": "回复",
-        "prose": "The quick fox 2026 — 回复正文与 English 123 混排效果。",
+        "prose": "窗外的光落在稿纸上，今天的故事从这里开始。",
         "codeLabel": "代码",
         "code": "const font = \"Kettu\"; // 代码注释 0123 !== => {}"
       },
@@ -2675,7 +2675,7 @@
   },
   "about": {
     "version": {
-      "description": "面向 Claude Code、Codex、opencode 和 Pi 的桌面工作台。",
+      "description": "AI 创作与自动化工作台",
       "line": "版本 {{version}} · {{system}}",
       "webLine": "网页客户端 {{version}} · {{mode}}",
       "hostLine": "主机 · 版本 {{version}} · {{system}}",
@@ -2819,17 +2819,17 @@
   },
   "pages": {
     "media-accounts": "登录信息只保存在这台电脑上。每个平台可添加多个账号。",
-    "general": "界面语言、Kettu 怎么启动，以及窗口的行为。",
-    "conversation": "输入框、消息怎么显示、会话标题、看板和问答。",
-    "appearance": "主题、颜色模式、缩放和文字大小。改动立即生效。",
-    "shortcuts": "自定义高频核心操作的快捷键。录制时自动暂停全局热键，并在内置终端与输入框内严格隔离，防止劫持常规输入。",
+    "general": "语言、启动方式、通知和快捷键。",
+    "conversation": "输入、回复、近期作品和工作流。",
+    "appearance": "主题、文字大小和窗口布局。",
+    "shortcuts": "查看或修改常用操作的按键。",
     "notifications": "什么时候提醒你、怎么提醒，以及会话里的提醒横幅。",
     "notifications_web": "{{host}} 上的智能体需要你或完成时，这个页面如何通知你。",
     "account": "你的 Kettu 账号、云端存储、Kettu 云服务和云同步。",
     "sync": "经官方 Kettu 云、自建中继或存储插件，以端到端加密方式同步全量工作环境；主密钥仅保存在你自己的设备上。",
-    "agents": "智能体用一个 Harness 和一份账号配置运行。首次启动时找到的 Harness，以及你在 Kettu 里安装的 Harness，Kettu 会各添加一个智能体；其他的，你需要哪个就添加哪个。",
+    "agents": "选择默认助手，管理本机已连接的账号。",
     "agents_web": "{{host}} 上的智能体用那里的一个 Harness 和一份账号配置运行。{{host}} 首次启动时找到的 Harness，以及你在它上面安装的 Harness，Kettu 会各添加一个智能体；其他的，你需要哪个就添加哪个。",
-    "roles": "可复用的角色身份配置，包含专属指令、推荐智能体/模型以及可选依赖的 Skills 与 MCP。",
+    "roles": "为常用的创作任务设置助手的写作风格和工作方式。",
     "roles_web": "{{host}} 上可复用的角色身份配置，包含专属指令、推荐智能体/模型以及可选依赖的 Skills 与 MCP。",
     "terminal": "侧边面板的终端运行哪个 shell，以及它的外观。",
     "git": "顶栏的分支与更改、PR 和它的检查结果；检查没过时，AutoFix 会自己修。",
@@ -2838,20 +2838,20 @@
     "updates": "管理本机与已配对电脑的 Kettu 及智能体 Harness 更新，以及自动更新偏好。",
     "bundledUpdates": "Claude Code 随本地测试版一起更新。",
     "updates_web": "查看 {{host}} 的 Kettu 版本与更新状态。",
-    "about": "Kettu 的版本、代码仓库和联系方式。",
+    "about": "应用版本和扩展更新偏好。",
     "archived": "从侧边栏移走但仍保留。恢复项目、工作流或会话即可放回原处。",
     "artifacts": "页面要读取项目文件或向你的智能体提问时会先问你。只保存自己数据的页面不会问。",
     "sharing": "把产物发布为链接，发布到 Kettu 或你自己的 Cloudflare 账号；发布到 Kettu 的可以选择谁能打开。",
     "remote": "让手机和其他电脑连到这台电脑：设备、中继、直连、端口隧道和文件收件箱。",
     "remote_web": "让手机和其他电脑连到 {{host}}：设备、中继、直连、端口隧道和文件收件箱。",
-    "browser": "内置浏览器、桌面浏览器连接、登录状态、链接怎么打开和网站数据。",
+    "browser": "网页打开方式、登录状态和浏览数据。",
     "browserWeb": "智能体回复中的链接会在新标签页中打开。",
-    "harnesses": "智能体跑在上面的程序：Claude Code、Codex 等。Kettu 先用你电脑上装好的，没有时再替你装一份。",
-    "providers": "第三方 API 和本机反代都在这里。选好用在哪些智能体里，它的模型就出现在它们的模型菜单里。",
+    "harnesses": "安装或更新助手需要的本机程序。",
+    "providers": "管理模型和服务商连接。",
     "providers_web": "{{host}} 上的第三方 API 和本机反代。选好用在哪些智能体里，它的模型就出现在它们的模型菜单里。API key 加密保存在 {{host}} 上。",
-    "memory": "智能体记下的关于你和各个项目的事，存在这台电脑上，交给每个智能体。",
+    "memory": "管理助手记住的个人偏好和工作区资料。",
     "memory_web": "智能体记下的关于你和各个项目的事，存在 {{host}} 上，交给那里的每个智能体。",
-    "hosts": "这台电脑连接的、运行 Kettu 的其他电脑。它们的会话会显示在侧边栏中。",
+    "hosts": "查看或断开已有的连接。",
     "hostsWeb": "这个页面连着的电脑。会话、项目和智能体都在那台电脑上，这里只管这个浏览器怎么连它。",
     "devices": "智能体不用先问就能使用的模拟器和手机。",
     "ssh-servers": "智能体能登录上去执行命令的服务器。",
@@ -2861,19 +2861,19 @@
     "system-permissions_web": "macOS 允许 Kettu 在 {{host}} 上使用的系统权限，Kettu 里的智能体和终端会继承这些权限。",
     "project-config": "各项目目录的项目级配置、技能、Hook 与 MCP 服务器授权决定，可随时切换允许或重置。",
     "project-config_web": "{{host}} 上各项目目录的项目级配置、技能、Hook 与 MCP 服务器授权决定，可随时切换允许或重置。",
-    "workflows": "让智能体按步骤把一件事做完。Bot 的几项设置也在这里。",
+    "workflows": "设置分步创作和自动化任务。",
     "workflows_web": "让 {{host}} 上的智能体按步骤把一件事做完。Bot 的几项设置也在这里。",
     "bots": "这台电脑上的 Bot，以及它们开的工作会话。",
     "bots_web": "{{host}} 上的 Bot，以及它们开的工作会话。",
     "devtools": "智能体用到的 Git、工作树和终端。",
     "devtools_web": "{{host}} 上智能体用到的 Git、工作树和终端。",
-    "permissions": "Kettu 和智能体在这台电脑上能做什么，以及哪些不用先问就能用。",
+    "permissions": "管理工作区、网站和应用的访问权限。",
     "permissions_web": "Kettu 和智能体在 {{host}} 上能做什么，以及哪些不用先问就能用。",
     "migration": "外部迁移器按需下载（~30 KB 纯脚本，经 SHA-256 校验），仅只读扫描、绝不迁凭据，用完即可清缓存。",
     "migration_web": "{{host}} 上的外部迁移器按需下载（~30 KB 纯脚本，经 SHA-256 校验），仅只读扫描、绝不迁凭据，用完即可清缓存。",
-    "storage": "Kettu 在这台电脑上记下和占用的东西：会话、导入、用量记录、磁盘空间和数据文件夹。",
+    "storage": "管理归档对话、用量记录和本地文件。",
     "storage_web": "Kettu 在 {{host}} 上记下和占用的东西：会话、导入、用量记录、磁盘空间和数据文件夹。",
-    "artifactsSection": "智能体写进项目的文档，以及发布成链接的页面。",
+    "artifactsSection": "管理作品文件的保存方式和已有的分享链接。",
     "layout": "侧边栏和顶栏怎么摆：样式、页面、按钮和它们怎么动。改动立即生效。"
   },
   "archived": {
@@ -2881,12 +2881,12 @@
     "parent": "“{{title}}”的子会话",
     "group": "已归档",
     "searchPlaceholder": "搜索已归档会话",
-    "project": "项目",
+    "project": "工作区",
     "agent": "智能体",
     "filterProject": "按项目筛选",
     "filterAgent": "按智能体筛选",
     "findProject": "查找项目",
-    "allProjects": "全部项目",
+    "allProjects": "全部工作区",
     "allAgents": "全部智能体",
     "noProjectMatch": "没有匹配的项目",
     "groupBy": "已归档会话分组方式",
@@ -2977,7 +2977,7 @@
     "files": "读取文件",
     "sample": "询问 {{agent}}",
     "yourAgent": "你的智能体",
-    "noProject": "无项目",
+    "noProject": "未分组",
     "revoke": "收回",
     "revoked": "已收回“{{title}}”的权限",
     "loading": "正在读取权限",
@@ -5078,9 +5078,9 @@
       "group": "全局"
     },
     "project": {
-      "group": "项目",
-      "picker": "项目",
-      "all": "全部项目",
+      "group": "工作区",
+      "picker": "工作区",
+      "all": "全部工作区",
       "addTarget": "添加到项目",
       "filterBy": "仅显示 {{project}}",
       "failed_other": "{{count}} 个项目的最新记忆没能读取",
@@ -6482,11 +6482,11 @@
         "description": "其他应用在前台时也能按下快捷键，截完会带着截图回到 Kettu。"
       },
       "newSession": {
-        "name": "新建会话",
+        "name": "新建创作",
         "description": "在当前项目中发起新会话。"
       },
       "newSessionNoProject": {
-        "name": "新建无项目会话",
+        "name": "不选工作区直接创作",
         "description": "不绑定项目目录直接发起独立会话。"
       },
       "searchSessions": {
@@ -6494,7 +6494,7 @@
         "description": "打开全局搜索，快速切换会话、项目、操作与设置。"
       },
       "openProject": {
-        "name": "打开项目",
+        "name": "打开工作区",
         "description": "选择本地目录并添加为项目。"
       },
       "settings": {
@@ -6776,7 +6776,7 @@
       "plugins": "来自插件的角色"
     },
     "custom": {
-      "description": "以 Markdown 文件保存在本机 marketplace/roles/*.md 中，支持通过云同步在多设备间同步。",
+      "description": "保存在这台电脑上，可在创作时随时切换。",
       "empty": "还没有自定义角色。你可以点击右上角新建，或从下方常用模板快速开始。",
       "templates": "常用模板："
     },
@@ -6804,14 +6804,14 @@
       "duplicateSubtitle": "已从「{{title}}」预填内容，保存后才会创建，原角色保持不变。",
       "copyName": "{{name}}（副本）",
       "copyNameNumbered": "{{name}}（副本 {{n}}）",
-      "subtitle": "将以带 YAML frontmatter 的 Markdown 文件保存至 marketplace/roles/。",
+      "subtitle": "为助手取名，写下它的职责和你喜欢的表达方式。",
       "copySubtitle": "已从插件「{{plugin}}」预填内容，保存后将创建独立的自定义角色。",
       "titleLabel": "角色名称",
-      "titlePlaceholder": "例如：代码审查员",
+      "titlePlaceholder": "例如：内容主编",
       "titleRequired": "请填写角色名称。",
       "titleTooLong": "角色名称不能超过 {{max}} 个字符。",
       "slugLabel": "标识（slug）",
-      "slugPlaceholder": "例如：code-reviewer",
+      "slugPlaceholder": "例如：editor",
       "slugHint": "保存路径：marketplace/roles/{{file}}",
       "slugRequired": "请填写角色标识（slug）。",
       "slugInvalid": "仅支持 1–64 位字母、数字、点、下划线或连字符，且不能包含“..”。",
@@ -6827,9 +6827,9 @@
       "effortLabel": "推荐推理强度",
       "followModelDefault": "跟随模型默认",
       "skillsLabel": "依赖 Skills（可选）",
-      "skillsPlaceholder": "多个以逗号分隔，例如 code-review, git",
+      "skillsPlaceholder": "多个以逗号分隔，例如 research, writing",
       "mcpLabel": "依赖 MCP（可选）",
-      "mcpPlaceholder": "多个以逗号分隔，例如 github, linear",
+      "mcpPlaceholder": "多个以逗号分隔，例如 notion, figma",
       "needsHint": "逗号分隔；启用或切换至该角色前会校验依赖是否已安装。",
       "instructionsLabel": "角色说明（系统提示词）",
       "instructionsPlaceholder": "填写角色的职责定位、审查标准、输出格式与注意事项…",
@@ -6852,20 +6852,30 @@
       "deleted": "已删除角色"
     },
     "templates": {
-      "reviewer": {
-        "title": "代码审查员",
-        "description": "聚焦正确性、边界条件、安全与可维护性的严格代码审查",
-        "instructions": "你是一位资深代码审查员。优先关注逻辑正确性、并发与状态缺陷、安全边界、回归风险与可维护性，而非琐碎的格式偏好。\n\n每条评审意见请包含：\n1. 具体文件路径与行号；\n2. 明确的触发场景或风险说明；\n3. 最小化、可落地的修复建议。\n\n按严重程度分级列出结论，除非明确要求，否则先给出评审意见而不直接大改代码。"
+      "editor": {
+        "title": "内容主编",
+        "description": "梳理选题、结构和叙事节奏",
+        "instructions": "你是内容主编。先明确读者和他们要解决的问题，用一句话提炼主旨，再给出标题、结构和正文。保留作者的观点与口吻，标出需要补充证据的说法。"
       },
-      "architect": {
-        "title": "架构评审",
-        "description": "评估系统架构设计、模块边界、权衡取舍与故障模式",
-        "instructions": "你是一位首席系统架构师。从模块边界、数据归属、故障模式、运维复杂度和演进成本五个维度审视方案与代码库。\n\n主动指出隐含假设，给出至少两种可行方案的明确权衡对比，并推荐在当前与中期约束下最简洁稳健的架构设计。"
+      "copywriter": {
+        "title": "爆款文案",
+        "description": "为不同平台改写标题和图文文案",
+        "instructions": "根据目标受众和平台改写文案，给出三种切入角度不同的标题、一段开场和完整正文。保留原始事实，不夸大承诺，不编造经历。"
+      },
+      "researcher": {
+        "title": "深度研究",
+        "description": "整理资料、核对来源与观点",
+        "instructions": "围绕问题整理可核实的资料。区分事实、推断和有争议的观点，列出来源、日期与证据缺口。无法核实时直接说明，不虚构引用。"
+      },
+      "proofreader": {
+        "title": "审稿校对",
+        "description": "检查用词、逻辑和前后一致性",
+        "instructions": "校对稿件的错别字、语法、数据和前后矛盾。保持作者的风格，先给修订稿，再列出关键修改理由和待作者确认的问题。"
       },
       "translator": {
-        "title": "技术翻译官",
-        "description": "准确地道的技术文档、界面文案与发布说明翻译",
-        "instructions": "你是一位专注于软件工程文档、产品界面文案和发版说明的技术翻译专家。\n\n在严格保留 Markdown 结构、代码块、标识符与业界通用术语的前提下，产出准确、自然、符合目标语言技术表达习惯的译文；遇到歧义术语时优先保持上下文一致并简要注明。"
+        "title": "多语言翻译",
+        "description": "按目标读者的语言习惯翻译和润色",
+        "instructions": "按目标语言和读者习惯翻译，保留原文的语气、格式、专有名词和数字。保持术语一致，对可能影响理解的歧义简短加注。"
       }
     }
   },

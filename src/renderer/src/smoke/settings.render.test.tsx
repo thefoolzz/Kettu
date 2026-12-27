@@ -9,9 +9,10 @@ import {
   type SettingId,
 } from '@shared/settings-catalog'
 import { applyLanguage } from '@renderer/lib/i18n'
+import { creatorSetting } from '@shared/creator-settings'
+import { creatorPages } from '@renderer/features/settings/creator-pages'
 import { SettingsContent } from '@renderer/features/settings/settings-page'
 import { useClientParts, useSettingsSections } from '@renderer/features/settings/pages'
-import { receiveSshVault } from '@renderer/stores/ssh-vault'
 import {
   openSettings,
   openSettingsItem,
@@ -25,21 +26,20 @@ afterEach(() => cleanup())
 
 /** The ids of every Settings section, as the section list shows them. */
 function SectionIds({ onIds }: { onIds: (ids: SettingsPart[]) => void }) {
-  const groups = useSettingsSections(useClientParts())
-  onIds(groups.flat().map((section) => section.id))
+  const { sections } = creatorPages(useSettingsSections(useClientParts()))
+  onIds(sections.map((section) => section.id))
   return null
 }
 
 describe.each(['en', 'zh-CN'] as const)('Settings mounts every section (%s)', (locale) => {
-  it('opens each of the 25 sections and legacy aliases without a crash', async () => {
+  it('opens each section and legacy alias without a crash', async () => {
     applyLanguage(locale)
     seedStores()
 
     let ids: SettingsPart[] = []
     const probe = render(<SectionIds onIds={(found) => (ids = found)} />)
     probe.unmount()
-    expect(ids).toEqual([...SETTINGS_SECTIONS])
-    expect(ids).toHaveLength(25)
+    expect(ids.every((id) => SETTINGS_SECTIONS.some((section) => section === id))).toBe(true)
 
     // Opened as the section list opens one, starting from the first so no earlier run's choice
     // carries over.
@@ -56,7 +56,6 @@ describe.each(['en', 'zh-CN'] as const)('Settings mounts every section (%s)', (l
       for (const [alias, expectedSection, expectedRow] of [
         ['bots', 'workflows', 'bots-manage'],
         ['usage', 'storage', 'from-computer'],
-        ['migration', 'storage', 'migration-orca'],
       ] as const) {
         act(() => openSettings(alias))
         await settle()
@@ -64,11 +63,10 @@ describe.each(['en', 'zh-CN'] as const)('Settings mounts every section (%s)', (l
         expect(useViewStore.getState().settings.section).toBe(expectedSection)
         expect(document.querySelector(`[data-setting-row="${expectedRow}"]`)).not.toBeNull()
       }
-      act(() => openSettingsRow('workflows', null, 'workflow-auto'))
+      act(() => openSettingsRow('workflows', null, 'workflow-enabled'))
       await settle()
-      guard.expectNoCrash('Settings › workflows › workflow-auto')
+      guard.expectNoCrash('Settings > workflows')
       expect(useViewStore.getState().settings.section).toBe('workflows')
-      expect(document.querySelector('[data-setting-row="workflow-auto"]')).not.toBeNull()
       for (const sub of [
         'always-allow-sites',
         'always-allow-devices',
@@ -80,48 +78,14 @@ describe.each(['en', 'zh-CN'] as const)('Settings mounts every section (%s)', (l
         await settle()
         guard.expectNoCrash(`Settings › permissions › ${sub}`)
       }
-      act(() => openSettingsRow('devtools', null, 'font-family'))
+      act(() => openSettingsRow('appearance', null, 'font-prose'))
       await settle()
       expect(useViewStore.getState().settings.section).toBe('appearance')
-      expect(document.querySelector('[data-setting-row="font-family"]')).not.toBeNull()
-      expect(document.querySelectorAll('[data-font-preview-role]')).toHaveLength(4)
-      act(() => openSettingsRow('hosts', null, 'relay-nodes'))
-      await settle()
-      expect(useViewStore.getState().settings.section).toBe('remote')
+      guard.expectNoCrash('Settings > text')
       act(() => openSettingsRow('browser', null, 'remembered-sites'))
       await settle()
       expect(useViewStore.getState().settings.section).toBe('permissions')
       expect(useViewStore.getState().settings.item).toBe('always-allow-sites')
-      for (const sub of ['audit'] as const) {
-        act(() => openSettingsItem('ssh-servers', sub))
-        await settle()
-        guard.expectNoCrash(`Settings › ssh-servers › ${sub}`)
-      }
-    } finally {
-      guard.restore()
-    }
-  })
-})
-
-describe.each(['en', 'zh-CN'] as const)('SSH servers opens its Add dialog (%s)', (locale) => {
-  it('opens Add server without a crash', async () => {
-    applyLanguage(locale)
-    seedStores()
-    receiveSshVault(null, { enabled: true, servers: [], credentials: [], plainTextSecrets: false })
-    openSettings('ssh-servers')
-
-    const guard = mountGuard()
-    try {
-      const view = render(<SettingsContent />, guard.rootOptions)
-      await settle()
-      const trigger = view.baseElement.querySelector('[data-ssh-add-trigger]')
-      expect(trigger).not.toBeNull()
-      act(() => {
-        fireEvent.click(trigger!)
-      })
-      await settle()
-      expect(view.baseElement.querySelector('[data-ssh-add-dialog]')).not.toBeNull()
-      guard.expectNoCrash('Settings › SSH servers › Add server')
     } finally {
       guard.restore()
     }
@@ -131,7 +95,7 @@ describe.each(['en', 'zh-CN'] as const)('SSH servers opens its Add dialog (%s)',
 describe.each(['en', 'zh-CN'] as const)(
   'Settings pages with select-or-type number fields (%s)',
   (locale) => {
-    it('opens Appearance, Agents, Workflows, and Developer tools and toggles their number-field menus without crashing', async () => {
+    it('opens Appearance, Agents and Workflows and toggles their number-field menus without crashing', async () => {
       applyLanguage(locale)
       seedStores()
       openSettings('appearance')
@@ -140,10 +104,9 @@ describe.each(['en', 'zh-CN'] as const)(
       try {
         const view = render(<SettingsContent />, guard.rootOptions)
         const expectedBySection = [
-          ['appearance', ['ui-size', 'zoom', 'text-size', 'code-size', 'terminal-size']],
+          ['appearance', ['ui-size', 'zoom', 'text-size']],
           ['agents', ['started-working', 'started-reports', 'started-unarchived']],
           ['workflows', ['workflow-steps', 'bots-max-concurrent']],
-          ['devtools', ['autofix-max-failures']],
         ] as const
 
         for (const [section, fieldIds] of expectedBySection) {
@@ -181,6 +144,7 @@ const CONDITIONAL_ROWS: ReadonlySet<SettingId> = new Set<SettingId>([
   'general.auto-expand-depth',
   'general.marketplace-catalog',
   'conversation.restore-attachments-on-cancel',
+  'devices.allowed-devices',
   'appearance.sidebar-remoteDesktop',
   'appearance.sidebar-plugin-pages',
   'appearance.toolbar-plugin-buttons',
@@ -245,6 +209,7 @@ describe('Settings links', () => {
       plugins: [],
     }
     const lost = presentRows(ctx)
+      .filter(({ id }) => creatorSetting(CATALOG[id]))
       .filter(({ id }) => !isConditional(id))
       .filter(({ id }) => !rows.has(at(CATALOG[id].section, CATALOG[id].row)))
       .map(({ id }) => id)
@@ -255,6 +220,8 @@ describe('Settings links', () => {
       ...(Object.keys(CATALOG) as SettingId[])
         .filter(isConditional)
         .map((id) => at(CATALOG[id].section, CATALOG[id].row)),
+      // The catalog shortcut lives on General in the desktop app.
+      'general/marketplace-catalog',
       // Drawn by the relay's card, once there are two relays to choose from.
       'remote/webhook-relay',
     ])

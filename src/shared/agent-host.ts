@@ -1559,17 +1559,6 @@ export interface McpStatus {
 }
 
 /** Where the agent environment came from, for Settings › Agents. */
-/** The GitHub star prompt as this host keeps it. */
-export interface GitHubStarState {
-  /** Whether gh can star here; null until it has been asked, when a click tries it anyway. */
-  gh: boolean | null
-  starred: boolean
-  /** The one-time card over the account row shows. */
-  card: boolean
-  /** New session's line shows. */
-  line: boolean
-}
-
 export interface EnvironmentInfo {
   source: 'pending' | 'login-shell' | 'inherited' | 'fallback'
   shell: string | null
@@ -4457,14 +4446,6 @@ export interface HostContract extends PluginContract, ArtifactEditsContract {
   'autofix.toggle': { params: AutoFixToggleParams; result: AutoFixWatch }
   'autofix.retry': { params: AutoFixRetryParams; result: AutoFixWatch }
   'autofix.snapshot': { params: AutoFixSnapshotParams | void; result: AutoFixWatch[] }
-  // Kettu's own repository through this host's gh; the repository is fixed, never a parameter.
-  'star.state': { params: void; result: GitHubStarState }
-  // Stars it on the user's click; false when gh could not, and the client opens the page instead.
-  'star.add': { params: void; result: boolean }
-  // The card or New session's line was closed.
-  'star.dismiss': { params: void; result: void }
-  // The repository page opened in place of a star, so the prompts end.
-  'star.opened': { params: void; result: void }
   // A draft's attachment, kept until it is sent or removed; see attachments in the session model.
   // `grantId`: a file or folder main granted for a pick or a drop. `projectPath` and `path`: one
   // an `@` mention named, relative to the project and checked as `files.read` checks a path.
@@ -5870,10 +5851,6 @@ export const HOST_METHODS = [
   'autofix.toggle',
   'autofix.retry',
   'autofix.snapshot',
-  'star.state',
-  'star.add',
-  'star.dismiss',
-  'star.opened',
   'attachments.add',
   'attachments.read',
   'attachments.update',
@@ -6149,7 +6126,6 @@ export type HostEvent =
   | { type: 'autofix.changed'; watch: AutoFixWatch }
   // To the ports watching the project's files, by the path each named it: list and read them again.
   | { type: 'files.changed'; projectPath: string }
-  | { type: 'star.changed'; state: GitHubStarState }
   | { type: 'usage.changed' } // the figures changed; a page showing them reads again
   | { type: 'usage.externalQuotasChanged' } // external quota sources or cached cards changed
   | { type: 'market.discoveryChanged' }

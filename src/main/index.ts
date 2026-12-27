@@ -26,6 +26,7 @@ import { BROWSER_PARTITION, isDraftBrowserSession, sessionBrowserTabsOf } from '
 import { inferExtensionDownloadTarget } from '@shared/browser-extension-updates'
 import { browserHostFile } from '@shared/browser-host'
 import { IDLE_CONTROL } from '@shared/control'
+import { CREATOR_DESKTOP } from '@shared/creator-settings'
 import { guardKettuFetch } from '@shared/kettu-hosts'
 import { matchLocale, resolveLocale, type Locale } from '@shared/locale'
 import type { MarketAccount, MarketCall } from '@shared/market-publish'
@@ -255,6 +256,7 @@ import { MarketKeys, marketKeysFile } from './market-keys'
 import { SshAuditLog, sshAuditFile } from './ssh-audit'
 import { SshSecretsStore, sshSecretsFile } from './ssh-secrets'
 import { SshVault, sshVaultFile } from './ssh-vault'
+import { sshAgentDeps } from './ssh-vault-ipc'
 import { formatDisplayInboxDir } from '../remote-host/plugin-remote'
 import {
   ConfigSyncService,
@@ -1216,7 +1218,7 @@ async function start(): Promise<void> {
     file: sshSecretsFile(userDataPath),
     cipher: identityCipher,
     changed: (secrets) => {
-      hostRef.current?.pushSshSecrets(secrets)
+      if (!CREATOR_DESKTOP) hostRef.current?.pushSshSecrets(secrets)
       configSyncRef?.localChanged()
     },
     log: createLogger('ssh-secrets'),
@@ -1225,14 +1227,16 @@ async function start(): Promise<void> {
     file: sshVaultFile(userDataPath),
     secrets: sshSecrets,
     changed: (snapshot) => {
-      hostRef.current?.pushSshVault(snapshot)
       configSyncRef?.localChanged()
+      if (CREATOR_DESKTOP) return
+      hostRef.current?.pushSshVault(snapshot)
       broadcast('ssh-vault:changed', snapshot)
       hostAdmin?.sshVaultChanged(snapshot)
     },
     log: createLogger('ssh-vault'),
   })
   const sshAudit = new SshAuditLog(sshAuditFile(userDataPath), createLogger('ssh-audit'))
+  const managedSsh = CREATOR_DESKTOP ? undefined : { sshVault, sshAudit }
   let remoteDesktopRef: RemoteDesktopHostService | null = null
   const computerOverlay = new ComputerOverlay({
     control: (sessionId, action) => agentHost.computerControl(sessionId, action),
@@ -1589,10 +1593,7 @@ async function start(): Promise<void> {
     liveActivityEnabled: () => settings.get().remote.enabled,
     colorMode,
     marketKeys: () => marketKeys.contentsForHost(),
-    sshVault: () => sshVault.snapshot(),
-    sshSecrets: () => sshSecrets.pushPayload(),
-    onSshAudit: (record) => void sshAudit.append(record),
-    onSshProbeResults: (results) => void sshVault.applyProbeResults(results),
+    ...sshAgentDeps(managedSsh, sshSecrets),
     onSyncedDataChanged: () => configSyncRef?.localChanged(),
     onBattery: () => (process.platform === 'win32' ? powerMonitor.isOnBatteryPower() : null),
     browserTabs: () => browserTabsReporter.takeLocalSnapshot(),
@@ -3271,7 +3272,7 @@ async function start(): Promise<void> {
         remoteDesktop: remoteDesktopSupported,
         diagnostics: true,
         artifactRecords: [...ARTIFACT_RECORDS],
-        sshVault: true,
+        sshVault: Boolean(managedSsh),
         avatars: true,
         remoteDataControl: true,
         configSync: true,
@@ -3303,8 +3304,7 @@ async function start(): Promise<void> {
     storage: storageCleanup,
     themes,
     marketKeys,
-    sshVault,
-    sshAudit,
+    ...managedSsh,
     avatars,
     forwards: {
       status: userForwardsStatus,
@@ -3619,8 +3619,7 @@ async function start(): Promise<void> {
     mediaGrants,
     sharing,
     marketKeys,
-    sshVault,
-    sshAudit,
+    managedSsh,
     remoteHost,
     remoteOffers,
     hostSessions,

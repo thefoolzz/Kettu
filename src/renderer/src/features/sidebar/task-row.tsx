@@ -72,6 +72,7 @@ import { TaskRing } from '@renderer/features/tasks/task-ring'
 import { useTaskSessions, useTaskView } from '@renderer/features/tasks/use-task'
 import { hostOfPath } from '@renderer/lib/host-paths'
 import { isMac } from '@renderer/lib/platform'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { cn } from '@renderer/lib/utils'
 import { isAway, useOtherHost } from '@renderer/stores/hosts'
 import { sessionTitle, useSessionsStore, type SessionNode } from '@renderer/stores/sessions'
@@ -490,7 +491,7 @@ export const TaskRow = memo(function TaskRow({
         expanded: hasSteps && expanded,
         gutter: Boolean(indent),
         step: progress ?? undefined,
-        branch: task.branch ?? undefined,
+        branch: showDeveloperTools ? (task.branch ?? undefined) : undefined,
         context,
         labels: {
           more: tr('row.moreFor', { title: task.title }),

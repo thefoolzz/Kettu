@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import type { SessionSummary } from '@shared/agent-host'
 import type { GitStatus, PullRequest, RepositorySummary } from '@shared/git'
 import { TooltipProvider } from '@renderer/components/ui/tooltip'
@@ -7,6 +7,9 @@ import { BoardContent } from '@renderer/features/board/board-pane'
 import { useGitStore } from '@renderer/stores/git'
 import { useSessionsStore } from '@renderer/stores/sessions'
 import { mountGuard, seedStores, settle } from './fixtures'
+
+// The Git board is available on web clients, which are identified at module load.
+vi.hoisted(() => Object.assign(window.kettu, { client: 'web' }))
 
 const MAIN = '/Users/me/code/app'
 const TREE = '/Users/me/.kettu/worktrees/topic'

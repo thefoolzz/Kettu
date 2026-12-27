@@ -19,6 +19,7 @@ import { hasPendingSessions } from '@renderer/stores/pending-sessions'
 import { emitAppEvent, onAppEvent } from '@renderer/app/events'
 import { launchTarget } from '@renderer/app/restore'
 import { restoreDraftAttachments } from '@renderer/features/session/composer/attachments'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { allPanes, focusedPane, readLayout } from '@renderer/features/split/layout'
 import { pluginForgotMemory } from '@renderer/features/marketplace/plugin-forgot-memory'
 import { openCatalogRow } from '@renderer/features/marketplace/plugin-landing'
@@ -127,7 +128,6 @@ import {
 } from '@renderer/stores/git'
 import { needsRepositorySummaries } from '@renderer/stores/project-repos'
 import { notifyProjectConfigConsentsChanged } from '@renderer/stores/project-config-events'
-import { loadGitHubStar, receiveGitHubStar } from '@renderer/stores/github-star'
 import {
   marketConnectionChanged,
   marketKeysChanged,
@@ -352,7 +352,7 @@ export function onHostEvent(event: HostEvent, hostId: string | null = null): voi
         (summary) => {
           // 回合结束时刷新非实时仓库摘要、项目文件树以及媒体缓存。
           const owner = findProjectForSession(useProjectsStore.getState().projects, summary)
-          if (owner && needsRepositorySummaries(owner)) {
+          if (showDeveloperTools && owner && needsRepositorySummaries(owner)) {
             scheduleProjectRepositoriesRefresh(owner.path)
           }
           const roots = new Set<string>([sessionFolder(summary), summary.projectPath])
@@ -565,11 +565,6 @@ export function onHostEvent(event: HostEvent, hostId: string | null = null): voi
   }
   // The rest is each host's own: another host's goes to its Settings, if they have shown it.
   if (hostId !== null && event.type === 'usage.changed') usageChanged(hostId)
-  // Only this window's own host is asked to star, as the prompts show its record.
-  if (event.type === 'star.changed') {
-    if (hostId === null) receiveGitHubStar(event.state)
-    return
-  }
   if (event.type === 'settings.open') {
     // A row of the desktop app's own comes only from this computer's host.
     openCatalogRow(event.section, event.item, event.row, hostId)
@@ -712,9 +707,7 @@ export async function loadHostState(): Promise<void> {
     loadSessionState(),
     loadAgents(),
     loadProxyHealth(),
-    loadGitTools(),
-    loadAutoFixSnapshot(null),
-    loadGitHubStar(),
+    ...(showDeveloperTools ? [loadGitTools(), loadAutoFixSnapshot(null)] : []),
     loadUsageStatus(),
     loadToday(),
     loadHostModelProviders(null, { force: true }),
@@ -1066,7 +1059,7 @@ export function bootstrap(): Promise<unknown> {
     botPreparedHostRestarted(null)
     rewatchAll((sessionId) => sessionHost(sessionId) === null)
     showFront(true)
-    rewatchGit(null)
+    if (showDeveloperTools) rewatchGit(null)
     rewatchFiles(null)
   })
   useViewStore.subscribe(() => showFront())
@@ -1184,9 +1177,11 @@ export function bootstrap(): Promise<unknown> {
         void loadPendingPluginProjectAdds(hostId)
         rewatchAll((sessionId) => sessionHost(sessionId) === hostId)
         showFront(true)
-        rewatchGit(hostId)
-        void loadGitTools(hostId)
-        void loadAutoFixSnapshot(hostId)
+        if (showDeveloperTools) {
+          rewatchGit(hostId)
+          void loadGitTools(hostId)
+          void loadAutoFixSnapshot(hostId)
+        }
         void loadHostSshForwards(hostId)
         rewatchFiles(hostId)
         if (waitingSessions.size > 0) closeUnlistedPanes(waitingSessions)
@@ -1213,7 +1208,7 @@ export function bootstrap(): Promise<unknown> {
         fleetHostOpened(hostId)
         rewatchAll((sessionId) => sessionHost(sessionId) === hostId)
         showFront(true)
-        rewatchGit(hostId)
+        if (showDeveloperTools) rewatchGit(hostId)
         rewatchFiles(hostId)
       },
     })
@@ -1286,9 +1281,10 @@ export function bootstrap(): Promise<unknown> {
   refreshLocalArtifacts()
   const sessionState = loadSessionState()
   void loadAgents()
-  void loadGitTools()
-  void loadAutoFixSnapshot(null)
-  void loadGitHubStar()
+  if (showDeveloperTools) {
+    void loadGitTools()
+    void loadAutoFixSnapshot(null)
+  }
   void loadPendingPluginProjectAdds(null)
   // Leaving the launch view waits for the session list, not for the agents or git tools, whose
   // detection and `gh auth status` can take seconds.
@@ -1321,13 +1317,14 @@ export function bootstrap(): Promise<unknown> {
   })
   window.addEventListener('focus', () => {
     showFront()
-    refreshShownProject()
+    if (showDeveloperTools) refreshShownProject()
     refreshWatchedFiles()
     refreshOpenCodeLimits({ force: false, onlyWhenNeedsRecovery: false, includeRemote: false })
   })
   // 窗口短时隐藏时延迟 15s 再向宿主发送空引用列表，避免快速切窗造成 <1 items>/<0 items> 震荡。
   let hideReferencesTimer: ReturnType<typeof setTimeout> | null = null
   document.addEventListener('visibilitychange', () => {
+    if (!showDeveloperTools) return
     if (document.visibilityState === 'hidden') {
       if (hideReferencesTimer === null) {
         hideReferencesTimer = setTimeout(() => {

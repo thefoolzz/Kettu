@@ -14,6 +14,7 @@ import {
 } from '@shared/migration-contract'
 import { useMigrationAvailability } from '@renderer/features/migration/use-migration-availability'
 import { useHostContext } from '@renderer/lib/host-features'
+import { isWeb } from '@renderer/lib/platform'
 import { useHostScope } from '@renderer/stores/host-scope'
 import { migrationHostKey, useMigrationStore } from '@renderer/stores/migration'
 import { useViewStore } from '@renderer/stores/view'
@@ -37,7 +38,7 @@ function group(id: string, label: string, description?: string): GroupDef {
 export function useMigrationSection(): SectionDef {
   const { t } = useTranslation('settings')
   const { hostId } = useHostScope()
-  const active = useViewStore((s) => s.settings.open && s.settings.section === 'storage')
+  const active = useViewStore((s) => isWeb && s.settings.open && s.settings.section === 'storage')
   const hostKey = migrationHostKey(hostId)
   const state = useMigrationStore((s) => s.byHost[hostKey])
 

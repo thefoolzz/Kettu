@@ -14,6 +14,7 @@ import {
   ContextMenuTrigger,
 } from '@renderer/components/ui/context-menu'
 import { Spinner } from '@renderer/components/ui/spinner'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { copyOrTell } from '@renderer/lib/clipboard'
 import { errorMessage } from '@renderer/lib/host'
 import { useFindRevealNonce } from '@renderer/stores/find'
@@ -147,11 +148,13 @@ export const ToolBody = memo(function ToolBody({
             />
           </ContextMenuTrigger>
           <ContextMenuContent>
-            <ContextMenuItem
-              onClick={() => emitAppEvent({ kind: 'run-in-terminal', panel: sessionId, command })}
-            >
-              {t('tool.runInTerminal')}
-            </ContextMenuItem>
+            {showDeveloperTools && (
+              <ContextMenuItem
+                onClick={() => emitAppEvent({ kind: 'run-in-terminal', panel: sessionId, command })}
+              >
+                {t('tool.runInTerminal')}
+              </ContextMenuItem>
+            )}
             <ContextMenuItem onClick={() => void copyOrTell(command)}>
               {t('tool.copyCommand')}
             </ContextMenuItem>

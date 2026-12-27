@@ -7,6 +7,7 @@ import { isFullAccessMode, isUnrestrictedSandboxMode, takesOptionalPermissionMod
 import { AUTOFIX_FAILURES_MAX, AUTOFIX_FAILURES_MIN } from './autofix'
 import { takesAutoCompact } from './auto-compact'
 import { BUNDLED_CLAUDE, bundledSetting } from './bundled-claude'
+import { CREATOR_DESKTOP, creatorSetting } from './creator-settings'
 import {
   CLOSE_BEHAVIORS,
   chooseCloseBehavior,
@@ -862,9 +863,9 @@ const ENTRIES = {
     ...flag('cloud', 'enabled', (file) => file.cloud.enabled),
   },
   'general.marketplace-catalog': {
-    section: BUNDLED_CLAUDE ? 'general' : 'account',
+    section: CREATOR_DESKTOP ? 'general' : 'account',
     row: 'marketplace-catalog',
-    group: BUNDLED_CLAUDE ? 'sections.marketplace' : 'general.groups.cloud',
+    group: CREATOR_DESKTOP ? 'sections.marketplace' : 'general.groups.cloud',
     name: 'general.marketplaceCatalog.name',
     description: 'general.marketplaceCatalog.description',
     keywords: 'general.marketplaceCatalog.keywords',
@@ -4325,6 +4326,7 @@ export function parseToolId(value: string): { id: SettingId; item: string | null
 
 /** Whether the host has the row: its part applies there, and it is on for its system and item. */
 export function present(entry: CatalogEntry, ctx: CatalogContext, item: string | null): boolean {
+  if (CREATOR_DESKTOP && !creatorSetting(entry)) return false
   if (BUNDLED_CLAUDE && !bundledSetting(entry)) return false
   if (entry.part === 'desktop' && !ctx.desktop) return false
   if (!onSystem(entry, ctx.platform)) return false

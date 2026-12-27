@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { needsAgentSignInPrompt } from '@shared/agent-availability'
+import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
 import { isAgentAffectedByProxyOutage } from '@shared/proxy-health'
 import { deriveBrowserExtensionUpdateOffer } from '@shared/browser-extension-updates'
 import { deriveFleetCombinedView } from '@shared/fleet-harness-updates'
 import { isBetaVotingOpen, isUpdateSkipped } from '@shared/updates'
+import { isWeb } from '@renderer/lib/platform'
 import { clockTime, subscribeClock } from '@renderer/lib/use-now'
 import {
   getHostProviderState,
@@ -58,7 +60,8 @@ function hasPendingSignIn(): boolean {
 
 function readSettingsAttention(): boolean {
   if (useProxyHealthStore.getState().status?.state === 'unreachable') return true
-  if (hasPendingSignIn()) return true
+  if (!BUNDLED_CLAUDE && hasPendingSignIn()) return true
+  if (!isWeb) return false
   const updates = useUpdatesStore.getState()
   if (!updates.settingsDot) return false
   const status = updates.status
@@ -109,6 +112,7 @@ function subscribeSettingsAttention(onStoreChange: () => void): () => void {
 
   const syncClock = () => {
     const needClock =
+      isWeb &&
       useUpdatesStore.getState().settingsDot &&
       Object.keys(useFleetUpdatesStore.getState().restartSessions).length > 0
     if (needClock && !stopClock) {
@@ -129,7 +133,7 @@ function subscribeSettingsAttention(onStoreChange: () => void): () => void {
   }
 
   const syncDotListeners = () => {
-    const dot = useUpdatesStore.getState().settingsDot
+    const dot = isWeb && useUpdatesStore.getState().settingsDot
     if (dot && !stopDotListeners) {
       const unsubFleet = useFleetUpdatesStore.subscribe(check)
       const unsubExtUpdates = useBrowserExtensionUpdatesStore.subscribe(check)
@@ -184,6 +188,7 @@ function subscribeSettingsAttention(onStoreChange: () => void): () => void {
     }
   })
   const unsubUpdates = useUpdatesStore.subscribe((state, prev) => {
+    if (!isWeb) return
     if (state.settingsDot !== prev.settingsDot) syncDotListeners()
     if (!state.settingsDot && !prev.settingsDot) return
     // Download progress ticks cannot flip the Settings attention dot.

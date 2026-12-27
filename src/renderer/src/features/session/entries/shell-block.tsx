@@ -6,6 +6,7 @@ import { harnessOf, isAgentId } from '@shared/agents'
 import type { ToolEntry } from '@shared/thread'
 import { emitAppEvent } from '@renderer/app/events'
 import { ToolCallAction, ToolCallSection } from '@renderer/components/affect/tool-call-card'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { useTerminalAllowed } from '@renderer/stores/hosts'
 import { useSessionsStore } from '@renderer/stores/sessions'
 import { Clamp } from '../clamp'
@@ -149,6 +150,7 @@ export function ShellBlock({
             )
           }
           actions={
+            showDeveloperTools &&
             terminal && (
               <ToolCallAction
                 label={t('block.openInTerminal')}
