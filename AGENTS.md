@@ -141,7 +141,13 @@ Kettu drives agents that run shell commands, so these are not negotiable:
 | `pnpm package`          | Build an unpacked app into `dist/`                        |
 | `pnpm shadcn add x`     | Add a shadcn/ui component                                 |
 
-`pnpm dev` keeps its data in a folder of its own, `Kettu Dev`, so it never touches the installed app's sessions and can run beside it. To run several worktrees at once, give each its own folder and debugging port, such as `KETTU_USER_DATA=/tmp/kettu-feature-x REMOTE_DEBUGGING_PORT=9223 pnpm dev` (set the variables as your shell does on Windows). Electron's `--user-data-dir` is not needed.
+**Run at most two Kettu test instances at a time across the entire machine.** Count development builds, packaged test builds and GUI smoke tests across all worktrees and agent sessions, including background instances. Count each app's main process once and exclude its helpers.
+
+- Check before each launch and reuse an existing instance when possible. If two are running, wait or close an idle instance from your own task and verify it has exited.
+- Recheck after launch and during long runs. If concurrent launches exceed the limit, stop your own temporary instance and wait for a free slot. Leave other tasks' instances alone.
+- Run the two GUI smoke passes sequentially and close temporary instances when finished, including after failures.
+
+`pnpm dev` keeps its data in a folder of its own, `Kettu Dev`, so it never touches the installed app's sessions and can run beside it. When running two worktrees, give each its own folder and debugging port, such as `KETTU_USER_DATA=/tmp/kettu-feature-x REMOTE_DEBUGGING_PORT=9223 pnpm dev` (set the variables as your shell does on Windows). Electron's `--user-data-dir` is not needed.
 
 ## Definition of done
 
