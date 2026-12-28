@@ -25,6 +25,7 @@ import {
   receipts,
 } from './catalog'
 import { MAX_SALE_RATE } from '@shared/model-billing'
+import type { ProviderConnections } from './provider-connections'
 import { reconcile } from './reconcile'
 import { Access, permit, type Staff } from './access'
 import { check, DAY, int, key, object, str, uid } from './database'
@@ -55,7 +56,11 @@ const mask = (user: Member) => ({
 export class Operations {
   readonly ledger: Ledger
   readonly access: Access
-  constructor(ledger: Ledger, access: Access) {
+  constructor(
+    ledger: Ledger,
+    access: Access,
+    private readonly connections?: ProviderConnections,
+  ) {
     this.ledger = ledger
     this.access = access
   }
@@ -249,6 +254,7 @@ export class Operations {
           )
         : []
     return {
+      canConnect: actor.role === 'owner' && !!this.connections?.available,
       health: seeCosts ? health : health.map((row) => ({ ...row, cost: 0, costLimit: 0 })),
       reconciliation: view === 'orders' && seeCosts ? await reconcile(db) : null,
       users: selected,
@@ -485,6 +491,10 @@ export class Operations {
       target = key(body.target),
       reason = str(body.reason, 300)
     const values = object(body.values ?? {})
+    if (body.connection !== undefined || action === 'rotateProvider') {
+      check(actor.role === 'owner' && this.connections?.available, 'forbidden', 403)
+      check(action === 'addChannel' || action === 'rotateProvider')
+    }
     if (action === 'retry') {
       permit(actor, 'retry')
       await this.ledger.fulfill(target, actor.user)
@@ -523,9 +533,19 @@ export class Operations {
         return id
       }
       switch (action) {
-        case 'addChannel':
-          await saveChannel(db, await channelDraft(db, target, values, true))
+        case 'addChannel': {
+          const channel = await channelDraft(db, target, values, true)
+          await saveChannel(db, channel)
+          if (body.connection !== undefined) await this.connections!.save(channel, body.connection)
           break
+        }
+        case 'rotateProvider': {
+          const channel = (await channels(db)).find((c) => c.id === target)
+          check(channel?.baseUrl && channel.version === values.version, 'stale', 409)
+          await this.connections!.save(channel, body.connection, true)
+          await db.run('UPDATE channels SET version=version+1 WHERE id=?', target)
+          break
+        }
         case 'stopChannel':
           check(
             (

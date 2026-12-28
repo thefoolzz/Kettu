@@ -254,7 +254,10 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
   it('meters split Messages usage and never bills for incomplete events', async () => {
     const { db, gateway, args, enable, ledger } = await provider('messages', async () =>
       stream([
-        { type: 'message_start', message: { usage: { input_tokens: 15, output_tokens: 0 } } },
+        {
+          type: 'message_start',
+          message: { model: 'vendor/claude', usage: { input_tokens: 15, output_tokens: 0 } },
+        },
         { type: 'content_block_delta', delta: { type: 'text_delta', text: 'draft' } },
         { type: 'message_delta', usage: { output_tokens: 6 } },
         { type: 'message_stop' },
@@ -265,6 +268,8 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     args.body.stream = true
     args.send = async (event) => {
       events.push(event.event!)
+      if (event.event === 'message_start')
+        expect(JSON.parse(event.data).message.model).toBe('standard')
     }
     expect((await gateway.run(args)).charged).toBe(1326)
     expect(events).toEqual([
@@ -282,7 +287,7 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
       expect(JSON.parse(String(init?.body)).stream_options).toEqual({ include_usage: true })
       return stream(
         [
-          { choices: [] },
+          { model: 'vendor/chat', choices: [] },
           {
             usage: {
               prompt_tokens: 14,
@@ -296,8 +301,12 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     })
     await enable()
     args.body.stream = true
-    args.send = async () => {}
+    const events: string[] = []
+    args.send = async (event) => {
+      events.push(event.data)
+    }
     expect((await gateway.run(args)).charged).toBe(832)
+    expect(JSON.parse(events[0]!).model).toBe('writer')
     expect(await db.one('SELECT input,cached,output FROM requests')).toMatchObject({
       input: 10,
       cached: 4,

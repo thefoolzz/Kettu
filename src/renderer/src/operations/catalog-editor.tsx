@@ -40,6 +40,7 @@ import {
 } from './catalog-fields'
 
 import { placeholders, freeCode, preset, limitsFor } from './model-presets'
+import { ProviderModels } from './provider-models'
 import { RouteEstimate } from './route-estimate'
 const initialChannel: Upstream = {
   id: '',
@@ -53,6 +54,7 @@ const initialChannel: Upstream = {
 }
 const layout = 'grid min-w-0 gap-3 sm:grid-cols-2'
 type Props = {
+  canConnect: boolean
   draft: Draft
   products?: ProductVersion[]
   close: () => void
@@ -60,7 +62,7 @@ type Props = {
   pause: (d: Draft) => void
 }
 
-export function CatalogEditor({ draft, products, submit, close, pause }: Props) {
+export function CatalogEditor({ draft, products, submit, close, pause, canConnect }: Props) {
   const { t, word } = useWords()
   const { unit, price, modelName, channelName } = useRates()
   const {
@@ -80,7 +82,11 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
   const [channelReason, explainChannel] = useState('')
   const action = inserting ? 'addChannel' : draft.action
   const pricingOnly = action === 'price'
-  const editingChannel = action === 'addChannel' || action === 'changeChannel'
+  const rotate = action === 'rotateProvider'
+  const [connect, connecting] = useState(false)
+  const apiKey = useRef<HTMLInputElement>(null)
+  const baseUrl = useRef<HTMLInputElement>(null)
+  const editingChannel = rotate || action === 'addChannel' || action === 'changeChannel'
   const wizard = action === 'publishModel'
   const [c, edit] = useState<Upstream>(draft.catalog?.proposedChannel ?? channel ?? initialChannel)
   const previousRates = useRef<Partial<Record<ModelProtocol, CatalogRate>>>({})
@@ -97,6 +103,8 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
   const suggestion =
     !editingChannel && step === 0 && existing?.includes(r.model) ? freeCode(existing, r.model) : ''
   const routeList = r.routes ?? []
+  const editable = !!r.simulated || !!routeList[0]?.connected || !routeList.length
+  const live = !!routeList[0]?.connected
   function nameOf(id: string) {
     const ch = channels.find((c) => c.id === id)
     return ch ? channelName(ch) : id
@@ -111,15 +119,18 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
     return { contextWindow, maxOutput: output ? Math.min(r.maxOutput, output) : r.maxOutput }
   }
   const set = (fields: Partial<CatalogRate>) => update({ ...r, ...fields })
-  function toggleRoute(id: string) {
+  function toggleRoute(id: string, connected = !!channels.find((ch) => ch.id === id)?.baseUrl) {
     if (routeList.some((x) => x.channel === id))
       set({ routes: routeList.filter((x) => x.channel !== id) })
     else
       set({
+        simulated: connected ? 0 : 1,
+        ...(connected && r.protocol === 'image' ? { maxOutput: 1 } : {}),
         routes: [
           ...routeList,
           {
             channel: id,
+            connected,
             upstream: r.model,
             costIn: r.costIn,
             costOut: r.costOut,
@@ -132,6 +143,7 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
   const cancel = () => {
     if (!inserting) return close()
     insert(false)
+    connecting(false)
     fail('')
   }
   const save = () =>
@@ -162,6 +174,9 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
   const compatible = channels.filter(
     (ch) =>
       ch.protocols.includes(r.protocol) &&
+      (model
+        ? !!model.routes?.[0]?.connected === !!ch.baseUrl
+        : !routeList.length || live === !!ch.baseUrl) &&
       [ch.provider, ch.name, channelName(ch), ch.id]
         .join(' ')
         .toLowerCase()
@@ -207,10 +222,14 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
     if (action === 'addChannel' && channels.some((e) => e.id === c.id)) return fail('channelExists')
     if (inserting && !c.protocols.includes(r.protocol)) return fail('requiredProtocol')
     if (editingChannel && !c.protocols.length) return fail('selectCapabilities')
+    const url = baseUrl.current?.value.trim()
+    const connection =
+      connect || rotate ? { baseUrl: url, apiKey: apiKey.current?.value.trim() ?? '' } : undefined
     sending(true)
     try {
       await submit({
         action,
+        connection,
         target: editingChannel ? c.id : r.model,
         values: editingChannel
           ? {
@@ -226,8 +245,9 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
         reason: inserting ? channelReason : reason,
       })
       if (inserting) {
-        setChannels([...channels, { ...c, version: 1, used: 0, active: 0, calls: 0 }])
-        toggleRoute(c.id)
+        setChannels([...channels, { ...c, baseUrl: url, version: 1, used: 0, active: 0, calls: 0 }])
+        toggleRoute(c.id, connect)
+        connecting(false)
         edit(initialChannel)
         explainChannel('')
         insert(false)
@@ -240,7 +260,7 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
     }
   }
   const final = editingChannel || step === 2
-  const review = action !== 'addChannel'
+  const review = action !== 'addChannel' && !rotate
   const title =
     pricingOnly || (wizard && model && step === 2 && !convert)
       ? t('price') + ' · ' + modelName(r)
@@ -310,58 +330,137 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
               )}
               {editingChannel ? (
                 <>
-                  <div className={layout}>
-                    <Code
-                      title={t('channelCode')}
-                      value={c.id}
-                      set={channel ? undefined : (id) => edit({ ...c, id })}
-                    />
-                    <Field
-                      title={t('channelName')}
-                      value={c.name}
-                      set={(name) => edit({ ...c, name })}
-                    />
-                  </div>
-                  {channel ? (
-                    <p>
-                      {t('supplier')} · {c.provider}
+                  {rotate ? (
+                    <p className="wrap-anywhere">
+                      {c.name} · {channel?.baseUrl}
                     </p>
                   ) : (
-                    <Field
-                      title={t('supplier')}
-                      value={c.provider}
-                      set={(provider) => edit({ ...c, provider })}
-                    />
+                    <>
+                      <div className={layout}>
+                        <Code
+                          title={t('channelCode')}
+                          value={c.id}
+                          set={channel ? undefined : (id) => edit({ ...c, id })}
+                        />
+                        <Field
+                          title={t('channelName')}
+                          value={c.name}
+                          set={(name) => edit({ ...c, name })}
+                        />
+                      </div>
+                      {channel ? (
+                        <p>
+                          {t('supplier')} · {c.provider}
+                        </p>
+                      ) : (
+                        <Field
+                          title={t('supplier')}
+                          value={c.provider}
+                          set={(provider) => edit({ ...c, provider })}
+                        />
+                      )}
+                      {!channel &&
+                        canConnect &&
+                        (!inserting ||
+                          (!model && !routeList.length && (text || r.protocol === 'image'))) && (
+                          <Toggle
+                            title={t('connectSupplier')}
+                            value={Number(connect)}
+                            set={(v) => {
+                              connecting(!!v)
+                              edit({ ...c, protocols: inserting ? [r.protocol] : [] })
+                            }}
+                          />
+                        )}
+                      {!channel && !canConnect && (
+                        <p className="text-control text-(--text-secondary)">{t('connectLocal')}</p>
+                      )}
+                      <div className="grid gap-2">
+                        <span>{t('capabilities')}</span>
+                        {connect ? (
+                          <div className="flex flex-wrap gap-2">
+                            {(['chat', 'responses', 'messages', 'image'] as const).map((p) => {
+                              const selected = c.protocols.includes(p)
+                              return (
+                                <Button
+                                  key={p}
+                                  type="button"
+                                  size="sm"
+                                  variant={selected ? 'default' : 'outline'}
+                                  aria-pressed={selected}
+                                  onClick={() =>
+                                    edit({
+                                      ...c,
+                                      protocols: selected
+                                        ? c.protocols.filter((v) => v !== p)
+                                        : [...c.protocols, p],
+                                    })
+                                  }
+                                >
+                                  {word(p)}
+                                </Button>
+                              )
+                            })}
+                          </div>
+                        ) : (
+                          <ProtocolList
+                            selected={c.protocols}
+                            change={channel ? undefined : (protocols) => edit({ ...c, protocols })}
+                          />
+                        )}
+                      </div>
+                      <div className={layout}>
+                        <Quantity
+                          title={t('budgetCny')}
+                          scale={1000000}
+                          max={1e12}
+                          value={c.budget}
+                          set={(budget) => edit({ ...c, budget })}
+                        />
+                        <Quantity
+                          title={t('parallel')}
+                          max={1000}
+                          value={c.parallel}
+                          set={(parallel) => edit({ ...c, parallel })}
+                        />
+                      </div>
+                      {channel && <ChannelChanges previous={channel} channel={c} />}
+                      {channel && (
+                        <Toggle
+                          title={t('acceptJobs')}
+                          value={c.enabled}
+                          set={(enabled) => edit({ ...c, enabled })}
+                        />
+                      )}
+                    </>
                   )}
-                  <div className="grid gap-2">
-                    <span>{t('capabilities')}</span>
-                    <ProtocolList
-                      selected={c.protocols}
-                      change={channel ? undefined : (protocols) => edit({ ...c, protocols })}
-                    />
-                  </div>
-                  <div className={layout}>
-                    <Quantity
-                      title={t('budgetCny')}
-                      scale={1000000}
-                      max={1e12}
-                      value={c.budget}
-                      set={(budget) => edit({ ...c, budget })}
-                    />
-                    <Quantity
-                      title={t('parallel')}
-                      max={1000}
-                      value={c.parallel}
-                      set={(parallel) => edit({ ...c, parallel })}
-                    />
-                  </div>
-                  {channel && <ChannelChanges previous={channel} channel={c} />}
-                  {channel && (
-                    <Toggle
-                      title={t('acceptJobs')}
-                      value={c.enabled}
-                      set={(enabled) => edit({ ...c, enabled })}
-                    />
+                  {(connect || rotate) && (
+                    <section className="grid gap-3 rounded-xl border border-default p-3">
+                      {connect && (
+                        <label className="grid gap-1">
+                          {t('apiBase')}
+                          <Input
+                            ref={baseUrl}
+                            type="url"
+                            placeholder="https://api.example.com/v1"
+                            autoComplete="off"
+                            maxLength={512}
+                            required
+                          />
+                        </label>
+                      )}
+                      <label className="grid gap-1">
+                        {t('supplierKey')}
+                        <Input
+                          ref={apiKey}
+                          type="password"
+                          autoComplete="new-password"
+                          maxLength={4096}
+                          required
+                        />
+                      </label>
+                      <p className="text-control text-(--text-secondary)">{t('keyHint')}</p>
+                    </section>
                   )}
                 </>
               ) : step === 0 ? (
@@ -500,7 +599,7 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
                 </>
               ) : step === 1 ? (
                 <>
-                  {!!r.simulated && (
+                  {editable && (
                     <div className="grid gap-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="font-semibold">
@@ -510,7 +609,9 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
                           type="button"
                           size="sm"
                           variant="outline"
-                          disabled={routeList.length >= 16}
+                          disabled={
+                            routeList.length >= 16 || live || !!model?.routes?.[0]?.connected
+                          }
                           onClick={() => {
                             fail('')
                             insert(true)
@@ -549,7 +650,8 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
                               onClick={() => toggleRoute(ch.id)}
                             >
                               <span className="min-w-0 truncate">
-                                {channelName(ch)} · {ch.provider} · {ch.id}
+                                {channelName(ch)} · {ch.provider} · {ch.id} ·{' '}
+                                {t(ch.baseUrl ? 'liveRoute' : 'simulation')}
                               </span>
                               {!ch.enabled && <Tag value="paused" />}
                               {index >= 0 && (
@@ -575,7 +677,7 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
                         <h3 className="font-semibold wrap-anywhere">
                           {i + 1} · {nameOf(v.channel)}
                         </h3>
-                        {!!r.simulated && (
+                        {editable && (
                           <div className="flex flex-wrap gap-1">
                             <Button
                               size="sm"
@@ -599,9 +701,7 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
                               size="sm"
                               variant="ghost"
                               type="button"
-                              onClick={() =>
-                                set({ routes: routeList.filter((x) => x.channel !== v.channel) })
-                              }
+                              onClick={() => toggleRoute(v.channel)}
                             >
                               {t('unlink')}
                             </Button>
@@ -614,11 +714,22 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
                           required
                           maxLength={128}
                           placeholder={placeholders[r.protocol].id}
-                          readOnly={!r.simulated}
+                          readOnly={!editable}
                           value={v.upstream}
                           onChange={(e) => changeRoute(v.channel, { upstream: e.target.value })}
                         />
                       </label>
+                      {v.connected && (
+                        <ProviderModels
+                          key={v.channel + r.protocol}
+                          channel={channels.find((ch) => ch.id === v.channel)!}
+                          protocol={r.protocol}
+                          choose={(upstream) => {
+                            changeRoute(v.channel, { upstream })
+                            touch(true)
+                          }}
+                        />
+                      )}
                       {text ? (
                         <TokenRates
                           kind="procurement"
@@ -684,7 +795,8 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
                     </summary>
                     <div className="mt-3 grid gap-3">
                       <div className={layout}>
-                        {(!!r.simulated || r.protocol !== 'transcription') && (
+                        {(!!r.simulated ||
+                          (r.protocol !== 'transcription' && r.protocol !== 'image')) && (
                           <Quantity
                             title={
                               (text ? t('maxOutput') : t('maxPerCall')) +
@@ -747,6 +859,11 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
                     </details>
                   )}
                 </>
+              )}
+              {final && !editingChannel && !r.simulated && (
+                <p className="rounded-lg bg-warning-tint p-3 text-control">
+                  {t(live ? 'reviewProvider' : 'liveRoute')}
+                </p>
               )}
               {final && (
                 <label className="grid gap-1">
@@ -811,7 +928,9 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
                         ? 'nextStep'
                         : review
                           ? 'apply'
-                          : 'addChannel',
+                          : rotate
+                            ? 'rotateProvider'
+                            : 'addChannel',
                   )}
                 </Button>
               </div>

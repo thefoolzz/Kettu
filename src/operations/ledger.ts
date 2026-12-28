@@ -450,7 +450,7 @@ export class Ledger {
       check(!needed, 'balance', 402)
       if (rate.simulated && !isTextModel(rate.protocol) && rate.protocol !== 'video')
         await this.resolve(id, emptyMeter, '')
-      return { id, rate, amount, outputLimit }
+      return { id, rate, amount, outputLimit, dispatch: selection.dispatch }
     })
   }
   async settle(id: string, meter: Meter | null, reason = '', firstByte: number | null = null) {

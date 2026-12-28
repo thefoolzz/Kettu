@@ -7,6 +7,7 @@ import {
   responsePayload,
 } from './responses'
 import { installRoutes, type ManagedRoutes } from './managed'
+import type { ProviderConnections } from './provider-connections'
 import { plan } from './catalog'
 import { check, Fault, int, key, object, uid } from './database'
 import { latestRates, Ledger, type Meter } from './ledger'
@@ -197,7 +198,11 @@ async function streamResponse(
         }
         await send({ event, data: JSON.stringify(json) })
       } else if (protocol === 'messages') {
-        if (json.type === 'message_start') usage = object(object(json.message).usage)
+        if (json.type === 'message_start') {
+          const message = object(json.message)
+          if ('model' in message) message.model = model
+          usage = object(message.usage)
+        }
         if (json.type === 'message_delta' && json.usage) {
           usage = { ...usage, ...object(json.usage) }
           metered = true
@@ -211,6 +216,7 @@ async function streamResponse(
         }
         await send({ event: key(json.type), data: JSON.stringify(json) })
       } else {
+        if ('model' in json) json.model = model
         if (json.usage) {
           usage = object(json.usage)
           metered = true
@@ -262,6 +268,7 @@ export class Gateway {
     channels: Channels = {},
     transport: typeof fetch = fetch,
     readonly managed: ManagedRoutes = new Map(),
+    readonly providers?: ProviderConnections,
   ) {
     this.channels = channels
     this.ledger = ledger
@@ -276,6 +283,10 @@ export class Gateway {
     if (provider && (await this.ledger.db.config('route:' + model)) === routeId(provider))
       return provider
     return undefined
+  }
+  async connected(rate: Pick<Rate, 'model' | 'version' | 'simulated'>) {
+    if (rate.simulated || !this.providers?.available || this.managed.has(rate.model)) return false
+    return !!(await plan(this.ledger.db, rate))?.routes[0]?.connected
   }
   async initialize() {
     const { ledger, channels } = this
@@ -311,19 +322,21 @@ export class Gateway {
     check(r.protocol === protocol, 'protocol')
     check(!body.stream || send)
     const { payload, limit } = requestPayload(body, protocol, r.maxOutput)
-    const provider = r.simulated ? undefined : await this.liveProvider(model, protocol)
-    check(r.simulated || provider, 'configuration', 503)
+    const connected = await this.connected(r)
+    let provider: Provider | undefined =
+      r.simulated || connected ? undefined : await this.liveProvider(model, protocol)
+    check(r.simulated || provider || connected, 'configuration', 503)
     // Reserve on the public model name used in the user's estimate, regardless of provider aliases.
     payload.model = model
     const publicBody = JSON.stringify(payload)
     const bytes = Buffer.byteLength(publicBody)
-    const buffered = protocol === 'responses' && provider?.streamOnly && !body.stream
+    const buffered = protocol === 'responses' && (connected || provider?.streamOnly) && !body.stream
     if (buffered) payload.stream = true
     if (provider) payload.model = provider.model
     let encoded = provider ? JSON.stringify(payload) : publicBody
     check(Buffer.byteLength(encoded) < 1_500_000, 'invalid', 413)
-    if (provider) check((await db.config('live:' + user)) === 'yes', 'liveDenied', 403)
-    const { id, rate, outputLimit } = await this.ledger.reserve(
+    if (!r.simulated) check((await db.config('live:' + user)) === 'yes', 'liveDenied', 403)
+    const { id, rate, outputLimit, dispatch } = await this.ledger.reserve(
       user,
       model,
       requestKey,
@@ -331,12 +344,14 @@ export class Gateway {
       bytes + 128,
       limit,
       r.version,
-      protocol === 'responses' && this.managed.has(model) && provider
+      protocol === 'responses' && (connected || (this.managed.has(model) && provider))
         ? responseInputEstimate(payload, bytes)
         : undefined,
     )
-    if (outputLimit !== limit)
-      encoded = JSON.stringify({ ...payload, max_output_tokens: outputLimit })
+    if (outputLimit !== limit) {
+      payload.max_output_tokens = outputLimit
+      if (!connected) encoded = JSON.stringify(payload)
+    }
     const started = db.now()
     let firstByte: number | null = null
     let meter: Meter | undefined
@@ -346,6 +361,11 @@ export class Gateway {
     let dispatched = false
     try {
       signal.throwIfAborted()
+      if (connected) {
+        provider = await this.providers!.resolve(protocol, dispatch)
+        encoded = JSON.stringify({ ...payload, model: provider.model })
+        check(Buffer.byteLength(encoded) < 1_500_000, 'invalid', 413)
+      }
       if (!provider) {
         const sample = example(protocol, id, model, limit, bytes)
         result = sample.result
@@ -363,7 +383,8 @@ export class Gateway {
           headers['x-api-key'] = provider.secret
         } else headers.authorization = 'Bearer ' + provider.secret
         dispatched = true
-        const res = await this.transport(provider.endpoint, {
+        const sendRequest = connected ? this.providers!.send : this.transport
+        const res = await sendRequest(provider.endpoint, {
           method: 'POST',
           headers,
           body: encoded,
@@ -401,7 +422,8 @@ export class Gateway {
         : error instanceof Fault && error.message === 'usage'
           ? 'usage'
           : 'upstream'
-      if (dispatched) await this.ledger.uncertain(id, reason)
+      if (dispatched && !(error instanceof Fault && error.message === 'providerAddress'))
+        await this.ledger.uncertain(id, reason)
       else await this.ledger.settle(id, null, reason)
       throw new Fault(reason, 502)
     }

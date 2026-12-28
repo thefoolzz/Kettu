@@ -16,7 +16,7 @@ import type { StaffData, UserSnapshot } from '@shared/operations'
 async function local(
   options: Pick<
     Parameters<typeof operationsServer>[2],
-    'transport' | 'managed' | 'gatewayOrigin'
+    'transport' | 'managed' | 'gatewayOrigin' | 'providerKey' | 'providerTransport'
   > = {},
 ) {
   const db = await testDatabase()
@@ -83,6 +83,264 @@ async function local(
   return { db, access, ledger, call, get, user, ownerLogin, operator, close, base, initialPassword }
 }
 describe.skipIf(!postgresTests)('operations authorization and stored records', () => {
+  it('protects provider keys, discovers model IDs and dispatches only the approved live route', async () => {
+    const calls: string[] = []
+    const { db, ownerLogin, operator, get, call, ledger, user, close } = await local({
+      providerKey: Buffer.alloc(32, 9),
+      providerTransport: async (url, init) => {
+        const headers = new Headers(init?.headers)
+        calls.push(String(url))
+        expect(headers.get('authorization')).toBe('Bearer rotated-key')
+        if (String(url).endsWith('/models'))
+          return Response.json({
+            data: [
+              { id: 'vendor/chat' },
+              { id: 'vendor/chat' },
+              { id: 'https://wrong' },
+              { id: 'rotated-key' },
+            ],
+          })
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          model: 'vendor/chat',
+          tools: [{ type: 'function', function: { name: 'lookup' } }],
+        })
+        return Response.json({
+          model: 'vendor/chat',
+          choices: [],
+          usage: { prompt_tokens: 10, completion_tokens: 3 },
+        })
+      },
+    })
+    try {
+      const owner = await ownerLogin()
+      const finance = await operator(owner)
+      const ops = await operator(owner, 'ops', 'operator')
+      const path = '/api/staff/command'
+      const connect = (target: string, baseUrl: string) => ({
+        action: 'addChannel',
+        target,
+        reason: 'Connect supplier',
+        values: {
+          name: 'Supplier',
+          provider: 'Studio',
+          protocols: ['chat', 'image'],
+          parallel: 3,
+          budget: 50000000,
+        },
+        connection: { baseUrl, apiKey: 'private-key' },
+      })
+      const base = 'https://studio.example.com/v1'
+      expect((await call(path, ops, connect('denied', base))).status).toBe(403)
+      for (const invalid of [
+        'http://studio.example.com',
+        'https://127.0.0.1',
+        'https://[::1]',
+        'https://user@studio.example.com',
+        'https://studio.example.com/v1?key=value',
+        'https://studio.example.com/v1#part',
+      ]) {
+        expect((await call(path, owner, connect('invalid', invalid))).status).toBe(400)
+      }
+      await get(path, owner, connect('first', base))
+      await get(path, owner, connect('second', base))
+      const rotation = {
+        action: 'rotateProvider',
+        target: 'second',
+        reason: 'Rotate',
+        values: { version: 1 },
+        connection: { apiKey: 'rotated-key' },
+      }
+      expect((await call(path, ops, rotation)).status).toBe(403)
+      await get(path, owner, rotation)
+      expect((await call(path, owner, rotation)).status).toBe(409)
+      const sync = '/api/staff/provider-models'
+      const probe = { channel: 'second', protocol: 'chat' }
+      expect((await call(sync, finance, probe)).status).toBe(403)
+      expect(await get(sync, ops, probe)).toEqual({ models: ['vendor/chat'] })
+      const catalog = await get<StaffData>('/api/staff/data?view=models', ops)
+      expect(catalog.channels.find((c) => c.id === 'second')).toMatchObject({
+        baseUrl: base,
+        version: 2,
+      })
+      const routes = ['first', 'second'].map((channel, i) => ({
+        channel,
+        upstream: 'vendor/chat',
+        costIn: i + 1,
+        costOut: 3,
+        costWrite: 0,
+        costCached: 0,
+      }))
+      const publish = {
+        action: 'publishModel',
+        target: 'cloud',
+        reason: 'New route',
+        values: {
+          name: 'Cloud',
+          protocol: 'chat',
+          simulated: 0,
+          version: 0,
+          maxOutput: 100,
+          budget: 50000000,
+          premium: 0,
+          enabled: 1,
+          input: 10,
+          output: 20,
+          cached: 0,
+          write: 0,
+          routes,
+        },
+      }
+      expect(
+        (
+          await call(path, ops, {
+            ...publish,
+            values: {
+              ...publish.values,
+              routes: [routes[0], { ...routes[1], channel: 'local-a' }],
+            },
+          })
+        ).status,
+      ).toBe(400)
+      expect(
+        (await call(path, ops, { ...publish, values: { ...publish.values, simulated: 1 } })).status,
+      ).toBe(400)
+      const { reviewId } = await get<{ reviewId: string }>(path, ops, publish)
+      await get(path, finance, { action: 'approve', target: reviewId, reason: 'Approved' })
+      await get(path, ops, { action: 'stopChannel', target: 'first', reason: 'Maintenance' })
+      const a = await user('live')
+      await ledger.issue(a.id, 'bonus', 'bonus', 1000000, null)
+      const { token } = await get<{ token: string }>('/api/member/gateway', a.token, {})
+      const body = {
+        model: 'cloud',
+        version: 1,
+        messages: [{ role: 'user', content: 'hello' }],
+        tools: [{ type: 'function', function: { name: 'lookup' } }],
+      }
+      const endpoint = '/v1/chat/completions'
+      expect((await call(endpoint, token, body)).status).toBe(403)
+      await db.set('live:' + a.id, 'yes')
+      const list = await get<{ data: { id: string }[] }>('/v1/models', token)
+      expect(list.data.find((m) => m.id === 'cloud')).toMatchObject({
+        ready: true,
+        simulated: false,
+      })
+      expect(await get(endpoint, token, body)).toMatchObject({ model: 'cloud' })
+      expect(
+        await db.get(
+          'SELECT channel,priority,cost,charged FROM dispatches d JOIN requests r ON d.ref=r.id WHERE model=?',
+          'cloud',
+        ),
+      ).toMatchObject({ channel: 'second', priority: 2, cost: 29, charged: 160 })
+      expect(calls).toEqual([base + '/models', base + '/chat/completions'])
+      expect(
+        JSON.stringify([
+          catalog,
+          list,
+          await db.all('SELECT * FROM config'),
+          await db.all('SELECT * FROM reviews'),
+          await db.all('SELECT * FROM audit'),
+        ]),
+      ).not.toMatch(/private-key|rotated-key/)
+      expect(JSON.stringify(list)).not.toMatch(/vendor|studio.example/)
+    } finally {
+      await close()
+    }
+  })
+  it('bills a connected image once and releases the hold if its credential cannot be opened', async () => {
+    let calls = 0
+    const { db, ownerLogin, operator, get, call, ledger, user, close } = await local({
+      providerKey: Buffer.alloc(32, 7),
+      providerTransport: async (url, init) => {
+        calls++
+        expect(url).toBe('https://studio.example.com/v1/images/generations')
+        expect(JSON.parse(String(init.body))).toMatchObject({
+          model: 'vendor/still',
+          prompt: 'tree',
+          output_format: 'png',
+          background: 'transparent',
+        })
+        return Response.json({
+          data: [
+            {
+              b64_json:
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            },
+          ],
+        })
+      },
+    })
+    try {
+      const path = '/api/staff/command'
+      const owner = await ownerLogin()
+      const reviewer = await operator(owner)
+      await get(path, owner, {
+        action: 'addChannel',
+        target: 'studio',
+        reason: 'New supplier',
+        values: {
+          name: 'Studio',
+          provider: 'Example',
+          protocols: ['image'],
+          parallel: 2,
+          budget: 50000000,
+        },
+        connection: { baseUrl: 'https://studio.example.com/v1/', apiKey: 'test-only' },
+      })
+      const { reviewId } = await get<{ reviewId: string }>(path, owner, {
+        action: 'publishModel',
+        target: 'still',
+        reason: 'Image generation',
+        values: {
+          name: 'Still',
+          version: 0,
+          simulated: 0,
+          enabled: 1,
+          premium: 0,
+          protocol: 'image',
+          budget: 50000000,
+          maxOutput: 1,
+          output: 40000,
+          routes: [{ channel: 'studio', upstream: 'vendor/still', costOut: 1300000 }],
+        },
+      })
+      await get(path, reviewer, { action: 'approve', target: reviewId, reason: 'Reviewed' })
+      const a = await user('canvas')
+      await db.set('live:' + a.id, 'yes')
+      await ledger.issue(a.id, 'bonus', 'bonus', 90000, null)
+      const { token } = await get<{ token: string }>('/api/member/gateway', a.token, {})
+      const list = await get<{ data: { id: string }[] }>('/v1/models', token)
+      expect(list.data.find((m) => m.id === 'still')).toMatchObject({
+        ready: true,
+        simulated: false,
+        image_capabilities: DEFAULT_IMAGE_CAPABILITIES,
+      })
+      const send = (id: string) =>
+        call(
+          '/v1/images/generations',
+          token,
+          { model: 'still', prompt: 'tree', size: 'auto', background: 'transparent' },
+          { 'idempotency-key': id },
+        )
+      const response = await send('first')
+      expect(response.status).toBe(200)
+      expect(response.headers.get('x-charged-micro-cny')).toBe('40000')
+      expect((await send('first')).status).toBe(409)
+      const stored = JSON.parse(await db.config('provider:studio'))
+      await db.set(
+        'provider:studio',
+        JSON.stringify({ ...stored, baseUrl: 'https://other.example.com/v1' }),
+      )
+      expect((await send('second')).status).toBe(502)
+      expect(calls).toBe(1)
+      expect(await ledger.member(a.id)).toMatchObject({ available: 50000, held: 0 })
+      expect(await db.all('SELECT state,charged,cost FROM requests ORDER BY rowid')).toEqual([
+        { state: 'settled', charged: 40000, cost: 1300000 },
+        { state: 'released', charged: 0, cost: 0 },
+      ])
+    } finally {
+      await close()
+    }
+  })
   it('lists only public chat metadata before desktop sign-in', async () => {
     const { db, get, close } = await local()
     try {

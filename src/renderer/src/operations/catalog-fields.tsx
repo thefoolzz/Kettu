@@ -222,6 +222,7 @@ export function PlanSummary({
         <ModelIcon model={modelName(rate)} />
         {modelName(rate)}
         <Tag value={rate.enabled ? 'enabled' : 'paused'} />
+        <Tag value={rate.simulated ? 'simulation' : 'liveRoute'} />
       </div>
       <Details
         pairs={[
@@ -266,6 +267,7 @@ export function PlanSummary({
                 </span>
                 <span className="text-(--text-secondary)">
                   {c?.provider} · {r.channel} · {costs(r, rate.protocol)}
+                  {c?.baseUrl && <span className="block wrap-anywhere">{c.baseUrl}</span>}
                 </span>
               </>
             )

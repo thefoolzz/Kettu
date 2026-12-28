@@ -1,5 +1,6 @@
 import { synthesis, recognition } from './speech'
-import { imageJob } from './image'
+import { DEFAULT_IMAGE_CAPABILITIES } from '@shared/generated-image'
+import { imageJob, openAIImages } from './image'
 import { check, Fault, int, key, object, uid } from './database'
 import type { Gateway } from './gateway'
 import { latestRates } from './ledger'
@@ -21,17 +22,19 @@ export async function mediaTool(
   const route = gateway.managed.get(model)
   const { ledger } = gateway
   const db = ledger.db
+  const rate = await db.one<Rate>(latestRates + ' AND model=?', model)
+  const connected = !!imageModel && rate?.protocol === 'image' && (await gateway.connected(rate))
   if (edit) check(imageModel && route?.image?.capabilities.edits)
-  if (imageModel) check(route?.image && route.rate.protocol === 'image', 'invalid')
-  check(route, 'configuration', 503)
+  if (imageModel) check(connected || (route?.image && route.rate.protocol === 'image'), 'invalid')
+  check(rate && (connected || route), 'configuration', 503)
   check((await db.config('live:' + user)) === 'yes', 'liveDenied', 403)
-  const rate = await db.get<Rate>(latestRates + ' AND model=?', model)
   check(!version || String(rate.version) === version, 'estimateChanged', 409)
-  check(rate.protocol === route.rate.protocol && !rate.simulated, 'protocol')
-  const image = imageModel && route.image ? imageJob(route.image, input, edit) : undefined
+  check((connected || rate.protocol === route?.rate.protocol) && !rate.simulated, 'protocol')
+  const adapter = connected ? openAIImages(model, DEFAULT_IMAGE_CAPABILITIES) : route?.image
+  const image = imageModel && adapter ? imageJob(adapter, input, edit) : undefined
   const { body, quantity } =
     image ?? (Buffer.isBuffer(input) ? recognition(input) : synthesis(input))
-  const { id } = await ledger.reserve(
+  const { id, dispatch } = await ledger.reserve(
     user,
     model,
     key(requestKey),
@@ -44,14 +47,19 @@ export async function mediaTool(
   let dispatched = false
   try {
     signal.throwIfAborted()
-    const headers = new Headers({ authorization: 'Bearer ' + route.secret })
+    const provider = connected ? await gateway.providers!.resolve('image', dispatch) : route!
+    const headers = new Headers({ authorization: 'Bearer ' + provider.secret })
     if (typeof body === 'string') headers.set('Content-Type', 'application/json')
+    const endpoint = edit ? new URL('edits', provider.endpoint).href : provider.endpoint
+    const sendRequest = connected ? gateway.providers!.send : transport
+    const payload = connected
+      ? JSON.stringify({ ...JSON.parse(String(body)), model: dispatch!.upstream })
+      : body
     dispatched = true
-    const endpoint = edit ? new URL('edits', route.endpoint).href : route.endpoint
-    const response = await transport(endpoint, {
+    const response = await sendRequest(endpoint, {
       method: 'POST',
       headers,
-      body,
+      body: payload,
       redirect: 'error',
       signal: AbortSignal.any([signal, AbortSignal.timeout(180000)]),
     })
@@ -90,8 +98,9 @@ export async function mediaTool(
       return ledger.resolve(id, { input: 0, output: 0, cached: 0, writes: 0 }, '', firstByte)
     })
     return { id, result, mime, charged }
-  } catch {
-    if (dispatched) await ledger.uncertain(id, 'upstream')
+  } catch (error) {
+    if (dispatched && !(error instanceof Fault && error.message === 'providerAddress'))
+      await ledger.uncertain(id, 'upstream')
     else await ledger.settle(id, null, 'upstream')
     throw new Fault('upstream', 502)
   }

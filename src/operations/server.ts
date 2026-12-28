@@ -5,10 +5,12 @@ import { join, extname } from 'node:path'
 import { once } from 'node:events'
 import { Access } from './access'
 import { DesktopAccount } from './desktop-account'
-import { memberModels } from './catalog'
+import { ProviderConnections, type ProviderTransport } from './provider-connections'
+import { memberCatalog, memberModels } from './catalog'
 import { mediaTool } from './media-tool'
 import { multipartEdit } from './image'
 import {
+  DEFAULT_IMAGE_CAPABILITIES,
   IMAGE_BODY_LIMIT,
   IMAGE_EDITS,
   IMAGE_EDIT_ROUTE,
@@ -99,6 +101,8 @@ export async function operationsServer(
   root: string,
   options: {
     saveInitialPassword: (password: string) => Promise<void>
+    providerKey?: Buffer
+    providerTransport?: ProviderTransport
     channels?: Channels
     managed?: ManagedRoutes
     gatewayOrigin?: string
@@ -116,8 +120,9 @@ export async function operationsServer(
   const ledger = new Ledger(db)
   const access = new Access(db)
   const desktop = new DesktopAccount(access, ledger)
-  const admin = new Operations(ledger, access)
-  const gateway = new Gateway(ledger, channels, transport, options.managed)
+  const providers = new ProviderConnections(db, options.providerKey, options.providerTransport)
+  const admin = new Operations(ledger, access, publicHost === '127.0.0.1' ? providers : undefined)
+  const gateway = new Gateway(ledger, channels, transport, options.managed, providers)
   await access.initialize(options.saveInitialPassword)
   if (publishRoutes) await gateway.initialize()
   await ledger.maintain()
@@ -193,6 +198,11 @@ export async function operationsServer(
       const actor = await access.staff(bearer)
       if (get && path === '/api/staff/data')
         return json(res, await admin.read(actor, url.searchParams))
+      if (post && path === '/api/staff/provider-models') {
+        check(actor.role === 'owner' || actor.role === 'operator', 'forbidden', 403)
+        limit('providerModels:' + actor.user, 30)
+        return json(res, await providers.models(body, signal))
+      }
       if (post && path === '/api/staff/password') {
         limit('password:' + actor.user, 10)
         await access.changePassword(bearer, body)
@@ -336,9 +346,10 @@ export async function operationsServer(
               requestKey: key(body.key),
               body:
                 rate.protocol === 'responses'
-                  ? { model, input: prompt, max_output_tokens: limit }
+                  ? { model, version: rate.version, input: prompt, max_output_tokens: limit }
                   : {
                       model,
+                      version: rate.version,
                       messages: [{ role: 'user', content: prompt }],
                       max_tokens: limit,
                     },
@@ -460,35 +471,45 @@ export async function operationsServer(
       }
       const body = post ? await read(req) : {}
       if (get && path === '/v1/models') {
-        const models = await memberModels(db)
-        const member = await ledger.member(user)
-        const live = (await db.config('live:' + user)) === 'yes'
+        const [{ models, connected: custom }, member, permission] = await Promise.all([
+          memberCatalog(db),
+          ledger.member(user),
+          db.config('live:' + user),
+        ])
+        const live = permission === 'yes'
         return json(res, {
           object: 'list',
           has_more: false,
           data: await Promise.all(
-            models.map(async (m) => ({
-              id: m.model,
-              type: 'model',
-              display_name: m.name ?? m.model,
-              image_capabilities: gateway.managed.get(m.model)?.image?.capabilities,
-              version: m.version,
-              ready:
-                m.ready &&
-                !member.locked &&
-                (!m.premium || member.memberUntil > db.now()) &&
-                (!!m.simulated ||
-                  (live &&
-                    (isTextModel(m.protocol)
-                      ? !!(await gateway.liveProvider(m.model, m.protocol))
-                      : gateway.managed.get(m.model)?.rate.protocol === m.protocol))),
-              max_output_tokens: m.maxOutput,
-              context_window: m.contextWindow ?? null,
-              simulated: !!m.simulated,
-              object: 'model',
-              owned_by: 'platform',
-              protocol: m.protocol,
-            })),
+            models.map(async (m) => {
+              const connected = providers.available && custom.has(m.model)
+              return {
+                id: m.model,
+                type: 'model',
+                display_name: m.name ?? m.model,
+                image_capabilities:
+                  connected && m.protocol === 'image'
+                    ? DEFAULT_IMAGE_CAPABILITIES
+                    : gateway.managed.get(m.model)?.image?.capabilities,
+                version: m.version,
+                ready:
+                  m.ready &&
+                  !member.locked &&
+                  (!m.premium || member.memberUntil > db.now()) &&
+                  (!!m.simulated ||
+                    (live &&
+                      (connected ||
+                        (isTextModel(m.protocol)
+                          ? !!(await gateway.liveProvider(m.model, m.protocol))
+                          : gateway.managed.get(m.model)?.rate.protocol === m.protocol)))),
+                max_output_tokens: m.maxOutput,
+                context_window: m.contextWindow ?? null,
+                simulated: !!m.simulated,
+                object: 'model',
+                owned_by: 'platform',
+                protocol: m.protocol,
+              }
+            }),
           ),
         })
       }

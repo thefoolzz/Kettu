@@ -1,3 +1,4 @@
+import { validUpstream } from './provider-connections'
 import { MAX_SALE_RATE } from '@shared/model-billing'
 import { chooseUpstream, costLimit } from '@shared/operations-routing'
 import {
@@ -44,8 +45,8 @@ export async function channels(db: Database): Promise<ChannelStatus[]> {
   return (
     await db.all<RawChannel & Pick<ChannelStatus, 'used' | 'active' | 'calls'>>(
       `
- SELECT c.*,COALESCE(s.used,0) used,COALESCE(s.active,0) active,COALESCE(s.calls,0) calls
- FROM channels c LEFT JOIN (
+ SELECT c.*,p.value::jsonb->>'baseUrl' "baseUrl",COALESCE(s.used,0) used,COALESCE(s.active,0) active,COALESCE(s.calls,0) calls
+ FROM channels c LEFT JOIN config p ON p.name='provider:'||c.id LEFT JOIN (
  SELECT d.channel,
  SUM(CASE WHEN r.state IN ('reserved','uncertain') THEN r."costLimit" ELSE r.cost END) used,
  COUNT(*) FILTER (WHERE r.state='reserved') active, COUNT(*) FILTER (WHERE r.at>=?) calls
@@ -97,7 +98,7 @@ export async function saveChannel(db: Database, c: Upstream) {
   )
 }
 
-export async function plan(db: Database, rate: Rate) {
+export async function plan(db: Database, rate: Pick<Rate, 'model' | 'version'>) {
   const row = await db.one<Plan>(
     'SELECT name,routes FROM modelPlans WHERE model=? AND version=?',
     rate.model,
@@ -133,12 +134,19 @@ export async function catalogRates(
   })
 }
 export async function memberModels(db: Database): Promise<UserSnapshot['models']> {
+  return (await memberCatalog(db)).models
+}
+export async function memberCatalog(db: Database) {
   const active = new Set(
     (await db.all<{ id: string }>('SELECT id FROM channels WHERE enabled=1')).map((c) => c.id),
   )
-  return (
-    await catalogRates(db, latestRates + ' AND enabled=1 ORDER BY simulated,model', true)
-  ).map((r) => ({
+  const rates = await catalogRates(
+    db,
+    latestRates + ' AND enabled=1 ORDER BY simulated,model',
+    true,
+  )
+  const connected = new Set(rates.filter((r) => r.routes?.[0]?.connected).map((r) => r.model))
+  const models = rates.map((r) => ({
     name: r.name,
     contextWindow: r.contextWindow,
     model: r.model,
@@ -155,6 +163,7 @@ export async function memberModels(db: Database): Promise<UserSnapshot['models']
     simulated: r.simulated,
     ready: !r.routes || r.routes.some((x) => active.has(x.channel)),
   }))
+  return { models, connected }
 }
 export function unitPrice(value: unknown, required = false, max = 1_000_000) {
   check(
@@ -194,15 +203,18 @@ export async function modelDraft(db: Database, model: string, body: Values): Pro
       channel = key(r.channel)
     check(!selected.has(channel), 'duplicateChannel')
     selected.add(channel)
-    const c = parseChannel(await db.get<RawChannel>('SELECT * FROM channels WHERE id=?', channel))
+    const c = parseChannel(
+      await db.get<RawChannel & { connected: boolean }>(
+        "SELECT c.*,p.name IS NOT NULL AS connected FROM channels c LEFT JOIN config p ON p.name='provider:'||c.id WHERE c.id=?",
+        channel,
+      ),
+    )
     check(c.protocols.includes(kind), 'incompatible')
     if (c.enabled) ready = true
     const upstream = str(r.upstream, 128)
-    check(
-      /^[a-zA-Z0-9][a-zA-Z0-9_./:-]*$/.test(upstream) && !upstream.includes('://'),
-      'invalidUpstream',
-    )
+    check(validUpstream(upstream), 'invalidUpstream')
     routes.push({
+      ...(c.connected ? { connected: true } : {}),
       channel,
       upstream,
       costIn: text ? unitPrice(r.costIn, true) : 0,
@@ -211,7 +223,16 @@ export async function modelDraft(db: Database, model: string, body: Values): Pro
       costWrite: text ? unitPrice(r.costWrite) : 0,
     })
   }
-  if (live) {
+  const connected = routes[0]!.connected === true
+  check(
+    routes.every((r) => !!r.connected === connected),
+    'mixedChannels',
+  )
+  if (connected) {
+    check(body.simulated === 0 && (text || kind === 'image'), 'mixedChannels')
+    check(!previous || live?.routes[0]?.connected, 'incompatible', 409)
+  } else check(!live?.routes[0]?.connected, 'mixedChannels')
+  if (live && !connected) {
     check(
       routes.length === live.routes.length &&
         routes.every(
@@ -231,7 +252,7 @@ export async function modelDraft(db: Database, model: string, body: Values): Pro
     version: previous?.version ?? 0,
     enabled,
     premium: int(body.premium, 0, 1),
-    simulated: previous?.simulated ?? 1,
+    simulated: connected ? 0 : (previous?.simulated ?? 1),
     budget: budget(body.budget),
     contextWindow:
       text && body.contextWindow != null ? int(body.contextWindow, 1, 100000000) : null,
@@ -245,7 +266,7 @@ export async function modelDraft(db: Database, model: string, body: Values): Pro
               ? 64000
               : live && kind === 'speech'
                 ? 10000
-                : live && kind === 'image'
+                : (live || connected) && kind === 'image'
                   ? 1
                   : mediaLimits[kind],
           ),

@@ -30,7 +30,7 @@ import { type Draft, type Submission } from './draft'
 import { AdminViews, type Go, type Page, type Route } from './admin-views'
 import { Alert, Loading, Tag } from './display'
 import { useWords } from './words'
-import { api } from './client'
+import { api, DiscoverModels } from './client'
 import './portal.css'
 
 const pages = {
@@ -462,6 +462,7 @@ function Console({ token, logout }: { token: string; logout: (changed?: boolean)
       {draft?.catalog ? (
         <CatalogEditor
           draft={draft}
+          canConnect={!!data?.canConnect}
           products={data?.products}
           submit={submit}
           close={() => open(null)}
@@ -482,12 +483,16 @@ export function App() {
   const [changed, setChanged] = useState(false)
   if (!token) return <SignIn start={start} changed={changed} />
   return (
-    <Console
-      token={token}
-      logout={(changed = false) => {
-        setChanged(changed)
-        start('')
-      }}
-    />
+    <DiscoverModels
+      value={(channel, protocol) => api('staff/provider-models', token, { channel, protocol })}
+    >
+      <Console
+        token={token}
+        logout={(changed = false) => {
+          setChanged(changed)
+          start('')
+        }}
+      />
+    </DiscoverModels>
   )
 }

@@ -1,3 +1,10 @@
+import { createContext } from 'react'
+import type { ModelProtocol } from '@shared/operations'
+
+export const DiscoverModels = createContext<
+  ((channel: string, protocol: ModelProtocol) => Promise<{ models: string[] }>) | null
+>(null)
+
 export async function api<T>(path: string, token: string, body?: object): Promise<T> {
   const response = await fetch('/api/' + path, {
     method: body ? 'POST' : 'GET',

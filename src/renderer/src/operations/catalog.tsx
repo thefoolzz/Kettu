@@ -16,7 +16,8 @@ import { ModelIcon } from './model-icon'
 import { PlanSummary, ChannelSummary } from './catalog-fields'
 import { RouteEstimate } from './route-estimate'
 import { ModelChanges } from './catalog-compare'
-import { freeCode, usedModelCodes } from './model-presets'
+import { ProviderModels } from './provider-models'
+import { freeCode, usedModelCodes, preset } from './model-presets'
 
 function List({
   labels,
@@ -150,7 +151,7 @@ export function Catalog({ data, open, preview, go, route }: Props) {
     catalog: { type: filter, query },
   }
   const current = data.models.find((m) => m.model === focus?.model)
-  const managed = !!current?.routes && !current.simulated
+  const managed = !!current?.routes && !current.simulated && !current.routes[0]?.connected
   const pending = data.catalogReviews.filter((r) => (r.kind === 'changeChannel') === routes)
   const waiting = pending.find((r) => r.target === (routes ? c?.id : focus?.model))
   const requests = pending.filter((r) => match(r.name ?? '', r.target, r.id))
@@ -320,7 +321,7 @@ export function Catalog({ data, open, preview, go, route }: Props) {
                 ids={filtered.map((c) => c.id)}
                 rows={filtered.map((c) => [
                   <span className="grid gap-1 font-medium">
-                    {channelName(c)}
+                    {channelName(c)} {c.baseUrl && <Tag value="liveRoute" />}
                     <span className="text-hint font-normal text-(--text-secondary)">{c.id}</span>
                   </span>,
                   c.provider,
@@ -422,6 +423,58 @@ export function Catalog({ data, open, preview, go, route }: Props) {
                     >
                       {t('viewCalls')} →
                     </Button>
+                    {c.baseUrl && (
+                      <div className="grid min-w-0 gap-3 rounded-xl border border-default p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Tag value="liveRoute" />
+                          {data.canConnect && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                open({
+                                  action: 'rotateProvider',
+                                  target: c.id,
+                                  catalog: { channel: c, channels },
+                                })
+                              }
+                            >
+                              {t('rotateProvider')}
+                            </Button>
+                          )}
+                        </div>
+                        <span className="text-control wrap-anywhere">{c.baseUrl}</span>
+                        {edit && (
+                          <ProviderModels
+                            key={c.id + c.version}
+                            channel={c}
+                            choose={(upstream, protocol) => {
+                              const rate = preset(protocol)
+                              const slug = upstream.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')
+                              add({
+                                ...rate,
+                                name: upstream.slice(0, 64),
+                                model: freeCode(existing, /^[a-z]/.test(slug) ? slug : 'm-' + slug),
+                                simulated: 0,
+                                maxOutput: protocol === 'image' ? 1 : rate.maxOutput,
+                                routes: [
+                                  {
+                                    channel: c.id,
+                                    connected: true,
+                                    upstream,
+                                    costIn: rate.costIn,
+                                    costOut: rate.costOut,
+                                    costCached: rate.costCached,
+                                    costWrite: rate.costWrite,
+                                  },
+                                ],
+                              })
+                            }}
+                          />
+                        )}
+                      </div>
+                    )}
                     <ChannelSummary channel={c} />
                     <div className="rounded-lg bg-muted p-3 text-control tabular-nums">
                       <p>
@@ -514,7 +567,7 @@ export function Catalog({ data, open, preview, go, route }: Props) {
                             onClick={() =>
                               add({
                                 ...focus,
-                                simulated: 1,
+                                simulated: focus.routes?.[0]?.connected ? 0 : 1,
                                 model: freeCode(existing, focus.model + '-copy'),
                                 name:
                                   (focus.name ?? focus.model).slice(0, 52) +

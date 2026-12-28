@@ -22,6 +22,7 @@ export type Draft = {
   summary?: string
 }
 export type Submission = {
+  connection?: { baseUrl?: string; apiKey: string }
   action: string
   target: string
   reason: string

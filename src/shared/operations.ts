@@ -72,6 +72,7 @@ export interface Rate {
 }
 export type Procurement = Pick<Rate, 'costIn' | 'costOut' | 'costCached' | 'costWrite'>
 export interface ModelRoute extends Procurement {
+  connected?: boolean
   channel: string
   upstream: string
 }
@@ -90,6 +91,7 @@ export interface Upstream {
   enabled: number
 }
 export interface ChannelStatus extends Upstream {
+  baseUrl?: string | null
   used: number
   active: number
   calls: number
@@ -261,6 +263,7 @@ export interface Report {
   at: number
 }
 export interface StaffData {
+  canConnect?: boolean
   actor: string
   role: StaffRole
   report: Report | Pick<Report, 'at' | 'pending'>

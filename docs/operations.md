@@ -194,7 +194,7 @@ and OpenAI Responses. Voice supports speech synthesis and transcription as agent
 2. Under **Supplier cost**, check the upstream IDs and unit costs. Use **Move up** to make the
    preferred route first. Channels must support the exact protocol. The same upstream ID may
    mean different things on different channels. A model can use up to 16 distinct channels.
-3. Use **Add channel** here or in **Upstream channels** to register another simulated supplier.
+3. Use **Add channel** here or in **Upstream channels** to register another channel.
    Enter a unique channel ID, name, supplier, supported protocols, daily cost cap and concurrency
    limit. Multiple channels may share a supplier. Adding one saves it immediately but does not
    publish a model. Its supplier and capabilities are fixed. Register another channel for changes
@@ -258,6 +258,38 @@ checks the next route only when a candidate is paused, at capacity or outside bu
 decision runs in the same transaction as the credit hold. Requests already sent are never
 replayed on another provider. An operator cannot see creator prompts in model routing.
 
+## Connect a live supplier
+
+Use one random 32-byte binary key file for services sharing the catalog. Place it in each
+service's private data directory as `provider-key` or set `KETTU_OPS_PROVIDER_KEY_FILE` to its
+path. For a fresh installation, generate it once with `openssl rand 32` under a private umask
+and transfer it over an authenticated channel. Keep a separate backup outside the database.
+Never overwrite the file when updating the service. Losing it makes saved credentials unreadable.
+The database and its snapshots hold the base address and an authenticated ciphertext bound to
+that channel and address. The service reads the file on startup. Without it, new connections
+are disabled and existing file-managed routes remain available.
+
+1. As an owner, open **Model routing > Upstream channels > Add channel** on the loopback
+   console. Enable **Connect a live provider**. This deployment accepts new keys and key
+   replacements only on the local listener. The LAN site uses plain HTTP.
+2. Choose only protocols supported by the provider. Enter a public HTTPS base URL including
+   its version path, for example `https://api.example.com/v1`, and the provider API key. The
+   service appends `/chat/completions`, `/responses`, `/messages` or `/images/generations`.
+   Use **Replace API key** on the same channel to rotate a key. Changing the destination
+   requires a new channel and a reviewed model mapping.
+3. Owners and model operators can choose **Fetch models** to check `GET /models` with the
+   selected protocol's authentication. This reads up to 2,000 unique IDs from a bounded
+   response without submitting a generation. The provider may list models for other protocols.
+   Confirm the protocol before using an ID. A provider without discovery can be mapped manually.
+4. Choose **Add model** next to an ID or select the channel in **Supplier cost**. Verify
+   the suggested prices and limits. Approval publishes the live mapping. Only members
+   already allowed to make live requests can use it. A model keeps its mode across edits.
+   All routes on a model must use the same mode. File-managed mappings remain fixed.
+5. Responses suppliers must support streaming. The gateway assembles a JSON response for
+   non-streaming callers. The image preset accepts one inline image per request with the
+   standard generation options. Use the image configuration file for custom capabilities
+   or edit support. Check **Model requests** for the selected channel and its cost.
+
 ## Model gateway
 
 From the [test client](#check-a-transaction), send `POST /api/member/gateway` with an empty JSON
@@ -281,7 +313,7 @@ for transcription. For narration, match quantity to the trimmed script length in
 { "model": "cover", "version": 1, "quantity": 2, "prompt": "Morning over the hills" }
 ```
 
-The catalog editor creates simulated models. Image and both voice capabilities return a metering
+For simulated models, image and both voice capabilities return a metering
 receipt immediately. Video returns HTTP 202 and settles after about eight seconds, even if the
 service restarts. The owning member can check a job with `GET /v1/media/jobs/{id}` or release its
 hold before the deadline with `POST /v1/media/jobs/{id}/cancel` and an empty JSON object.

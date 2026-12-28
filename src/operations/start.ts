@@ -53,8 +53,14 @@ async function start() {
       }
     })
   }
+  const providerKeyFile = env.KETTU_OPS_PROVIDER_KEY_FILE || join(data, 'provider-key')
+  const providerKey = await readFile(providerKeyFile).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT' || env.KETTU_OPS_PROVIDER_KEY_FILE) throw error
+    return undefined
+  })
   const { server } = await operationsServer(db, site, {
     channels,
+    providerKey,
     managed: await managedRoutes(env),
     gatewayOrigin:
       env.KETTU_OPS_ENV === 'local' && env.KETTU_OPS_GATEWAY_ORIGIN
