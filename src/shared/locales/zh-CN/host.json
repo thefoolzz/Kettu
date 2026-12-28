@@ -2065,6 +2065,8 @@
     "threadsFull": "{{id}} 已有 {{count}} 条评论，不能再添加",
     "commentsFull": "评论 {{thread}} 已满 {{count}} 条，不能再回复",
     "changedSince": "{{id}} 已是版本 {{head}}，自版本 {{base}} 起 {{changed}} 有改动",
+    "pictureChanged": "画框已更改或锁定，请重新打开后编辑当前图片。",
+    "pictureLimit": "画布将超出大小限制，请减少图片数量或缩小图片。",
     "canvasInvalid": "{{id}} 的 {{file}} 无效：{{reason}}",
     "canvasUnsaved": "{{id}} 上用户最新的改动还没能保存，所以没有写入新的内容。Kettu 会继续尝试保存，请稍后再试。",
     "canvasUnsavedRefused": "{{id}} 上用户最新的改动无法保存，所以没有写入新的内容。请先按画布上的提示处理，再试一次。",

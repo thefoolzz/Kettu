@@ -1,5 +1,6 @@
 import {
   type Fields,
+  bytes,
   fields,
   optionalFlag,
   none,
@@ -26,7 +27,9 @@ import {
   htmlPath,
   offset,
 } from '../artifacts'
-import { artifactPathProblem } from '@shared/artifact-files'
+import { artifactPathProblem, DISK_FILE_BYTES, VERSION_BYTES } from '@shared/artifact-files'
+import { PICTURE_BATCH } from '@shared/artifact-pictures'
+import { checkedPng } from '../../artifacts/picture-input'
 import { invalidParams } from '../../errors'
 import { longer, ARTIFACT_TITLE_CHARS, ARTIFACT_ID } from '@shared/artifacts'
 import { t } from '../../i18n'
@@ -36,7 +39,7 @@ import { checkedStyle, EDIT_TEXT_CHARS } from '@shared/artifact-runtime/page-mes
 import { parseArtifactPosition } from '@shared/artifact-positions'
 import { PARAMS_MAX, type ParamValue } from '@shared/artifact-params'
 import { EDITS_STATES, isEditsClient } from '@shared/artifact-edits'
-import { type CanvasOp, parseCanvasOps, CanvasError } from '@shared/canvas-doc'
+import { type CanvasOp, parseCanvasOps, CanvasError, NAME_CHARS } from '@shared/canvas-doc'
 import { EXPORT_FORMATS, type ArtifactExportFormat } from '@shared/artifact-types'
 import { SHEET_LIMITS, type SheetResults } from '@shared/artifact-sheet'
 import {
@@ -77,6 +80,16 @@ function editsClient(o: Fields): { client?: string } {
 const MAX_DIAGRAM_PNG_BASE64 = 8_000_000
 const MAX_DIAGRAM_SVG_CHARS = 2_000_000
 const MAX_DIAGRAMS_TOTAL_CHARS = 32_000_000
+
+function canvasPng(input: Fields): ArrayBuffer {
+  return checkedPng(bytes(input, 'png', DISK_FILE_BYTES))
+}
+
+function canvasKey(o: Fields, field: string): string {
+  const key = string(o, field, 64)
+  if (!/^[A-Za-z0-9_-]+$/.test(key)) throw invalidParams(`Invalid ${field} id`)
+  return key
+}
 
 function checkedDiagramPictures(value: unknown): DiagramExportPictures {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -145,6 +158,40 @@ function checkedDiagramPictures(value: unknown): DiagramExportPictures {
 export function artifactsValidators(platform: Platform): ValidatorsOf<'artifacts'> {
   const { artifact } = requestShapes(platform)
   return {
+    'artifacts.writePictures': (params) => {
+      const o = fields(params)
+      if (o.op === 'replace') {
+        const hash = string(o, 'hash', 64)
+        if (!/^[0-9a-f]{64}$/.test(hash)) throw invalidParams('Invalid picture hash')
+        return {
+          op: 'replace',
+          id: artifactId(o),
+          frame: canvasKey(o, 'frame'),
+          version: version(o, 'version'),
+          hash,
+          png: canvasPng(o),
+        }
+      }
+      if (!Array.isArray(o.pictures) || !o.pictures.length || o.pictures.length > PICTURE_BATCH) {
+        throw invalidParams('Invalid picture count')
+      }
+      let total = 0
+      const pictures = Array.from(o.pictures, (value: unknown) => {
+        const item = fields(value)
+        const name = string(item, 'name', NAME_CHARS).trim()
+        const png = canvasPng(item)
+        total += png.byteLength
+        if (!name || total > VERSION_BYTES) throw invalidParams('Invalid picture batch')
+        return { name, png }
+      })
+      if (o.op === 'append') {
+        return { op: 'append', id: artifactId(o), canvas: canvasKey(o, 'canvas'), pictures }
+      }
+      if (o.op !== 'create') throw invalidParams('Unknown picture write')
+      const title = string(o, 'title', ARTIFACT_TITLE_CHARS).trim()
+      if (!title) throw invalidParams(t('validate.artifactTitle', { max: ARTIFACT_TITLE_CHARS }))
+      return { op: 'create', sessionId: sessionId(o), title, pictures }
+    },
     'artifacts.list': (params) => {
       const o = params === undefined || params === null ? {} : fields(params)
       const deleted = optionalFlag(o, 'deleted')

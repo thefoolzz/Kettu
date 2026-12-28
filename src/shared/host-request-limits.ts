@@ -715,6 +715,7 @@ export const HOST_REQUEST_LIMITS: Readonly<Record<HostMethod, number | null>> = 
   'artifacts.editCommentMessage': HOST_MS,
   'artifacts.editElement': AGENT_MS,
   'artifacts.writeDiagram': AGENT_MS,
+  'artifacts.writePictures': AGENT_MS,
   'artifacts.view': HOST_MS,
   'artifacts.seen': HOST_MS,
   'artifacts.position': HOST_MS,

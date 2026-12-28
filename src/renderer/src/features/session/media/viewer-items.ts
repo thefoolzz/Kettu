@@ -14,6 +14,15 @@ const markdown = parser.configure(GFM)
 type SyntaxNode = ReturnType<typeof markdown.parse>['topNode']
 
 export type ViewerSource =
+  | {
+      kind: 'picture'
+      id: string
+      version: number
+      path: string
+      frame: string
+      hash: string
+      readOnly: boolean
+    }
   | { kind: 'file'; path: string } // a file the thread names, shown through its grant
   | { kind: 'grant'; grant: MediaGrant } // an already-granted media URL (e.g. Bot space preview)
   // base64 the thread carries
@@ -245,7 +254,7 @@ const refItems = (entryId: string, refs: ContentRef[]) =>
 
 const refsOf = (content: UserContent[]) => content.flatMap((c) => (c.type === 'ref' ? [c.ref] : []))
 
-function entryItems(entry: ThreadEntry, workspaceRoot?: string | null): ViewerItem[] {
+export function entryItems(entry: ThreadEntry, workspaceRoot?: string | null): ViewerItem[] {
   switch (entry.kind) {
     case 'user': {
       // The attachments show above the bubble, its pictures after its text.

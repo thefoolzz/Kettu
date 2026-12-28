@@ -179,7 +179,7 @@ export function useBarFit(state: {
     const [left, modes, right] = ['left', 'modes', 'right'].map((part) =>
       el?.querySelector<HTMLElement>(`:scope > [data-bar="${part}"]`),
     )
-    if (!el || !marks || !left || !modes || !right || el.clientWidth === 0) return
+    if (!el || !marks || !left || !right || el.clientWidth === 0) return
     const said = new Map<string, number>()
     for (const mark of marks.querySelectorAll<HTMLElement>('[data-key]')) {
       said.set(mark.dataset.key!, mark.getBoundingClientRect().width)
@@ -233,18 +233,19 @@ export function useBarFit(state: {
     const arrow = menu ? 8 + 12 : 0
     // The modes as they stand, their chosen word given back while it is away.
     const word = 6 + of(`mode-${mode}`)
-    const modesNow =
-      modes.offsetWidth + (wide || modes.querySelector('[data-word]') ? 0 : even(word))
+    const modesNow = modes
+      ? modes.offsetWidth + (wide || modes.querySelector('[data-word]') ? 0 : even(word))
+      : 0
     const next = fitBar({
       room: el.clientWidth,
       gap: parseFloat(getComputedStyle(el).columnGap) || 0,
-      modes: modesNow + (wide ? 0 : even(widest('mode-') - of(`mode-${mode}`))),
+      modes: modesNow + (wide || !modes ? 0 : even(widest('mode-') - of(`mode-${mode}`))),
       centred: !tight,
       rightWords: wide ? rightWords + gaps : null,
       rightIcons: rightIcons + gaps,
       // As wide as the longest makes them, so they give back the longest too, and to each side half
       // of it while they stand in the middle.
-      modeWord: wide ? 0 : (6 + widest('mode-')) / (tight ? 1 : 2),
+      modeWord: wide || !modes ? 0 : (6 + widest('mode-')) / (tight ? 1 : 2),
       fixed,
       back: back ? control + GAP : 0,
       of: of('versionOnly') > 0 ? versionPx - even(12 + of('versionOnly')) : 0,

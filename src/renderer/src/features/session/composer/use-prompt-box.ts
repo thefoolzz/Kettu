@@ -561,11 +561,17 @@ export function usePromptBox({
     [draft, disabled, addPicture],
   )
 
+  // A second image tool can replace its own untouched suggestion. Any typing belongs to the user.
+  const picturePrompt = useRef<{ draft: string; before: string; after: string } | null>(null)
   /** Adds `added` after what the box holds, on lines of its own. */
   const addText = useCallback(
-    (added: string) => {
+    (added: string, fromPicture = false) => {
       const current = editor.current?.text() ?? source.text
-      const next = appendComposerText(current, added)
+      const last = picturePrompt.current
+      const before =
+        fromPicture && last?.draft === draft && current === last.after ? last.before : current
+      const next = appendComposerText(before, added)
+      picturePrompt.current = fromPicture ? { draft, before, after: next } : null
       source.set(next, null)
       writeDraft(draft, next)
       editor.current?.setText(next)
@@ -737,6 +743,7 @@ export function usePromptBox({
           if (event.focus) editor.current?.focus()
         }
         if (event.kind === 'send-arrived' && event.draft === draft) {
+          picturePrompt.current = null
           setPendingSendState(null)
           setError(null)
         }
@@ -756,7 +763,7 @@ export function usePromptBox({
               : focused.current)
         ) {
           closeHistory()
-          addText(event.text)
+          addText(event.text, event.picturePrompt)
         }
         if (
           event.kind === 'quote-into-composer' &&

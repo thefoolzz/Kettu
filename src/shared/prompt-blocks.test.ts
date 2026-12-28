@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { ATTACHED_ARTIFACT_HEADERS, splitPrompt, startsWithCommand } from './prompt-blocks'
+import {
+  ATTACHED_ARTIFACT_HEADERS,
+  SELECTED_IMAGES_HEADER,
+  splitPrompt,
+  startsWithCommand,
+  stripSelectedImagesBlock,
+} from './prompt-blocks'
 
 describe('splitPrompt', () => {
   it('keeps the command and what the user added from elsewhere apart from their own words', () => {
@@ -29,5 +35,14 @@ describe('splitPrompt', () => {
   it('takes a path for no command', () => {
     expect(startsWithCommand('/tmp/a is full')).toBe(false)
     expect(startsWithCommand('  /clear')).toBe(true)
+  })
+
+  it('hides only a complete selected-image data block from the visible prompt', () => {
+    const mark = 'kettu-data-0123456789abcdef'
+    const block = `${SELECTED_IMAGES_HEADER}\n${mark}\n- "photo.png"\n${mark}`
+    expect(stripSelectedImagesBlock(`Erase this item.\n\n${block}`)).toBe('Erase this item.')
+    expect(stripSelectedImagesBlock(`The label is "${SELECTED_IMAGES_HEADER}"`)).toBe(
+      `The label is "${SELECTED_IMAGES_HEADER}"`,
+    )
   })
 })

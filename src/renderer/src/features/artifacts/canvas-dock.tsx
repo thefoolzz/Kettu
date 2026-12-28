@@ -1,7 +1,8 @@
 // The floating controls and dock of the canvas editor: the bottom tools in View and Edit mode,
 // zoom menu, single-frame action row, multi-selection floating bar, and agent writing flag.
 
-import type { ReactNode } from 'react'
+import type { DockTool } from './viewer-dock'
+import { useState, type ReactNode } from 'react'
 import {
   AiMagicIcon,
   ArrowDown01Icon,
@@ -10,9 +11,11 @@ import {
   ArrowRight01Icon,
   Delete02Icon,
   Download04Icon,
+  DrawingModeIcon,
   GridViewIcon,
   Link01Icon,
   MoreHorizontalIcon,
+  PencilEdit01Icon,
   PlayIcon,
   PlusSignIcon,
   Redo02Icon,
@@ -23,7 +26,7 @@ import {
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import { artifactLink } from '@shared/artifact-links'
-import type { Box, CanvasPage } from '@shared/canvas-doc'
+import { NAME_CHARS, type Box, type CanvasPage } from '@shared/canvas-doc'
 import { Dropdown, Icon, type MenuItem } from '@renderer/components/affect/app-shell'
 import { Kbd } from '@renderer/components/ui/kbd'
 import { toast } from '@renderer/components/ui/toast'
@@ -48,6 +51,7 @@ export interface DocPageActions {
   download: ((page: CanvasPage) => void) | null
   present: (page: CanvasPage) => void
   handOff: (ids: string[]) => void
+  picture?: { inline: boolean; edit: () => void; reference: MenuItem; toChat: (() => void) | null }
 }
 
 /** The bar over frames selected together: count, Tidy in Edit mode, and Ask. */
@@ -101,20 +105,43 @@ export function FrameBar({
           : `calc(${box.y}px - 30px * var(--unscale))`,
       }}
     >
-      <span className="k-ce-fbar__count">{t('frame.count', { count: frames.length })}</span>
+      <span className="k-ce-fbar__count">
+        {t(actions.picture ? 'pictures.count' : 'frame.count', { count: frames.length })}
+      </span>
       {editMode && !readOnly && onTidy && (
         <BarAct label={t('canvas.arrange.tidy')} icon={GridViewIcon} onClick={onTidy}>
           {t('canvas.arrange.tidy')}
         </BarAct>
       )}
-      {!readOnly && (
-        <BarAct
-          label={askLabel}
-          icon={SparklesIcon}
-          onClick={() => actions.handOff(frames.map((f) => f.id))}
-        >
-          {askWords}
-        </BarAct>
+      {actions.picture ? (
+        <>
+          <BarAct
+            label={t('pictures.editShort')}
+            icon={DrawingModeIcon}
+            onClick={actions.picture.edit}
+          >
+            {t('pictures.editShort')}
+          </BarAct>
+          {actions.picture.toChat && (
+            <BarAct
+              label={t('pictures.toChat')}
+              icon={AiMagicIcon}
+              onClick={actions.picture.toChat}
+            >
+              {t('pictures.toChat')}
+            </BarAct>
+          )}
+        </>
+      ) : (
+        !readOnly && (
+          <BarAct
+            label={askLabel}
+            icon={SparklesIcon}
+            onClick={() => actions.handOff(frames.map((f) => f.id))}
+          >
+            {askWords}
+          </BarAct>
+        )
       )}
     </div>
   )
@@ -134,6 +161,7 @@ export function FrameActs({
   onRetry,
   onOpen,
   onTweak,
+  onRename,
   onDelete,
 }: {
   artifactId: string
@@ -146,6 +174,7 @@ export function FrameActs({
   onRetry: (() => void) | null
   onOpen: () => void
   onTweak: () => void
+  onRename: (name: string) => void
   onDelete?: () => void
 }) {
   const { t } = useTranslation('artifacts')
@@ -154,17 +183,60 @@ export function FrameActs({
       toast(t('frame.linkCopied', { name: frame.name })),
     )
   }
+  const { picture } = actions
+  const [renaming, setRenaming] = useState(false)
+  if (renaming && picture && !readOnly && !frame.locked) {
+    return (
+      <input
+        className="k-ce-rename"
+        aria-label={t('dialog.rename')}
+        defaultValue={frame.name}
+        maxLength={NAME_CHARS}
+        autoFocus
+        onFocus={(event) => event.currentTarget.select()}
+        onBlur={(event) => {
+          setRenaming(false)
+          onRename(event.currentTarget.value)
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return
+          if (event.key !== 'Enter' && event.key !== 'Escape') return
+          event.preventDefault()
+          event.stopPropagation()
+          if (event.key === 'Escape') event.currentTarget.value = frame.name
+          event.currentTarget.blur()
+        }}
+      />
+    )
+  }
   const more: MenuItem[] = [
+    ...(picture
+      ? [
+          { label: t('frame.open'), onSelect: onOpen },
+          ...(!frame.locked
+            ? [
+                {
+                  label: t('menu.rename'),
+                  icon: PencilEdit01Icon,
+                  onSelect: () => setRenaming(true),
+                },
+              ]
+            : []),
+          ...(!picture.inline ? [picture.reference] : []),
+          ...(picture.toChat ? [{ label: t('pictures.toChat'), onSelect: picture.toChat }] : []),
+          { label: t('frame.copyLink'), icon: Link01Icon, divider: true, onSelect: copyLink },
+        ]
+      : []),
     ...(onRetry
       ? [{ label: t('viewer.retry'), icon: ArrowReloadHorizontalIcon, onSelect: onRetry }]
       : []),
-    ...(editMode && !readOnly
+    ...((editMode || picture) && !readOnly
       ? [{ label: t('canvas.presentFrom'), icon: PlayIcon, onSelect: () => actions.present(frame) }]
       : []),
-    ...(!readOnly
+    ...(!picture && !readOnly
       ? [{ label: t('frame.ask'), icon: AiMagicIcon, onSelect: () => actions.handOff([frame.id]) }]
       : []),
-    ...(!readOnly && !editMode && tweaks
+    ...(!picture && !readOnly && !editMode && tweaks
       ? [{ label: t('board.page.tweak'), icon: SlidersHorizontalIcon, onSelect: onTweak }]
       : []),
     ...(actions.download
@@ -191,19 +263,23 @@ export function FrameActs({
   ]
   return (
     <span className="k-ce-acts" onPointerDown={(event) => event.stopPropagation()}>
-      <button
-        type="button"
-        className="k-ce-acts__btn"
-        data-primary=""
-        title={t('frame.open')}
-        onClick={onOpen}
-      >
-        {t('frame.open')}
-        <kbd className="k-ce-acts__kbd" aria-hidden>
-          ↵
-        </kbd>
-      </button>
-      {editMode && !readOnly ? (
+      {!picture?.inline && (
+        <button
+          type="button"
+          className="k-ce-acts__btn"
+          data-primary=""
+          title={t(picture ? 'pictures.edit' : 'frame.open')}
+          onClick={picture?.edit ?? onOpen}
+        >
+          {t(picture ? 'pictures.editShort' : 'frame.open')}
+          {!picture && (
+            <kbd className="k-ce-acts__kbd" aria-hidden>
+              ↵
+            </kbd>
+          )}
+        </button>
+      )}
+      {!picture && editMode && !readOnly ? (
         <button
           type="button"
           className="k-ce-acts__btn"
@@ -214,25 +290,29 @@ export function FrameActs({
           <HugeiconsIcon icon={SlidersHorizontalIcon} size={16} strokeWidth={1.9} />
         </button>
       ) : (
+        !picture && (
+          <button
+            type="button"
+            className="k-ce-acts__btn"
+            aria-label={t('canvas.presentFrom')}
+            title={t('canvas.presentFrom')}
+            onClick={() => actions.present(frame)}
+          >
+            <HugeiconsIcon icon={PlayIcon} size={16} strokeWidth={1.9} />
+          </button>
+        )
+      )}
+      {!picture && (
         <button
           type="button"
           className="k-ce-acts__btn"
-          aria-label={t('canvas.presentFrom')}
-          title={t('canvas.presentFrom')}
-          onClick={() => actions.present(frame)}
+          aria-label={t('frame.copyLink')}
+          title={t('frame.copyLink')}
+          onClick={copyLink}
         >
-          <HugeiconsIcon icon={PlayIcon} size={16} strokeWidth={1.9} />
+          <HugeiconsIcon icon={Link01Icon} size={16} strokeWidth={1.9} />
         </button>
       )}
-      <button
-        type="button"
-        className="k-ce-acts__btn"
-        aria-label={t('frame.copyLink')}
-        title={t('frame.copyLink')}
-        onClick={copyLink}
-      >
-        <HugeiconsIcon icon={Link01Icon} size={16} strokeWidth={1.9} />
-      </button>
       {more.length > 0 && (
         <Dropdown
           side="bottom"
@@ -299,6 +379,7 @@ export interface CanvasArrangeDock {
 
 /** The tools under a canvas: arrange tools in Edit mode, or frame pager and tweaks in View mode. */
 export function CanvasTools({
+  pictures,
   opened,
   frames,
   arrange,
@@ -306,6 +387,7 @@ export function CanvasTools({
   compare,
   ask,
 }: {
+  pictures: DockTool[] | null
   opened: {
     where: string
     projected: boolean
@@ -331,6 +413,8 @@ export function CanvasTools({
   const undoLabel = `${t('board.undo')} ${undoShortcut}`
   const redoLabel = `${t('board.redo')} ${redoShortcut}`
   const propsLabel = tweaks?.label ?? t('board.top.tweaks')
+
+  if (pictures) return <ViewerDock ask={null} tools={pictures} />
 
   return (
     <ViewerDock

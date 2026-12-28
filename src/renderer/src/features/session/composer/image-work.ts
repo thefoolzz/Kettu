@@ -2,10 +2,9 @@ import type { PrepareImageOptions } from '@shared/image-thumbnail'
 import { i18n } from '@renderer/lib/i18n'
 import ImageWorker from './image-worker?worker'
 
-export interface ImageJob {
+export interface ImageJob extends PrepareImageOptions {
   id: number
   blob: Blob
-  preserveAnimated?: boolean
 }
 
 export interface PreparedImage {
@@ -138,13 +137,7 @@ export function prepareImage(
     }
 
     pending.set(id, { resolve, reject })
-    const job: ImageJob = {
-      id,
-      blob,
-      ...(options.preserveAnimated !== undefined
-        ? { preserveAnimated: options.preserveAnimated }
-        : {}),
-    }
+    const job: ImageJob = { ...options, id, blob }
 
     try {
       instance.postMessage(job)

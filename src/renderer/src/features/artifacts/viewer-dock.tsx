@@ -22,10 +22,8 @@ import { useTranslation } from 'react-i18next'
 import { fitTools } from '@shared/artifact-dock-fit'
 import { Dropdown, Icon, type MenuItem } from '@renderer/components/affect/app-shell'
 import { ViewerSlot } from './viewer-shell'
-import { DockAfterContext, EDGE, useShell } from './viewer-shell-context'
+import { DockAfterContext, dockWidth, useShell } from './viewer-shell-context'
 
-/** The gap kept between the tools and the zoom beside them. */
-const ZOOM_GAP = 8
 /** A hairline between two groups, with its margins and the gap after it. */
 const RULE = 10
 
@@ -37,6 +35,8 @@ export interface DockTool {
   node: ReactNode
   /** One button in its place, tried before anything folds away. */
   compact?: ReactNode
+  /** Keep primary actions on the dock when even the compact labels no longer fit. */
+  iconOnly?: ReactNode
   /** The same as items of the menu it folds into; a tool without them always stays. */
   more?: MenuItem[]
 }
@@ -67,7 +67,7 @@ export function ViewerDock({
   const commentDock = useContext(DockAfterContext)
   const inCommentMode = commentDock?.mode === 'comment'
   const commentHasDrafts = inCommentMode && commentDock.hasDrafts
-  const trailing = after ?? commentDock?.control ?? null
+  const trailing = after ?? (commentDock?.hasDrafts ? commentDock.control : null)
   const { tier, width, targets } = useShell()
   const rawTools = tools.filter((tool): tool is DockTool => !!tool)
   const kind = commentDock?.kind
@@ -97,11 +97,14 @@ export function ViewerDock({
   const row = useRef<HTMLDivElement>(null)
   const widths = useRef(new Map<string, number>())
   const [folded, setFolded] = useState<readonly string[]>([])
+  const [icons, setIcons] = useState<readonly string[]>([])
   const [compact, setCompact] = useState(false)
   const zoom = targets.zoom
   const groups = new Set(all.map((tool) => tool.group)).size
   const ids = all
-    .map((tool) => `${tool.id}${tool.compact ? '~' : ''}${tool.more ? '' : '!'}`)
+    .map(
+      (tool) => `${tool.id}${tool.iconOnly ? '^' : tool.compact ? '~' : ''}${tool.more ? '' : '!'}`,
+    )
     .join(' ')
 
   useLayoutEffect(() => {
@@ -113,36 +116,46 @@ export function ViewerDock({
       for (const child of el.children) {
         const piece = child as HTMLElement
         const id = piece.dataset.tool
-        if (piece.offsetWidth === 0) continue
+        if (piece.offsetWidth === 0 || piece.dataset.iconOnly) continue
         if (id) widths.current.set(piece.dataset.compact ? `${id}~` : id, piece.offsetWidth)
         else if (piece.dataset.fixed !== undefined) rest += piece.offsetWidth
       }
-      const side = zoom && zoom.offsetWidth > 0 ? zoom.offsetWidth + ZOOM_GAP : 0
       const button = el.offsetHeight - 8
+      const minimal: string[] = []
+      const keys = ids.split(' ').filter(Boolean)
       const fold = (small: boolean): string[] =>
         fitTools({
-          tools: ids
-            .split(' ')
-            .filter(Boolean)
-            .map((key) => {
-              const id = key.replace(/[~!]/g, '')
-              const known = widths.current
-              return {
-                id,
-                width:
-                  small && key.includes('~')
-                    ? (known.get(`${id}~`) ?? button)
-                    : (known.get(id) ?? 0),
-                stays: key.endsWith('!'),
-              }
-            }),
-          room: width - 2 * (EDGE + side),
+          tools: keys.map((key) => {
+            const id = key.replace(/[~!^]/g, '')
+            const known = widths.current
+            return {
+              id,
+              width: minimal.includes(id)
+                ? button
+                : small && /[~^]/.test(key)
+                  ? (known.get(`${id}~`) ?? button)
+                  : (known.get(id) ?? 0),
+              stays: key.endsWith('!'),
+            }
+          }),
+          room: dockWidth(width, zoom?.offsetWidth ?? 0),
           rest: rest + groups * RULE + 8,
           more: el.offsetHeight + 16,
         })
       const whole = fold(false)
-      const small = whole.length > 0 && ids.includes('~')
-      const next = small ? fold(true) : whole
+      const small = whole.length > 0 && /[~^]/.test(ids)
+      let next = small ? fold(true) : whole
+      // Prefer words for the first tools. Only drop a label if it buys real space.
+      if (small && ids.includes('^')) {
+        for (const key of keys.toReversed()) {
+          if (!next.length) break
+          const id = key.split('^')[0]!
+          if (!key.includes('^') || (widths.current.get(`${id}~`) ?? 0) <= button) continue
+          minimal.push(id)
+          next = fold(true)
+        }
+      }
+      setIcons((was) => (was.join(' ') === minimal.join(' ') ? was : minimal))
       setCompact(small)
       setFolded((was) => (was.join(' ') === next.join(' ') ? was : next))
     }
@@ -183,11 +196,16 @@ export function ViewerDock({
               {rule && <DockRule />}
               <span
                 data-tool={tool.id}
+                data-icon-only={icons.includes(tool.id) || undefined}
                 data-compact={(compact && !!tool.compact) || undefined}
                 className="avs-dock__tool"
                 hidden={hidden}
               >
-                {compact && tool.compact ? tool.compact : tool.node}
+                {icons.includes(tool.id) && tool.iconOnly
+                  ? tool.iconOnly
+                  : compact && tool.compact
+                    ? tool.compact
+                    : tool.node}
               </span>
             </Fragment>
           )

@@ -468,6 +468,14 @@ describe('what a tool may not be used for', () => {
   it('is reading files without the permission for files', async () => {
     const { call, runs } = setup()
     const files = [{ path: 'a.txt', source: 'secrets.txt' }]
+    await expect(
+      call(['artifacts'], 'create_artifact', { pictures: [{ name: 'Test', source: 'test.png' }] }),
+    ).rejects.toThrow('files.read')
+    await expect(
+      call(['artifacts', 'files.read'], 'create_artifact', {
+        pictures: [{ name: 'Test', generated: 1 }],
+      }),
+    ).rejects.toThrow('generated')
     await expect(call(['artifacts'], 'create_artifact', { files })).rejects.toThrow('files.read')
     await call(['artifacts'], 'create_artifact', { files: [{ path: 'a', content: 'x' }] })
     await call(['artifacts', 'files.read'], 'create_artifact', { files })

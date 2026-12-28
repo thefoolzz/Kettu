@@ -160,6 +160,10 @@ export interface PrepareImageOptions {
    * for inline-only surfaces such as side-chat.
    */
   preserveAnimated?: boolean
+  /** A smaller transport allowance for a static image within a batch. */
+  maxBytes?: number
+  /** Keep an annotation layer at the same scale as its picture. */
+  maxSide?: number
 }
 
 export interface PreparedImagePayload {
@@ -240,7 +244,9 @@ export async function prepareImageBlob<
     }
 
     const mimeType = gifHeader ? 'image/gif' : blob.type.toLowerCase()
-    const tooLarge = Math.max(width, height) > IMAGE_SIDE || blob.size > IMAGE_BYTES
+    const maxBytes = Math.min(options.maxBytes ?? IMAGE_BYTES, IMAGE_BYTES)
+    const maxSide = Math.min(options.maxSide ?? IMAGE_SIDE, IMAGE_SIDE)
+    const tooLarge = Math.max(width, height) > maxSide || blob.size > maxBytes
     if (!tooLarge && MODEL_IMAGE_TYPES.includes(mimeType)) {
       return {
         thumb,
@@ -253,12 +259,11 @@ export async function prepareImageBlob<
       }
     }
 
-    // Too large for every model, or a type no model takes: re-encoded, transparency kept. A PNG
-    // can still be over the limit at 2000 px, so it gets smaller until it fits.
-    let canvas = drawStepped<TSource, TCanvas>(bitmap, IMAGE_SIDE, deps.createCanvas)
+    // Preserve transparency, shrinking only if the re-encoded image still exceeds the budget.
+    let canvas = drawStepped<TSource, TCanvas>(bitmap, maxSide, deps.createCanvas)
     const type = deps.hasTransparency(canvas) ? 'image/png' : 'image/jpeg'
     let out = await canvas.convertToBlob({ type, quality: 0.9 })
-    while (out.size > IMAGE_BYTES) {
+    while (out.size > maxBytes) {
       const side = Math.floor(Math.max(canvas.width, canvas.height) * 0.8)
       if (side < THUMB_SIDE) {
         throw new ImageTooLargeError(`Still ${out.size} bytes at ${canvas.width} px`)

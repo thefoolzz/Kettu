@@ -1,3 +1,4 @@
+import type { CanvasAgent } from './canvas-editor'
 // Renderer-side helpers for arranging frames on a canvas page: preset definitions with icons,
 // dropdown menu items, and imperative snap-guide rendering.
 
@@ -9,7 +10,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import type { IconSvgElement } from '@hugeicons/react'
 import type { TFunction } from 'i18next'
-import type { Box } from '@shared/canvas-doc'
+import type { Box, CanvasPage } from '@shared/canvas-doc'
 import type { SnapGuide } from '@shared/space-geometry'
 import type { MenuItem } from '@renderer/components/affect/app-shell'
 import type { Camera } from './camera'
@@ -133,5 +134,46 @@ export function renderGuides(host: HTMLElement | null, guides: readonly SnapGuid
       el.style.width = `${Math.max(0, g.to - g.from)}px`
       el.style.height = ''
     }
+  }
+}
+
+export function animateTidy(
+  root: HTMLElement,
+  pages: readonly CanvasPage[],
+  movedFrom: ReadonlyMap<string, { x: number; y: number }>,
+) {
+  const byId = new Map(pages.map((p) => [p.id, p]))
+  for (const el of root.querySelectorAll<HTMLElement>('[data-frame-id]')) {
+    const id = el.dataset.frameId
+    if (!id) continue
+    const from = movedFrom.get(id)
+    const now = byId.get(id)
+    if (!from || !now) continue
+    const dx = from.x - now.x
+    const dy = from.y - now.y
+    if (dx === 0 && dy === 0) continue
+    el.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0px 0px' }], {
+      duration: TIDY_FLIP_MS,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    })
+  }
+}
+
+export function doingText(
+  t: TFunction<'artifacts'>,
+  agent: CanvasAgent,
+  page: string | null,
+): string | null {
+  switch (agent.doing) {
+    case 'read':
+      return page ? t('board.agent.reading', { page }) : t('board.agent.readingArtifact')
+    case 'write':
+      return page ? t('board.agent.writing', { page }) : t('board.agent.writingArtifact')
+    case 'draw':
+      return page ? t('board.agent.drawing', { page }) : t('board.agent.writingArtifact')
+    case 'move':
+      return page ? t('board.agent.moving', { page }) : t('board.agent.writingArtifact')
+    default:
+      return null
   }
 }

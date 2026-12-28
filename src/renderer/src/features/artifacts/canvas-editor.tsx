@@ -9,11 +9,12 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { Comment01Icon, PlusSignIcon, SparklesIcon } from '@hugeicons/core-free-icons'
+import { Comment01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { animate, type AnimationPlaybackControls, type Transition } from 'motion/react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
+import { usePictureBoard } from './picture-board'
+import { usePictureFocus } from './picture-focus'
 import type { AgentId } from '@shared/agents'
 import type { ArtifactDoing, ArtifactFocus } from '@shared/artifacts'
 import { CANVAS_BLANK_PAGE_HASH } from '@shared/artifact-canvas'
@@ -72,14 +73,14 @@ import {
   buildFramePropOps,
   buildMoveOps,
   buildTidyOps,
-  FRAME_PRESETS,
   DRAG_SLOP,
   NUDGE_PX,
   NUDGE_SHIFT_PX,
   renderGuides,
   SNAP_SCREEN_PX,
   splitDeletableFrames,
-  TIDY_FLIP_MS,
+  animateTidy,
+  doingText,
   type DragState,
   type FramePreset,
   type FramePropPatch,
@@ -98,7 +99,7 @@ import { NoteView, OpenedFrame, OpenedPosition, type Opened } from './canvas-par
 import { FrameThumb } from './canvas-present'
 import { CanvasCommentPins } from './canvas-comment-pins'
 import { CanvasFrame } from './canvas-view'
-import { TweakCard } from './canvas-editor-panels'
+import { EmptyCanvas, TweakCard } from './canvas-editor-panels'
 import { contains, docLayout } from './canvas-model'
 import { useEditorState, type ArtifactEditor, type EditorFrame } from './editor'
 import { type CompareSwitch } from './compare-dock'
@@ -111,7 +112,7 @@ import { type DockAsk } from './viewer-dock'
 import { ViewerSlot } from './viewer-shell'
 import { sideRoom, useShell } from './viewer-shell-context'
 import { useFailedFrames } from './frame-failures'
-import { PieceFault, StageNote } from './viewer-states'
+import { PieceFault } from './viewer-states'
 import { useFollowControl, type AgentFollow } from './agent-follow-model'
 import { showHeldLockToast } from './held-lock'
 import './canvas-editor.css'
@@ -190,6 +191,8 @@ type Phase = 'out' | 'in' | null
  */
 export const CanvasEditor = memo(function CanvasEditor({
   artifactId,
+  pictureSession = null,
+  pictureBoard = false,
   panel,
   url,
   version,
@@ -204,7 +207,7 @@ export const CanvasEditor = memo(function CanvasEditor({
   top = 0,
   pill = false,
   editor,
-  actions,
+  actions: pageActions,
   agents,
   following,
   onViewPage,
@@ -223,6 +226,8 @@ export const CanvasEditor = memo(function CanvasEditor({
   projection,
 }: {
   artifactId: string
+  pictureSession?: string | null
+  pictureBoard?: boolean
   /** Session or panel identifier used to isolate saved scroll positions. */
   panel: string
   url: string
@@ -285,7 +290,8 @@ export const CanvasEditor = memo(function CanvasEditor({
   const focused = useViewerState(artifactId, (s) => s.opened)
   const readingProjection = projected && !!focused
   const fit = useViewerState(artifactId, (s) => s.fit)
-  const tweaksOpen = useViewerState(artifactId, (s) => s.right === 'tweaks') && !readOnly
+  const tweaksOpen =
+    useViewerState(artifactId, (s) => s.right === 'tweaks') && !readOnly && !pictureBoard
   const setSelection = useCallback(
     (ids: readonly string[]) =>
       setViewerState(artifactId, (s) =>
@@ -383,7 +389,7 @@ export const CanvasEditor = memo(function CanvasEditor({
   const spaceHeldRef = useRef(false)
   const [hovered, setHovered] = useState<string | null>(null)
   const [reading, setOpened] = useState<Opened | null>(null)
-  const arrangeMode = viewerMode === 'edit' && !focused && !readOnly
+  const arrangeMode = (pictureBoard || viewerMode === 'edit') && !focused && !readOnly
   const isBlank = useCallback(
     (p: Pick<CanvasPage, 'file'>) =>
       !files.has(p.file) || sums?.get(p.file) === CANVAS_BLANK_PAGE_HASH,
@@ -421,13 +427,32 @@ export const CanvasEditor = memo(function CanvasEditor({
     [pages, selection],
   )
   const focusedPage = focused ? pages.find((p) => p.id === focused) : undefined
-  // The frame Tweak changes: the opened one, or the one selected.
+  const pictures = usePictureBoard({
+    pictureBoard,
+    pageActions,
+    beside: panel === pictureSession,
+    id: artifactId,
+    sessionId: pictureSession,
+    version,
+    canvas,
+    page: shownKey,
+    pages,
+    sums,
+    selection,
+    setSelection,
+    readOnly,
+    disabled: projected || !!focused || viewerMode === 'comment',
+    camera,
+    stage,
+    spaceHeld,
+  })
+  const { actions } = pictures
   const tweakPage =
     focusedPage ??
     (shownSelection.length === 1 ? pages.find((p) => p.id === shownSelection[0]) : undefined)
   const frameParams = useFrameParams(
     artifactId,
-    projected ? null : version,
+    projected || pictureBoard ? null : version,
     pages,
     tweakPage?.id ?? null,
   )
@@ -543,7 +568,7 @@ export const CanvasEditor = memo(function CanvasEditor({
     (last: SideCards | null = null): Camera => {
       counted.current = countCards(last, covered.current.open)
       const beside = roomBeside(counted.current, sideRoom(view.current.width))
-      if (projected && layout)
+      if ((projected || pictures.available) && layout)
         return fitBox(
           layout.bounds,
           view.current,
@@ -554,9 +579,10 @@ export const CanvasEditor = memo(function CanvasEditor({
         )
       return landOn(layout?.bounds, view.current, top, beside)
     },
-    [layout, top, projected],
+    [layout, top, projected, pictures.available],
   )
   const land = useCallback(() => moveTo(landing(), true), [landing, moveTo])
+  usePictureFocus(pictures.focus, camera, atFit, view, covered, moveTo, landing)
   const fitAllTidied = useCallback(() => {
     if (!layout?.bounds || layout.bounds.width === 0) return
     const beside = roomBeside(countCards(null, covered.current.open), sideRoom(view.current.width))
@@ -567,6 +593,12 @@ export const CanvasEditor = memo(function CanvasEditor({
   useLayoutEffect(() => {
     if (atFit.current && counted.current?.left === null && open.left !== null) refit()
   }, [open.left, refit])
+
+  const lastPageCount = useRef(pages.length)
+  useLayoutEffect(() => {
+    if (pictures.available && pages.length > lastPageCount.current && atFit.current) refit()
+    lastPageCount.current = pages.length
+  }, [pictures.available, pages.length, refit])
 
   const zoomAround = useCallback(
     (z: number) => {
@@ -1193,21 +1225,7 @@ export const CanvasEditor = memo(function CanvasEditor({
     if (movedFrom) {
       pendingFlipRef.current = null
       if (!prefersReducedMotion() && root.current) {
-        const byId = new Map(pages.map((p) => [p.id, p]))
-        for (const el of root.current.querySelectorAll<HTMLElement>('[data-frame-id]')) {
-          const id = el.dataset.frameId
-          if (!id) continue
-          const from = movedFrom.get(id)
-          const now = byId.get(id)
-          if (!from || !now) continue
-          const dx = from.x - now.x
-          const dy = from.y - now.y
-          if (dx === 0 && dy === 0) continue
-          el.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0px 0px' }], {
-            duration: TIDY_FLIP_MS,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-          })
-        }
+        animateTidy(root.current, pages, movedFrom)
       }
     }
     if (fitAfterTidyRef.current) {
@@ -1215,6 +1233,21 @@ export const CanvasEditor = memo(function CanvasEditor({
       fitAllTidied()
     }
   }, [pages, fitAllTidied])
+
+  const pictureKey = useEffectEvent((event: KeyboardEvent) => {
+    if (!pictureBoard) return false
+    if (pictures.active) return event.code !== 'Space'
+    const key = event.key.toLowerCase()
+    if (pictures.pen && key === 'escape') pictures.finishPen()
+    else if ((event.metaKey || event.ctrlKey) && !event.altKey && ['a', 'i', 'd'].includes(key)) {
+      const ids = pages.filter((p) => p.id !== pictures.reference?.key).map((p) => p.id)
+      setSelection(
+        key === 'a' ? ids : key === 'd' ? [] : ids.filter((id) => !selection.includes(id)),
+      )
+    } else return false
+    event.preventDefault()
+    return true
+  })
 
   // Keyboard shortcuts for Edit mode on the whole canvas: Undo/Redo, Delete, Select all, Nudge,
   // Esc-cancel drag, and Space-pan. Strictly scoped to focus within this artifact viewer.
@@ -1260,6 +1293,7 @@ export const CanvasEditor = memo(function CanvasEditor({
         return
       }
       if (isEditableTarget(event.target) || isEditableTarget(active)) return
+      if (pictureKey(event)) return
       const mod = event.metaKey || event.ctrlKey
       if (mod && !event.altKey) {
         const lower = event.key.toLowerCase()
@@ -1460,7 +1494,7 @@ export const CanvasEditor = memo(function CanvasEditor({
   }, [followedTarget, shownKey, artifactId, pages, revealFrame])
 
   const onKeyDown = (event: React.KeyboardEvent): void => {
-    if (event.target !== event.currentTarget) return
+    if (event.target !== event.currentTarget || pictures.active) return
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const key = event.key
     if (opened || focused) {
@@ -1471,8 +1505,10 @@ export const CanvasEditor = memo(function CanvasEditor({
       stepSelection(1)
     } else if (key === 'ArrowLeft' && !(arrangeMode && shownSelection.length > 0)) {
       stepSelection(-1)
-    } else if (key === 'Enter' && shownSelection.length === 1) setFocused(shownSelection[0]!)
-    else if (event.shiftKey && event.code === 'Digit1') land()
+    } else if (key === 'Enter' && shownSelection.length === 1) {
+      const page = pages.find((p) => p.id === shownSelection[0])
+      if (page && !pictures.open(page)) setFocused(page.id)
+    } else if (event.shiftKey && event.code === 'Digit1') land()
     else if (event.shiftKey && event.code === 'Digit0') zoomAround(1)
     else if (key === '+' || key === '=') zoomAround(stepZoom(camera.current.z, 1))
     else if (key === '-') zoomAround(stepZoom(camera.current.z, -1))
@@ -1496,7 +1532,7 @@ export const CanvasEditor = memo(function CanvasEditor({
     const { sx, sy } = screenPoint(event)
     const at = toCanvas(sx, sy)
     stage.current?.focus({ preventScroll: true })
-    if (event.button === 1 || spaceHeldRef.current) {
+    if (event.button === 1 || spaceHeldRef.current || pictures.active) {
       drag.current = { kind: 'pan', sx, sy, camera: camera.current, moved: false }
       return
     }
@@ -1508,7 +1544,7 @@ export const CanvasEditor = memo(function CanvasEditor({
       return
     }
 
-    if (arrangeMode) {
+    if (arrangeMode || (!under && pictures.available && !readOnly)) {
       editor?.clearPick()
       if (!under) {
         const beforeMarquee = [...shownSelection]
@@ -1530,7 +1566,7 @@ export const CanvasEditor = memo(function CanvasEditor({
       let nextIds: string[]
       let collapseTo: string | undefined
       let toggleOff: string | undefined
-      if (event.shiftKey) {
+      if (event.shiftKey || (pictureBoard && (event.metaKey || event.ctrlKey))) {
         if (already) {
           // Wait until pointerup to toggle off, so Shift-dragging an already-selected frame
           // locks the drag axis instead of deselecting it first.
@@ -1744,11 +1780,11 @@ export const CanvasEditor = memo(function CanvasEditor({
   }
 
   const onDoubleClick = (event: React.MouseEvent): void => {
-    if ((!projected && viewerMode === 'comment') || focused) return
+    if ((!projected && viewerMode === 'comment') || focused || pictures.active) return
     const { sx, sy } = screenPoint(event)
     const at = toCanvas(sx, sy)
     const under = frameAt(at.x, at.y)
-    if (under) setFocused(under.page.id)
+    if (under && !pictures.open(under.page)) setFocused(under.page.id)
   }
 
   // Until the shown page is one of the document's, its empty layout says nothing about the board.
@@ -1947,6 +1983,7 @@ export const CanvasEditor = memo(function CanvasEditor({
           onPointerLeave={() => setHovered(null)}
           onDoubleClick={onDoubleClick}
         />
+        {pictures.layer}
         {/* What draws over the canvas: names and marks, the selection and its bar, guides, agents. */}
         <div ref={secondLayer} className="k-ce__layer k-ce__ui">
           {pages.map((p) => {
@@ -1970,9 +2007,13 @@ export const CanvasEditor = memo(function CanvasEditor({
                 {projection ? (
                   projection.label(p, () => setFocused(p.id))
                 ) : (
-                  <span className="k-ce-label__name">{p.name}</span>
+                  <span className="k-ce-label__name">
+                    {pictures.reference?.key === p.id
+                      ? t('pictures.reference', { names: p.name })
+                      : p.name}
+                  </span>
                 )}
-                {!projected && hovered === p.id && !acted && (
+                {!projected && !pictureBoard && hovered === p.id && !acted && (
                   <span className="k-ce-label__size">{`${p.width} × ${p.height}`}</span>
                 )}
                 {count > 0 && (
@@ -1995,11 +2036,14 @@ export const CanvasEditor = memo(function CanvasEditor({
                     tweaks={frameParams.has(p.id)}
                     actions={actions}
                     onRetry={faults.has(p.id) ? () => retryFrame(p) : null}
-                    onOpen={() => setFocused(p.id)}
+                    onOpen={() => {
+                      if (!pictures.open(p)) setFocused(p.id)
+                    }}
                     onTweak={() => {
                       setSelection([p.id])
                       toggleTweaks(true)
                     }}
+                    onRename={(name) => updateFrameProps(p, { name })}
                     onDelete={arrangeMode ? () => deleteFrames([p.id]) : undefined}
                   />
                 )}
@@ -2075,9 +2119,11 @@ export const CanvasEditor = memo(function CanvasEditor({
                 style={{ left: p.x, top: p.y, width: p.width, height: p.height }}
               />
             ))}
+          {pictures.editor}
           <div ref={guidesRef} className="k-ce-guides" aria-hidden />
           <div ref={marqueeRef} className="k-ce-marquee" hidden aria-hidden />
           {selectedBox &&
+            !pictureBoard &&
             selectedPages.length > 1 &&
             actions &&
             !focused &&
@@ -2227,7 +2273,7 @@ export const CanvasEditor = memo(function CanvasEditor({
             writing={writingMarks}
             artifactId={artifactId}
             version={version}
-            onAddFrame={arrangeMode ? addFrame : undefined}
+            onAddFrame={arrangeMode && !pictureBoard ? addFrame : undefined}
             onPage={(id) => setViewerState(artifactId, { page: id, selection: [], opened: null })}
             onFrame={(frame) => {
               const page = doc.pages.find((p) => p.id === frame)
@@ -2246,7 +2292,7 @@ export const CanvasEditor = memo(function CanvasEditor({
             }}
             onOpen={(frame) => {
               const page = doc.pages.find((p) => p.id === frame)
-              if (page)
+              if (page && !pictures.open(page))
                 setViewerState(artifactId, { page: page.canvas, selection: [frame], opened: frame })
             }}
           />
@@ -2270,39 +2316,11 @@ export const CanvasEditor = memo(function CanvasEditor({
           />
         </ViewerSlot>
       )}
-      {empty && !readOnly && (
-        <StageNote
-          kind={null}
-          title={t('viewer.noFrames')}
-          text={
-            states?.ask
-              ? t('viewer.noFramesHint', { agent: states.ask.agent })
-              : t('viewer.noFramesHintAny')
-          }
-        >
-          {arrangeMode && (
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.9} />}
-              onClick={() => addFrame(FRAME_PRESETS[0]!)}
-            >
-              {t('canvas.arrange.addFrame')}
-            </Button>
-          )}
-          {states?.ask && (
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<HugeiconsIcon icon={SparklesIcon} size={14} strokeWidth={1.9} />}
-              onClick={states.ask.whole}
-            >
-              {t('sheet.ask', { agent: states.ask.agent })}
-            </Button>
-          )}
-        </StageNote>
+      {empty && !readOnly && !pictureBoard && (
+        <EmptyCanvas ask={states?.ask} addFrame={arrangeMode ? addFrame : undefined} />
       )}
       <CanvasTools
+        pictures={pictures.tools(() => tidyFrames(shownSelection))}
         opened={
           focusedPage
             ? {
@@ -2349,7 +2367,7 @@ export const CanvasEditor = memo(function CanvasEditor({
             : null
         }
         tweaks={
-          !readOnly && (!focusedPage || frameParams.has(focusedPage.id))
+          !pictureBoard && !readOnly && (!focusedPage || frameParams.has(focusedPage.id))
             ? {
                 open: tweaksOpen,
                 toggle: () => toggleTweaks(!tweaksOpen),
@@ -2379,22 +2397,3 @@ export const CanvasEditor = memo(function CanvasEditor({
     </div>
   )
 })
-
-function doingText(
-  t: TFunction<'artifacts'>,
-  agent: CanvasAgent,
-  page: string | null,
-): string | null {
-  switch (agent.doing) {
-    case 'read':
-      return page ? t('board.agent.reading', { page }) : t('board.agent.readingArtifact')
-    case 'write':
-      return page ? t('board.agent.writing', { page }) : t('board.agent.writingArtifact')
-    case 'draw':
-      return page ? t('board.agent.drawing', { page }) : t('board.agent.writingArtifact')
-    case 'move':
-      return page ? t('board.agent.moving', { page }) : t('board.agent.writingArtifact')
-    default:
-      return null
-  }
-}

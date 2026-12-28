@@ -153,6 +153,22 @@ export class Drawings {
     return files
   }
 
+  /** Refer only to images produced by completed drawing tools in this user turn. */
+  generated(live: Live, index: number) {
+    const { order, byId } = live.thread
+    const start = order.findLastIndex((id) => byId[id]?.kind === 'user')
+    if (start < 0) return null
+    let number = 0
+    for (let i = start + 1; i < order.length; i++) {
+      const entry = byId[order[i]!]
+      if (entry?.kind !== 'tool' || entry.status !== 'completed' || entry.drawing?.state !== 'done')
+        continue
+      for (const { ref } of picturesOf(entry))
+        if (ref.kind === 'image' && ++number === index) return ref
+    }
+    return null
+  }
+
   private get platform(): Platform {
     return this.host.deps().platform
   }

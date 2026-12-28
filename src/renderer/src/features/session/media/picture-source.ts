@@ -38,6 +38,11 @@ export async function readPicture(picture: MessagePictureRef): Promise<ReadPictu
     mimeType: bareType(mimeType),
   })
   if (source.kind === 'bytes') return carried(base64Bytes(source.data), source.mimeType)
+  if (source.kind === 'picture') {
+    const { id, version, path } = source
+    const file = await host('artifacts.file', { id, version, path })
+    return carried(new Uint8Array(file.bytes), file.type)
+  }
   if (source.kind === 'file' || source.kind === 'grant') {
     let grant = source.kind === 'grant' ? source.grant : null
     if (source.kind === 'file') {

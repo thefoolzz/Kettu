@@ -205,6 +205,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.k-ce-label:has(> .k-ce-rename) > :not(.k-ce-rename) {
+  display: none;
+}
+.k-ce-rename {
+  pointer-events: auto;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 calc(4px * var(--unscale));
+  border-radius: calc(var(--radius) * var(--unscale));
+  outline: calc(var(--border-width-focus) * var(--unscale)) solid var(--focus-ring-color);
+  background: var(--card);
+  color: var(--text-primary);
+  font: inherit;
+}
 .k-ce-label[data-selected] {
   color: var(--control-on);
 }
@@ -247,9 +262,7 @@
 }
 
 /* Notes. */
-.k-ce-note {
-  position: absolute;
-}
+.k-ce-note,
 .k-ce-note svg {
   position: absolute;
   overflow: visible;

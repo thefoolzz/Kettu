@@ -89,9 +89,9 @@ export interface PictureZoomOptions {
   disabled?: boolean
 }
 
-export interface PictureZoom {
+export interface PictureZoom<T extends HTMLElement = HTMLImageElement> {
   /** The picture the camera draws; it takes the hook's ref. */
-  picture: RefObject<HTMLImageElement | null>
+  picture: RefObject<T | null>
   /** The picture's buttons and keys, ready once its size is known. */
   controls: PictureControls | null
   /** The zoom and the fit it is measured against; null until the picture's size is known. */
@@ -105,18 +105,18 @@ export interface PictureZoom {
  * pointer, the wheel and a drag pan it once zoomed, and a double-click toggles the fit and 100%.
  * The stage element takes the wheel and the pointer, once it mounts.
  */
-export function usePictureZoom({
+export function usePictureZoom<T extends HTMLElement = HTMLImageElement>({
   natural,
   stage,
   element,
   margin,
   edge,
   disabled = false,
-}: PictureZoomOptions): PictureZoom {
+}: PictureZoomOptions): PictureZoom<T> {
   const [zoom, setZoom] = useState<{ z: number; fit: number } | null>(null)
   const [zoomed, setZoomed] = useState(false)
   const [dragging, setDragging] = useState(false)
-  const picture = useRef<HTMLImageElement>(null)
+  const picture = useRef<T>(null)
   const camera = useRef<Camera>({ x: 0, y: 0, z: 1 })
   const fit = useRef(1)
   const glideTo = useRef<AnimationPlaybackControls | null>(null)
@@ -286,7 +286,7 @@ export function usePictureZoom({
     }
     let press: { x: number; y: number; camera: Camera; moved: boolean; onPicture: boolean } | null
     const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0 || disabled) return
+      if (event.button !== 0 || disabled || event.target instanceof HTMLCanvasElement) return
       const onPicture = overPicture(event.clientX, event.clientY)
       press = {
         x: event.clientX,
@@ -320,7 +320,12 @@ export function usePictureZoom({
       setDragging(false)
     }
     const onDoubleClick = (event: MouseEvent) => {
-      if (disabled || !overPicture(event.clientX, event.clientY)) return
+      if (
+        disabled ||
+        event.target instanceof HTMLCanvasElement ||
+        !overPicture(event.clientX, event.clientY)
+      )
+        return
       const rect = element.getBoundingClientRect()
       moveTo(
         toggled(

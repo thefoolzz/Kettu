@@ -6,7 +6,7 @@ import type { ImageJob, ImageResult } from './image-work'
 const scope = self as unknown as Worker
 
 scope.onmessage = async (event: MessageEvent<ImageJob>) => {
-  const { id, blob, preserveAnimated } = event.data
+  const { id, blob, ...options } = event.data
   const started = performance.now()
   try {
     const result = await prepareImageBlob<ImageBitmap | OffscreenCanvas, OffscreenCanvas>(
@@ -16,7 +16,7 @@ scope.onmessage = async (event: MessageEvent<ImageJob>) => {
         createCanvas: (width, height) => new OffscreenCanvas(width, height),
         hasTransparency,
       },
-      { preserveAnimated },
+      options,
     )
     const message: ImageResult = { id, ...result, ms: performance.now() - started }
     scope.postMessage(message, [result.bytes])

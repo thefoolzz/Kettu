@@ -7,6 +7,7 @@ import type { CanvasSaved, CanvasState, CanvasUnsaved } from './artifact-canvas'
 import type { ParamValue } from './artifact-params'
 import type { PreviewStyle } from './artifact-runtime/page-messages'
 import type { CanvasOp } from './canvas-doc'
+import type { PictureWrite, WrittenPictures } from './artifact-pictures'
 
 /**
  * What a window says of its edits: some wait to be saved, none do, or some waited as the window
@@ -37,6 +38,7 @@ export interface SavedFirst {
 
 /** The host's methods about changes that are in no version yet, part of `HostContract`. */
 export interface ArtifactEditsContract {
+  'artifacts.writePictures': { params: PictureWrite; result: WrittenPictures }
   // The live canvas document a client works on: the latest version's, with the operations clients
   // sent since that are not yet in a version.
   'artifacts.canvas': { params: { id: string }; result: CanvasState }

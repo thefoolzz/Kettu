@@ -9,10 +9,13 @@ import {
   Copy01Icon,
   Download01Icon,
   FolderOpenIcon,
+  DrawingModeIcon,
   Tick02Icon,
 } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import { mediaKindOfName, type CarriedMedia } from '@shared/media'
+import { lazyPart, Placeholder } from '@renderer/components/lazy-part'
+import { Skeleton } from '@renderer/components/ui/skeleton'
 import { Button } from '@renderer/components/ui/button'
 import { Dialog, DialogPortal, DialogTitle } from '@renderer/components/ui/dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
@@ -35,6 +38,7 @@ import { useThreadsStore } from '@renderer/stores/threads'
 import {
   closedViewer,
   closeViewer,
+  editPicture,
   useViewerStore,
   type ViewerRequest,
 } from '@renderer/stores/viewer'
@@ -51,6 +55,8 @@ import { draftItems, threadItems, viewerProbeOrder, type ViewerItem } from './vi
 import { StageItem, type ItemView, type Shown } from './viewer-stage'
 import { ZoomControls } from './zoom-controls'
 import type { Size } from './zoom'
+
+const PictureEditor = lazyPart(() => import('../../pictures/picture-editor'))
 
 /** What an item's source came to: shown, or left out of the viewer. */
 type Source =
@@ -109,7 +115,10 @@ export function MediaViewer() {
             details.cancel()
             return
           }
-          closeViewer()
+          if (details?.reason === 'escape-key' && useViewerStore.getState().editing) {
+            details.cancel()
+            editPicture(null)
+          } else closeViewer()
         }
       }}
     >
@@ -160,16 +169,26 @@ function ViewerLayer({ request, closing }: { request: ViewerRequest; closing: bo
   const { t } = useTranslation(['session', 'common'])
   const reduceMotion = useReducedMotionConfig()
   const thread = useThreadsStore((s) =>
-    request.sessionId ? (s.replicas[request.sessionId]?.state ?? null) : null,
+    !request.items && request.sessionId ? (s.replicas[request.sessionId]?.state ?? null) : null,
   )
   const draft = useAttachmentsStore(selectDraft(request.draft ?? ''))
+  const startedEditing = useViewerStore((s) => s.startedEditing)
+  const editing = useViewerStore((s) => s.editing)
+  const [overlay, setOverlay] = useState<HTMLDivElement | null>(null)
+  const registerOverlay = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return
+    setOverlay(node)
+    return () => setOverlay((prev) => (prev === node ? null : prev))
+  }, [])
+  const [revisions, setRevisions] = useState(() => new Map<string, ViewerItem>())
   const all = useMemo(() => {
+    if (request.items) return request.items.map((item) => revisions.get(item.key) ?? item)
     const items = [
       ...(thread ? threadItems(thread, request.projectPath) : []),
       ...(request.draft ? draftItems(request.draft, draft) : []),
     ]
     return items.some((item) => item.key === request.item.key) ? items : [...items, request.item]
-  }, [thread, draft, request])
+  }, [thread, draft, request, revisions])
 
   const [sources, setSources] = useState(() => new Map<string, Source>())
   const mounted = useRef(true)
@@ -342,17 +361,25 @@ function ViewerLayer({ request, closing }: { request: ViewerRequest; closing: bo
     for (const each of [shown[index], shown[index + 1], shown[index - 1]]) {
       if (!each || asked.current.has(each.key)) continue
       const { source } = each
-      if (source.kind !== 'attachment' && source.kind !== 'stored') continue
+      if (source.kind !== 'attachment' && source.kind !== 'stored' && source.kind !== 'picture')
+        continue
       asked.current.add(each.key)
-      const hash = source.kind === 'stored' ? source.hash : source.attachment.blob
+      const hash = source.kind === 'attachment' ? source.attachment.blob : source.hash
       const read =
-        hash && request.sessionId
-          ? host('sessions.blob', { sessionId: request.sessionId, hash })
-          : source.kind === 'attachment'
-            ? host('attachments.read', { id: source.attachment.id })
-            : Promise.reject(new Error('The picture has no session to read it from'))
+        source.kind === 'picture'
+          ? host('artifacts.file', {
+              id: source.id,
+              version: source.version,
+              path: source.path,
+            }).then(({ bytes, type }) => ({ bytes, mimeType: type }))
+          : hash && request.sessionId
+            ? host('sessions.blob', { sessionId: request.sessionId, hash })
+            : source.kind === 'attachment'
+              ? host('attachments.read', { id: source.attachment.id })
+              : Promise.reject(new Error('The picture has no session to read it from'))
       read.then(
         ({ mimeType, bytes }) => {
+          if (!mounted.current) return
           const url = URL.createObjectURL(new Blob([bytes], { type: mimeType }))
           urls.current.push(url)
           setSource(each.key, {
@@ -641,6 +668,11 @@ function ViewerLayer({ request, closing }: { request: ViewerRequest; closing: bo
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || closing) return
+    if (
+      event.target instanceof HTMLElement &&
+      event.target.closest('textarea,input,[contenteditable=true]')
+    )
+      return
     if (isMod(event) && !event.shiftKey && !event.altKey) {
       const key = event.key.toLowerCase()
       if (key === 'c' && isPicture) {
@@ -809,6 +841,15 @@ function ViewerLayer({ request, closing }: { request: ViewerRequest; closing: bo
             )}
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
+            {isPicture && !isSvgMimeType(ready.mimeType) && (
+              <PanelButton
+                label={t('pictures.edit', { ns: 'artifacts' })}
+                pressed={!!editing}
+                onClick={() => editPicture(editing ? null : 'select')}
+              >
+                <PaneIcon icon={DrawingModeIcon} size={16} />
+              </PanelButton>
+            )}
             {isPicture && (
               <PanelButton
                 label={
@@ -894,6 +935,34 @@ function ViewerLayer({ request, closing }: { request: ViewerRequest; closing: bo
             </PanelButton>
           </div>
         </motion.div>
+        {startedEditing && (
+          <Placeholder value={<Skeleton className="mx-auto h-10 w-1/2" />}>
+            <PictureEditor
+              imageUrl={ready?.src}
+              mode={isPicture ? editing : null}
+              request={request}
+              item={item}
+              items={shown}
+              overlay={isPicture && overlay?.dataset.item === item.key ? overlay : null}
+              onStep={stepTo}
+              onSaved={(updated, png) => {
+                if (!mounted.current) return
+                const src = URL.createObjectURL(new Blob([png], { type: 'image/png' }))
+                urls.current.push(src)
+                setSource(updated.key, {
+                  state: 'ready',
+                  kind: 'image',
+                  src,
+                  mimeType: 'image/png',
+                  size: png.byteLength,
+                  url: null,
+                  bytes: new Uint8Array(png),
+                })
+                setRevisions((map) => new Map(map).set(updated.key, updated))
+              }}
+            />
+          </Placeholder>
+        )}
         <div
           ref={observeStage}
           tabIndex={-1}
@@ -913,10 +982,11 @@ function ViewerLayer({ request, closing }: { request: ViewerRequest; closing: bo
               leaving={closing}
               onLeft={closedViewer}
               onView={onView}
-              onBackground={closeViewer}
+              onBackground={editing ? () => {} : closeViewer}
               onFailed={failed}
               onRetry={retry}
               onControls={onControls}
+              onOverlay={editing && isPicture ? registerOverlay : undefined}
               onVideoReady={(element) => takeOver(item.key, element)}
             />
           </AnimatePresence>

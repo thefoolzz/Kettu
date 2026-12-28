@@ -253,6 +253,7 @@ import { listLocalSshKeyFiles, listSshAgentKeys } from './ssh/local-keys'
 import type { SshSecretsPush, SshVaultSnapshot } from '@shared/ssh-vault'
 import { ArtifactError, ArtifactStore, versionSummary } from './artifacts/store'
 import { unsavedHandlers } from './artifacts/unsaved-handlers'
+import { writePictures } from './artifacts/picture-writes'
 import { registerContentCapability } from './artifacts/types/capability'
 import { ExportError, exportVersion, savedVersion } from './artifacts/types/export'
 import { ArtifactTypes } from './artifacts/types/registry'
@@ -2842,6 +2843,7 @@ export class AgentHost {
       pluginTitle: (pluginId) => this.plugins.titleOf(pluginId),
       runningTurn: (sessionId) => this.sessions.runningTurn(sessionId),
       inputPictures: (sessionId, indices) => this.sessions.inputPictures(sessionId, indices),
+      generatedPicture: (sessionId, index) => this.sessions.generatedPicture(sessionId, index),
       documentCreated: async (id) => {
         if (!this.settings.documentProjectFiles) return null
         try {
@@ -12925,6 +12927,22 @@ export class AgentHost {
       },
       'artifacts.setParams': (params) => artifacts.setParams(params),
       ...unsavedHandlers(artifacts, this.artifactTypes),
+      'artifacts.writePictures': async (input) => {
+        const result = await writePictures(
+          artifacts,
+          input,
+          (id) => this.sessions.summary(id).projectPath,
+        )
+        if (input.op === 'create') {
+          this.sessions.artifactWritten(input.sessionId, {
+            artifactId: result.id,
+            title: input.title,
+            action: 'create',
+            version: result.version,
+          })
+        }
+        return result
+      },
       'artifacts.runtime': ({ artifactId, message, stream }, { portId, device }) => {
         // A window's frames reach the runtime through main; only a device's remote host relays.
         if (!device) {

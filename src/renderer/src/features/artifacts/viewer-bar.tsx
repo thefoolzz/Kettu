@@ -115,7 +115,7 @@ export interface BarProps {
   historyOpen: boolean
   onVersion: () => void
   mode: ViewerMode
-  onMode: (mode: ViewerMode) => void
+  onMode: ((mode: ViewerMode) => void) | null
   article?: ArticleActions | null
   comments: OpenComments
   /** Opens and closes the list of comments. */
@@ -357,7 +357,9 @@ function Bar(props: BarProps) {
     ['export', t('doc.export.button')],
     // The word on Share changes with who can open the page: the longest one sets its room.
     ...SHARE_WORDS.map((key) => [`share-${key}`, t(key)] as const),
-    ...modesOf(kind).map((mode) => [`mode-${mode}`, t(`viewer.modes.${mode}`)] as const),
+    ...(props.onMode ? modesOf(kind) : []).map(
+      (mode) => [`mode-${mode}`, t(`viewer.modes.${mode}`)] as const,
+    ),
   ]
 
   const name = (
@@ -378,7 +380,7 @@ function Bar(props: BarProps) {
       )}
     </>
   )
-  const segment = (
+  const segment = props.onMode && (
     <ModeSegment
       kind={kind}
       mode={props.mode}

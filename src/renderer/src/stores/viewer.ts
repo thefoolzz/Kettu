@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import type { ViewerItem } from '@renderer/features/session/media/viewer-items'
 
+export type PictureMode = 'select' | 'draw' | 'crop' | 'history' | 'relight' | 'keyOut'
+
 /** What the media viewer opens on, and whose items it steps through. */
 export interface ViewerRequest {
   /** The session whose thread's items it holds; null in New session. */
@@ -10,6 +12,10 @@ export interface ViewerRequest {
   /** The composer draft whose images follow the thread's. */
   draft: string | null
   item: ViewerItem
+  items?: ViewerItem[]
+  multiple?: boolean
+  reference?: ViewerItem
+  edit?: PictureMode
   /** The item's place, which the item grows from; focus returns to what had it before. */
   from: HTMLElement | null
   /** 'media' uses the dark lightbox scrim; 'canvas' uses a frameless theme-matched vector canvas. */
@@ -22,12 +28,28 @@ interface ViewerStore {
   request: ViewerRequest | null
   /** Asked to close: the item goes back to its place before the viewer goes. */
   closing: boolean
+  startedEditing: boolean
+  editing: PictureMode | null
 }
 
-export const useViewerStore = create<ViewerStore>()(() => ({ request: null, closing: false }))
+export const useViewerStore = create<ViewerStore>()(() => ({
+  request: null,
+  closing: false,
+  startedEditing: false,
+  editing: null,
+}))
+
+export function editPicture(editing: PictureMode | null): void {
+  useViewerStore.setState({ editing, startedEditing: true })
+}
 
 export function openViewer(request: ViewerRequest): void {
-  useViewerStore.setState({ request, closing: false })
+  useViewerStore.setState({
+    request,
+    closing: false,
+    startedEditing: !!request.edit,
+    editing: request.edit ?? null,
+  })
 }
 
 export function closeViewer(): void {
@@ -36,5 +58,5 @@ export function closeViewer(): void {
 
 /** Once the closing motion has ended. */
 export function closedViewer(): void {
-  useViewerStore.setState({ request: null, closing: false })
+  useViewerStore.setState({ request: null, closing: false, startedEditing: false, editing: null })
 }

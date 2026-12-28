@@ -2725,6 +2725,19 @@ export class SessionManager {
     )
   }
 
+  async generatedPicture(sessionId: string, index: number): Promise<Buffer | null> {
+    const live = this.live.get(sessionId)
+    const turn = this.runningTurn(sessionId)
+    if (!live || !turn) return null
+    const ref = this.drawings.generated(live, index)
+    if (!ref) return null
+    const data =
+      'data' in ref
+        ? Buffer.from(ref.data, 'base64')
+        : (await this.storedBlob(sessionId, ref.blob))?.data
+    return this.runningTurn(sessionId) === turn && data ? Buffer.from(data) : null
+  }
+
   canPublishMedia(sessionId: string): boolean {
     return isMediaSession(this.live.get(sessionId)?.record ?? this.records.get(sessionId))
   }

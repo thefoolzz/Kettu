@@ -789,9 +789,8 @@ export function fromHost(
   }
   const added = (result as { id?: unknown } | null)?.id
   if (method === 'attachments.add' && typeof added === 'string') attachmentHosts.set(added, hostId)
-  if (method === 'artifacts.openOfficeFile' && typeof added === 'string') {
-    learnArtifactHost(added, hostId)
-  }
+  const artifact = method === 'artifacts.openOfficeFile' || method === 'artifacts.writePictures'
+  if (artifact && typeof added === 'string') learnArtifactHost(added, hostId)
   const promoted = (result as { artifactId?: unknown } | null)?.artifactId
   if (method === 'genui.promote' && typeof promoted === 'string') {
     learnArtifactHost(promoted, hostId)

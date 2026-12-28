@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { PlusSignIcon, SparklesIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import {
   commitNumberParam,
@@ -15,7 +17,9 @@ import { SegmentedControl } from '@renderer/components/affect/segmented-control'
 import { Switch } from '@renderer/components/ui/switch'
 import { errorCode, errorMessage, host } from '@renderer/lib/host'
 import { dropUnsaved, keepUnsaved, unsavedAt, unsavedSlot } from '@renderer/stores/artifact-unsaved'
-import type { FramePropPatch } from './canvas-arrange'
+import { FRAME_PRESETS, type FramePreset, type FramePropPatch } from './canvas-arrange'
+import type { CanvasStates } from './canvas-editor'
+import { StageNote } from './viewer-states'
 import { ColorInput } from './edit-panel'
 import type { EditorFrame } from './editor'
 import { CardHead, KeptNote, Notice, SaveChip, UndoButton, type SaveState } from './tool-parts'
@@ -721,5 +725,43 @@ function ParamColor({
         if (/^#[0-9a-f]{6}$/i.test(next)) onChange(next.toLowerCase())
       }}
     />
+  )
+}
+
+export function EmptyCanvas({
+  ask,
+  addFrame,
+}: {
+  ask: CanvasStates['ask'] | undefined
+  addFrame?: (preset: FramePreset) => void
+}) {
+  const { t } = useTranslation('artifacts')
+  return (
+    <StageNote
+      kind={null}
+      title={t('viewer.noFrames')}
+      text={ask ? t('viewer.noFramesHint', { agent: ask.agent }) : t('viewer.noFramesHintAny')}
+    >
+      {addFrame && (
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={<HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.9} />}
+          onClick={() => addFrame(FRAME_PRESETS[0]!)}
+        >
+          {t('canvas.arrange.addFrame')}
+        </Button>
+      )}
+      {ask && (
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={<HugeiconsIcon icon={SparklesIcon} size={14} strokeWidth={1.9} />}
+          onClick={ask.whole}
+        >
+          {t('sheet.ask', { agent: ask.agent })}
+        </Button>
+      )}
+    </StageNote>
   )
 }

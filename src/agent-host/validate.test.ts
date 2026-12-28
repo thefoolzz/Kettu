@@ -7287,6 +7287,33 @@ describe('worktree requests', () => {
 })
 
 describe('artifact export requests', () => {
+  it('limits picture writes to bounded bitmaps and versioned frame identities', () => {
+    const id = 'art_01J9Z3K4V5W6X7Y8Z9A0B1C2D3'
+    const png = Uint8Array.from(
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+        'base64',
+      ),
+    ).buffer
+    const change = { op: 'replace', id, frame: 'p123', version: 1, hash: 'e'.repeat(64), png }
+    const write = posix['artifacts.writePictures']
+    expect(write(change)).toEqual(change)
+    for (const bad of [
+      { id: '../elsewhere' },
+      { frame: '../other.png' },
+      { version: 0 },
+      { hash: '' },
+      { png: new TextEncoder().encode('<svg/>').buffer },
+      { png: png.slice(0, 24) },
+    ]) {
+      rejects(() => write({ ...change, ...bad }))
+    }
+    const append = { op: 'append', id, canvas: 'c1', pictures: [{ name: 'First', png }] }
+    expect(write(append)).toEqual(append)
+    rejects(() => write({ ...append, pictures: [] }))
+    rejects(() => write({ ...append, pictures: Array(100).fill(append.pictures[0]) }))
+  })
+
   it('takes the sheet a CSV holds, within a workbook', () => {
     const id = 'art_01J9Z3K4V5W6X7Y8Z9A0B1C2D3'
     expect(posix['artifacts.export']({ id, version: 2, format: 'csv' })).toEqual({

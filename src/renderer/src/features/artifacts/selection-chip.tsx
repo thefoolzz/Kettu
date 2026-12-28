@@ -1,6 +1,8 @@
 import { Cancel01Icon, Cursor01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
+import { Skeleton } from '@renderer/components/ui/skeleton'
+import { setViewerState } from '@renderer/stores/artifact-viewer'
 import type { PaneSelection } from '@renderer/stores/artifacts'
 import { anchorLabel } from './anchors'
 
@@ -13,6 +15,46 @@ export function SelectionChip({
   onRemove: () => void
 }) {
   const { t } = useTranslation('artifacts')
+  if (selection.pictures) {
+    const { names, reference, marks, ready, error } = selection.pictures
+    const picked = names.length > 1 ? t('pictures.count', { count: names.length }) : names[0]
+    const guide = reference && t('pictures.reference', { names: reference })
+    const caption = [picked, marks && t('pictures.marks', { count: marks }), guide]
+      .filter(Boolean)
+      .join(' · ')
+    return (
+      <div className="flex w-full min-w-0 pb-0.5">
+        <span
+          className="flex h-7 min-w-0 items-center gap-1.5 rounded-lg bg-subtle px-1 text-small text-secondary"
+          title={error || [...names, guide].filter(Boolean).join(' · ')}
+        >
+          {ready ? (
+            <img className="size-5 shrink-0 rounded-sm object-cover" src={ready.thumb} alt="" />
+          ) : (
+            !error && <Skeleton className="size-5 shrink-0" />
+          )}
+          {error ? (
+            <span role="alert" className="truncate text-danger">
+              {error}
+            </span>
+          ) : (
+            <span className="truncate tabular">{caption}</span>
+          )}
+          <button
+            type="button"
+            className="flex size-5 shrink-0 items-center justify-center rounded-md text-tertiary focus-ring hover:bg-hover hover:text-secondary"
+            aria-label={t('selection.remove', { label: caption })}
+            onClick={() => {
+              if (selection.artifactId) setViewerState(selection.artifactId, { selection: [] })
+              onRemove()
+            }}
+          >
+            <HugeiconsIcon aria-hidden icon={Cancel01Icon} strokeWidth={1.9} className="size-3.5" />
+          </button>
+        </span>
+      </div>
+    )
+  }
   const more = selection.others?.length ?? 0
   const { anchor } = selection
   // Asking about the whole artifact names it alone.

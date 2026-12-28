@@ -32,6 +32,7 @@ import {
 } from '@renderer/lib/host'
 import { hostPath } from '@renderer/lib/host-paths'
 import { i18n } from '@renderer/lib/i18n'
+import type { PictureSelection } from '@renderer/stores/artifacts'
 import type { Incoming } from '@renderer/features/files/upload'
 import { hostPlatform } from '@renderer/lib/platform'
 import {
@@ -883,23 +884,26 @@ export function attachmentsOverMessage(count: number): string {
 export function attachmentsBlock(
   items: readonly DraftAttachment[],
   text: string,
+  pictures?: PictureSelection['pictures'],
 ): AttachmentsBlock | null {
-  if (items.length === 0) return null
+  if (!items.length && !pictures) return null
+  if (pictures?.error) return { message: pictures.error, adding: false }
   // What could not be added, or is gone since, stays until removed rather than leaving it out.
   if (items.some((item) => item.status === 'failed')) {
     return { message: i18n.t('composer:attachments.removeFailed'), adding: false }
   }
-  if (items.some((item) => item.status === 'adding')) {
+  if ((pictures && !pictures.ready) || items.some((item) => item.status === 'adding')) {
     return { message: i18n.t('composer:attachments.adding'), adding: true }
   }
   // A message that came back to a draft with its own can bring it over the limit.
-  if (items.length > ATTACHMENT_LIMIT) {
-    return { message: attachmentsOverMessage(items.length - ATTACHMENT_LIMIT), adding: false }
+  const count = items.length + (pictures?.ready?.images.length ?? 0)
+  if (count > ATTACHMENT_LIMIT) {
+    return { message: attachmentsOverMessage(count - ATTACHMENT_LIMIT), adding: false }
   }
   // Counted as the host counts it, so a message it would refuse never leaves.
   const bytes = items.reduce(
     (sum, item) => sum + (item.attachment ? promptShare(item.attachment) : 0),
-    utf8ByteLength(text),
+    utf8ByteLength(text) + (pictures?.ready?.bytes ?? 0),
   )
   if (bytes > PROMPT_BYTES) {
     return { message: i18n.t('composer:attachments.tooLarge'), adding: false }

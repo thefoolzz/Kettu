@@ -101,17 +101,22 @@ async function withSources(
     const source = (file as { source?: unknown } | null)?.source
     return typeof source === 'string' && source.trim() !== ''
   }
-  if (!Array.isArray(input.files) || !input.files.some(isSource)) return input
+  const key = name === 'create_artifact' && Array.isArray(input.pictures) ? 'pictures' : 'files'
+  const inputs = input[key]
+  if (!Array.isArray(inputs)) return input
+  if (key === 'pictures' && inputs.some((item) => item?.generated != null))
+    throw new Error('Plugins cannot refer to generated images in a session.')
+  if (!inputs.some(isSource)) return input
   need(permissions, 'files.read', `A file given by source in "${name}"`)
   // The tool says itself that it needs a project's folder.
   if (place === null) return input
   const given: unknown[] = []
-  for (const file of input.files as unknown[]) {
+  for (const file of inputs as unknown[]) {
     given.push(
       isSource(file) ? { ...file, source: await files.inFolder(place, file.source) } : file,
     )
   }
-  return { ...input, files: given }
+  return { ...input, [key]: given }
 }
 
 /** A list of paths, each as `find` gives it; the tool itself refuses anything else in it. */

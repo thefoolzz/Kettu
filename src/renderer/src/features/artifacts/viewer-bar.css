@@ -90,6 +90,7 @@
   margin-right: calc(-1 * var(--bar-room));
 }
 .avs-bar__right {
+  grid-column: -2;
   justify-content: flex-end;
 }
 /* Zero-intrinsic-width slot: faces are positioned inside it so coming, going, writing, and

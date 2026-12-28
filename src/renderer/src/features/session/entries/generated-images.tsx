@@ -7,12 +7,16 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react'
-import { AiImageIcon, ImageNotFound01Icon } from '@hugeicons/core-free-icons'
+import { AiImageIcon, ImageAdd01Icon, ImageNotFound01Icon } from '@hugeicons/core-free-icons'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import type { ToolEntry } from '@shared/thread'
 import { resolveFileOpenTarget } from '@shared/turn-change-actions'
 import { Icon } from '@renderer/components/affect/app-shell'
+import { Button } from '@renderer/components/ui/button'
+import { toast } from '@renderer/components/ui/toast'
+import { errorMessage } from '@renderer/lib/host'
+import type { ViewerItem } from '../media/viewer-items'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import { relativePath } from '@renderer/lib/format'
 import { cn } from '@renderer/lib/utils'
@@ -72,6 +76,8 @@ export const DrawnGallery = memo(function DrawnGallery({
 }) {
   const { t } = useTranslation('session')
   const sizeOf = usePictureSizes()
+  const [adding, setAdding] = useState(false)
+  const [created, setCreated] = useState<string | null>(null)
   const [gone, setGone] = useState(NO_GONE)
   const markGone = useCallback(
     (key: string) => setGone((now) => (now.has(key) ? now : new Set(now).add(key))),
@@ -89,6 +95,45 @@ export const DrawnGallery = memo(function DrawnGallery({
     const size = tile.picture ? sizeOf(tile.picture.key) : undefined
     return size && size.width / size.height
   })
+  const completed = shown.filter((tile) => !!tile.picture)
+  const setKey = completed.map((tile) => tile.key).join(':')
+  async function addToCanvas() {
+    const items = completed.flatMap(({ picture, prompt }): ViewerItem[] => {
+      if (!picture) return []
+      const source: ViewerItem['source'] =
+        picture.kind === 'file'
+          ? { kind: 'file', path: picture.path }
+          : 'data' in picture.image
+            ? {
+                kind: 'bytes',
+                media: 'image',
+                data: picture.image.data,
+                mimeType: picture.image.mimeType,
+              }
+            : { kind: 'stored', hash: picture.image.blob }
+      return [
+        {
+          key: picture.key,
+          source,
+          name:
+            picture.kind === 'file'
+              ? picture.path.split(/[\\/]/).at(-1)!
+              : (prompt?.slice(0, 64) ?? null),
+          alt: prompt ?? '',
+        },
+      ]
+    })
+    setAdding(true)
+    try {
+      const { createSet } = await import('../../pictures/picture-actions')
+      await createSet(sessionId, items)
+      setCreated(setKey)
+    } catch (e) {
+      toast(errorMessage(e))
+    } finally {
+      setAdding(false)
+    }
+  }
   const lastKey = more > 0 ? rows.at(-1)!.tiles.at(-1)!.tile.key : null
   return (
     <div className={cn('ks-drawn', className)}>
@@ -137,6 +182,20 @@ export const DrawnGallery = memo(function DrawnGallery({
           })}
         </div>
       ))}
+      {completed.length > 1 &&
+        created !== setKey &&
+        !shown.some((tile) => tile.state === 'drawing') && (
+          <Button
+            className="self-start"
+            variant="ghost"
+            size="xs"
+            disabled={adding}
+            onClick={() => void addToCanvas()}
+          >
+            <Icon icon={ImageAdd01Icon} size={15} />
+            {t('pictures.toCanvas', { ns: 'artifacts' })}
+          </Button>
+        )}
       {all && folds && (
         <button type="button" className="ks-drawn__less focus-ring" onClick={() => showAll(false)}>
           {t('clamp.less')}

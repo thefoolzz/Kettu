@@ -723,6 +723,7 @@ export const HOST_METHODS_CLOSED = {
     'artifacts.watch',
     'artifacts.unwatch',
     'artifacts.edits',
+    'artifacts.writePictures',
     'artifacts.markSent',
     'artifacts.commentBatches',
     'artifacts.startCommentBatch',

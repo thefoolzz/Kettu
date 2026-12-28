@@ -6,6 +6,7 @@ import { snapshotSentComments } from '@shared/artifact-comments'
 import { paramsRange, parseParams } from '@shared/artifact-params'
 import { createArtifactTweakCoordinator } from '@shared/artifact-tweak-saver'
 import { CONTENT_MISSING } from '@shared/artifacts'
+import { pictureAsset, pictureHistory } from '@shared/artifact-pictures'
 import {
   applyCanvasOps,
   CANVAS_FILE,
@@ -20,6 +21,7 @@ import type { Exec } from '../git/exec'
 import { startThreadService } from '../threads/service'
 import { ThreadStoreError, type ThreadStore } from '../threads/store'
 import { ArtifactProjectFiles } from './project-files'
+import { writePictures } from './picture-writes'
 import { ArtifactStore, type FoundVersion } from './store'
 import { exportVersion } from './types/export'
 
@@ -234,7 +236,7 @@ describe('monotonic version notifications across concurrent writes', () => {
   })
 })
 
-describe('flushing pending canvas edits before soft delete', () => {
+describe('saving a canvas with pending edits', () => {
   async function canvasFixture(label: string, options: { failWrite?: () => boolean } = {}) {
     const folder = await mkdtemp(path.join(tmpdir(), `kettu-canvas-delete-${label}-`))
     dirs.push(folder)
@@ -288,6 +290,64 @@ describe('flushing pending canvas edits before soft delete', () => {
     }
     return { folder, id, store, logs, readStored }
   }
+
+  it('keeps picture revisions independent of other frames and pending moves', async () => {
+    const { folder, store } = await canvasFixture('pictures')
+    const png = (data: string) => Uint8Array.from(Buffer.from(data, 'base64')).buffer
+    const a = png(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+    )
+    const b = png(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+    )
+    const pictures = [
+      { name: '<first>', png: a },
+      { name: 'Second', png: b },
+    ]
+    const { id, frames } = await writePictures(
+      store,
+      { op: 'create', sessionId: 'agent', title: 'Set', pictures },
+      () => folder,
+    )
+    const first = frames[0]!
+    const second = frames[1]!
+    const read = async () => {
+      const found = await store.get(id)
+      const file = (path: string) => found.files.find((f) => f.path === path)!
+      const doc = parseCanvasDoc((await store.bytes(found, file(CANVAS_FILE))).toString())
+      const page = doc.pages.find((p) => p.id === second.frame)!
+      const html = (await store.bytes(found, file(page.file))).toString()
+      return {
+        doc,
+        history: pictureHistory(html, found.version.version),
+        hashes: doc.pages.map((p) => file(pictureAsset(p)!).hash),
+      }
+    }
+    const canvas = (await read()).doc.canvases[0]!.id
+    await store.canvases.apply(
+      id,
+      [{ op: 'set', id: first.frame, key: 'x', value: 911 }],
+      'window',
+      1,
+    )
+    const replace = { op: 'replace' as const, id, ...second, version: 1, png: a }
+    const changed = await writePictures(store, replace)
+    await writePictures(store, { op: 'append', id, canvas, pictures: [pictures[1]!] })
+    await expect(writePictures(store, replace)).rejects.toMatchObject({ code: 'conflict' })
+    expect((await read()).hashes).toEqual([first.hash, first.hash, second.hash])
+    await writePictures(store, {
+      ...replace,
+      version: changed.version,
+      hash: changed.frames[0]!.hash,
+      png: b,
+    })
+    const result = await read()
+    expect(result.doc.pages[0]!.x).toBe(911)
+    expect(result.hashes).toEqual([first.hash, second.hash, second.hash])
+    expect(result.history).toEqual([changed.version, 1])
+    // The restored pixels match, but a result from before the restore has gone stale.
+    await expect(writePictures(store, replace)).rejects.toMatchObject({ code: 'conflict' })
+  })
 
   it('saves pending canvas edits before soft delete so close and undo preserve them', async () => {
     const { id, store, logs, readStored } = await canvasFixture('undo')

@@ -68,6 +68,7 @@ export function StageItem({
   onRetry,
   onControls,
   onVideoReady,
+  onOverlay,
 }: {
   itemKey: string
   alt: string
@@ -90,6 +91,7 @@ export function StageItem({
   /** The picture's controls once it shows, and null when it no longer does. */
   onControls: (key: string, controls: PictureControls | null) => void
   onVideoReady: (element: HTMLVideoElement) => void
+  onOverlay?: (node: HTMLDivElement | null) => void
 }) {
   const { t } = useTranslation(['session', 'common'])
   const present = useIsPresent()
@@ -114,7 +116,7 @@ export function StageItem({
     if (place) place.style.visibility = 'hidden'
   }
 
-  const { picture, controls, zoom, zoomed, dragging } = usePictureZoom({
+  const { picture, controls, zoom, zoomed, dragging } = usePictureZoom<HTMLDivElement>({
     natural: image ? natural : null,
     stage,
     element: stageElement,
@@ -264,25 +266,8 @@ export function StageItem({
       <div ref={layer} className="absolute inset-0 origin-top-left" style={{ opacity: 0 }}>
         {shown.state === 'ready' &&
           (shown.kind === 'image' ? (
-            <img
+            <div
               ref={picture}
-              src={shown.src}
-              alt={alt}
-              decoding="async"
-              draggable={false}
-              onLoad={(event) => {
-                const el = event.currentTarget
-                el.decode().then(
-                  () =>
-                    setNatural(
-                      el.naturalWidth > 0 && el.naturalHeight > 0
-                        ? { width: el.naturalWidth, height: el.naturalHeight }
-                        : DEFAULT_PICTURE_SIZE,
-                    ),
-                  () => onFailed(null),
-                )
-              }}
-              onError={() => onFailed(null)}
               style={
                 natural
                   ? {
@@ -304,7 +289,35 @@ export function StageItem({
                     : 'bg-card checkerboard',
                 zoomed && (dragging ? 'cursor-grabbing' : 'cursor-grab'),
               )}
-            />
+            >
+              <img
+                className="size-full max-w-none"
+                src={shown.src}
+                alt={alt}
+                decoding="async"
+                draggable={false}
+                onLoad={(event) => {
+                  const el = event.currentTarget
+                  el.decode().then(
+                    () =>
+                      setNatural(
+                        el.naturalWidth > 0 && el.naturalHeight > 0
+                          ? { width: el.naturalWidth, height: el.naturalHeight }
+                          : DEFAULT_PICTURE_SIZE,
+                      ),
+                    () => onFailed(null),
+                  )
+                }}
+                onError={() => onFailed(null)}
+              />
+              {natural && onOverlay && (
+                <div
+                  ref={onOverlay}
+                  data-item={itemKey}
+                  className="pointer-events-none absolute inset-0"
+                />
+              )}
+            </div>
           ) : (
             <div className="absolute inset-12 flex items-center justify-center">
               <video

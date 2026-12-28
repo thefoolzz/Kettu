@@ -148,6 +148,7 @@ import { useEditedDiagram } from './use-edited-diagram'
 import { staticCanvas, useCanvasDoc } from './use-canvas-doc'
 import { clampSize, useDocActions } from './use-doc-actions'
 import { useDocByline } from './use-doc-byline'
+import { isPictureBoard } from './picture-board'
 import { useOpenArtifactLink, useOpenDiagram } from './use-open-diagram'
 import { noteAuthor } from './use-present-agents'
 import { useAuthor, useVersions } from './use-versions'
@@ -431,6 +432,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
   }, [asked, isDeck, isDocument, deck])
   // A canvas's page and a web page's file are the viewer's own to show.
   const docShownNow = !!shown?.doc
+  const pictureBoard = useMemo(() => isPictureBoard(shown), [shown])
   useEffect(() => {
     if (!walkAsk) return
     if (docShownNow && (walkAsk.page !== undefined || walkAsk.start)) {
@@ -468,7 +470,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
   // while the computer is away, and comes back on its own when it returns.
   const editable = modesOf(kind).includes('edit')
   const mode: ViewerMode =
-    !latest || (state.mode === 'edit' && !editable)
+    pictureBoard || !latest || (state.mode === 'edit' && !editable)
       ? 'view'
       : (offline || reviewBeforeVersion !== null) && state.mode === 'edit'
         ? 'comment'
@@ -907,7 +909,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
   const right: RightContent | null =
     tools.right ??
     heldRight ??
-    (state.right === 'tweaks' && docShown
+    (state.right === 'tweaks' && docShown && !pictureBoard
       ? { key: 'tweaks', body: null, onClose: () => setViewerState(id, { right: null }) }
       : (state.right === 'mermaid' || state.right === 'props') && isDiagram && diagram
         ? { key: state.right, body: null, onClose: () => setViewerState(id, { right: null }) }
@@ -973,13 +975,18 @@ export default function ArtifactViewer(place: ViewerPlace) {
 
   const takeMode = useCallback(
     (next: ViewerMode): boolean => {
-      if (!latest || (next !== 'view' && !summary) || (next === 'edit' && (offline || !editable))) {
+      if (
+        pictureBoard ||
+        !latest ||
+        (next !== 'view' && !summary) ||
+        (next === 'edit' && (offline || !editable))
+      ) {
         return false
       }
       setMode(next)
       return true
     },
-    [latest, summary, offline, editable, setMode],
+    [pictureBoard, latest, summary, offline, editable, setMode],
   )
   // In View the page owns its keys, but a sheet's has none; in Comment and Edit it passes V, C and
   // E on.
@@ -1677,6 +1684,8 @@ export default function ArtifactViewer(place: ViewerPlace) {
         {docShown ? (
           <CanvasEditor
             artifactId={id}
+            pictureBoard={pictureBoard}
+            pictureSession={(panel && panelSession(panel.panel)) ?? chatSession?.id ?? null}
             panel={viewerPanel}
             url={url}
             version={shown.version}
@@ -1685,7 +1694,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
             canvas={shownCanvas}
             files={shown.paths}
             sums={shown.sums}
-            readOnly={!latest || reviewBeforeVersion !== null}
+            readOnly={!latest || reviewBeforeVersion !== null || (pictureBoard && offline)}
             mode={mode}
             controls={controls}
             editor={latest ? (editor ?? undefined) : undefined}
@@ -2215,7 +2224,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
     historyOpen: rightKey === 'history',
     onVersion: toggleHistory,
     mode,
-    onMode: setMode,
+    onMode: pictureBoard ? null : setMode,
     article:
       isArticle && showing
         ? {
@@ -2227,7 +2236,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
           }
         : null,
     comments: { count: openThreads.length, waiting: openThreads.some(waitsForUser) },
-    onComments: summary ? toggleComments : null,
+    onComments: summary && (!pictureBoard || threads?.length) ? toggleComments : null,
     commentsOpen: rightKey === 'comments',
     modesOff: !showing
       ? t('viewer.modes.off')

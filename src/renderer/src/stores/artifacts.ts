@@ -3,7 +3,7 @@ import type { CommentAnchor } from '@shared/artifact-comments'
 import type { ArtifactOfficeFile } from '@shared/artifact-office-file'
 import type { ArtifactImportKind, ArtifactImportResult, ArtifactSummary } from '@shared/artifacts'
 import type { HostEvent } from '@shared/agent-host'
-import type { AgentId } from '@shared/thread'
+import type { AgentId, UserContent } from '@shared/thread'
 import {
   parseOpened,
   withOpened,
@@ -14,6 +14,7 @@ import {
 import { artifactHost, errorMessage, host, hostAt, learnArtifactHost } from '@renderer/lib/host'
 import { readJson, writeJson } from '@renderer/lib/storage'
 import { notifyOffscreenCommentBatch } from '@renderer/features/artifacts/comment-stash'
+import type { PictureQuery } from './artifact-viewer'
 import { receiveWriting } from './artifact-writing'
 
 const OPENED_KEY = 'artifacts.opened'
@@ -64,7 +65,8 @@ interface ArtifactsStore {
 }
 
 /** An element, or a page, picked in the artifact pane, as context for the session beside it. */
-export interface PaneSelection {
+export interface ArtifactSelection {
+  pictures?: never
   /** The session, by the panel the artifact is in. */
   sessionId: string
   artifactId: string
@@ -73,6 +75,25 @@ export interface PaneSelection {
   /** More frames selected with the first, which go with it. */
   others?: CommentAnchor[]
 }
+
+/** A live selection, like an artifact pick, not part of the user's typed draft. */
+export interface PictureSelection {
+  sessionId: string
+  artifactId: string | null
+  pictures: {
+    id: string
+    names: string[]
+    reference?: string
+    marks: number
+    output: 'edit' | 'new'
+    versions: Map<string, number>
+    masks?: PictureQuery['masks']
+    error?: string
+    ready?: { images: UserContent[]; hints: string; thumb: string; bytes: number }
+  }
+}
+
+export type PaneSelection = ArtifactSelection | PictureSelection
 
 export interface BatchArtifactTarget {
   id: string
@@ -208,7 +229,9 @@ function publish(): void {
     hidden,
     hostsRead: [...lists.keys()].filter((hostId) => hostId !== null),
     ...(s.dialog && dialogHasArtifact(s.dialog, (id) => hidden.has(id)) ? { dialog: null } : {}),
-    ...(s.paneSelection && hidden.has(s.paneSelection.artifactId) ? { paneSelection: null } : {}),
+    ...(s.paneSelection?.artifactId && hidden.has(s.paneSelection.artifactId)
+      ? { paneSelection: null }
+      : {}),
   }))
   if (hidden.size > 0) {
     for (const listener of [...hiddenListeners]) listener(hidden)
@@ -294,7 +317,9 @@ export function artifactsAccountChanged(): void {
     dialog:
       s.dialog && dialogHasArtifact(s.dialog, (id) => artifactHost(id) === null) ? null : s.dialog,
     paneSelection:
-      s.paneSelection && artifactHost(s.paneSelection.artifactId) === null ? null : s.paneSelection,
+      s.paneSelection?.artifactId && artifactHost(s.paneSelection.artifactId) !== null
+        ? s.paneSelection
+        : null,
   }))
   read(null)
 }

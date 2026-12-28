@@ -86,6 +86,8 @@ import {
   downloadProjectFile,
   transferHostIdOf,
 } from '@renderer/stores/transfers'
+import { DrawingModeIcon } from '@hugeicons/core-free-icons'
+import { openViewer } from '@renderer/stores/viewer'
 import { panelSession } from '@renderer/stores/view'
 import { useWebHostStore } from '@renderer/stores/web-host'
 import { bytes, clock } from '@renderer/lib/format'
@@ -598,6 +600,34 @@ export function FilePreview({
                 {t('preview.pageOf', picture.pages)}
               </span>
             )}
+            {file.content?.kind === 'media' &&
+              file.content.grant.kind === 'image' &&
+              !isSvgFile(relPath) && (
+                <PanelButton
+                  label={t('pictures.edit', { ns: 'artifacts' })}
+                  onClick={() => {
+                    if (file.content?.kind !== 'media') return
+                    const name = nameOf(relPath)
+                    const item = {
+                      key: `preview:${file.path}`,
+                      name,
+                      alt: name,
+                      source: { kind: 'grant' as const, grant: file.content.grant },
+                    }
+                    openViewer({
+                      sessionId,
+                      projectPath,
+                      draft: null,
+                      from: null,
+                      item,
+                      items: [item],
+                      edit: 'select',
+                    })
+                  }}
+                >
+                  <PaneIcon icon={DrawingModeIcon} />
+                </PanelButton>
+              )}
             {picture && <ZoomControls zoom={picture.zoom} controls={picture.controls} size="xs" />}
             {markdown && (
               <PreviewEditToggle

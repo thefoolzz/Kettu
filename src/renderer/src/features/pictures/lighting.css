@@ -1,0 +1,7 @@
+.picture-light {
+  /* Light presets use the image canvas white point in both themes. */
+  --picture-light-warm: rgb(from var(--canvas) r calc(g * 0.74) calc(b * 0.45));
+  --picture-light-day: var(--canvas);
+  --picture-light-cool: rgb(from var(--canvas) calc(r * 0.64) calc(g * 0.84) b);
+  --picture-light-shadow: rgb(from var(--canvas) calc(r * 0.055) calc(g * 0.07) calc(b * 0.14));
+}

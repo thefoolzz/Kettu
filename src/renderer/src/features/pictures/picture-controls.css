@@ -1,0 +1,95 @@
+.avs-dock.picture-panel {
+  --picture-gap: calc(2 * var(--spacing));
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--picture-gap);
+  width: calc(106 * var(--spacing));
+  min-width: 0;
+  max-width: calc(100% - var(--spacing) * 6);
+  height: auto;
+  max-height: 40vh;
+  padding: var(--picture-gap);
+  overflow: auto;
+  color: var(--text-primary);
+  white-space: normal;
+  container-type: inline-size;
+}
+
+.picture-panel > * {
+  flex-shrink: 0;
+}
+
+.picture-panel__footer {
+  border-top: var(--hairline) solid var(--border-subtle);
+  padding-top: var(--picture-gap);
+}
+
+.picture-range {
+  height: var(--control-height-sm);
+  appearance: none;
+  cursor: pointer;
+  background: transparent;
+}
+.picture-range:disabled {
+  cursor: default;
+}
+.picture-range::-webkit-slider-runnable-track {
+  height: var(--spacing);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    to right,
+    var(--text-primary) var(--picture-progress),
+    var(--bg-selected) var(--picture-progress)
+  );
+}
+.picture-range::-webkit-slider-thumb {
+  width: calc(3.5 * var(--spacing));
+  height: calc(3.5 * var(--spacing));
+  margin-top: calc(-1.25 * var(--spacing));
+  border-radius: 50%;
+  background: var(--on-fill);
+  box-shadow:
+    0 0 0 var(--hairline) var(--border-strong),
+    var(--elevation-thumb);
+  appearance: none;
+}
+.picture-range:focus-visible::-webkit-slider-thumb {
+  outline: var(--border-width-focus) solid var(--focus-ring-color);
+  outline-offset: calc(0.5 * var(--spacing));
+}
+.picture-range:active::-webkit-slider-thumb {
+  transform: scale(1.08);
+}
+
+.picture-panel .picture-action span {
+  display: none;
+}
+
+/* Keep the tool row intact when the inspector shares the window with chat. */
+@container (width < 23rem) {
+  .picture-panel .kp-tool {
+    width: var(--control-height-sm);
+    height: var(--control-height-sm);
+  }
+  .picture-panel .picture-brush {
+    width: calc(19 * var(--spacing));
+  }
+  .picture-panel .picture-operation [data-slot='toggle-group-item'] {
+    padding-inline: calc(1.5 * var(--spacing));
+  }
+}
+@container (width >= 25rem) {
+  .picture-panel .picture-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacing);
+    width: auto;
+    padding-inline: var(--spacing);
+    font-size: var(--text-hint);
+    font-weight: var(--weight-medium);
+  }
+  .picture-panel .picture-action span {
+    display: inline;
+  }
+}

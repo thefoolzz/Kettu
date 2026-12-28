@@ -28,6 +28,7 @@ import {
   type ThreadEntry,
   type UserContent,
 } from '@shared/thread'
+import { stripSelectedImagesBlock } from '@shared/prompt-blocks'
 import { emitAppEvent } from '@renderer/app/events'
 import { basename, bytes, fileUrlPath } from '@renderer/lib/format'
 import type { FilePreviewSource } from '@renderer/features/files/file-hover-cache'
@@ -178,7 +179,7 @@ export function UserContentView({
   const parsedSessions = splitSessionMentionsPrompt(afterBrowser)
   const afterSessions = parsedSessions ? parsedSessions.text : afterBrowser
   const parsedModels = splitModelMentionsPrompt(afterSessions)
-  const rawBody = parsedModels ? parsedModels.text : afterSessions
+  const rawBody = stripSelectedImagesBlock(parsedModels ? parsedModels.text : afterSessions)
   const restoredSessions = parsedSessions
     ? restoreSessionMentionTokens(rawBody, parsedSessions.sessions, { composerHostId, selfHostId })
     : null

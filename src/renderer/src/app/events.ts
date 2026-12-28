@@ -15,7 +15,13 @@ export type AppEvent =
   | { kind: 'close-host-file-browser' } // Mod+W while the remote host file browser dialog is open
   | { kind: 'edit-folder-path' } // Mod+L while the folder dialog is open
   | { kind: 'new-browser-tab' } // Mod+T with the browser used last
-  | { kind: 'insert-into-composer'; sessionId: string | null; text: string; paneId?: string | null }
+  | {
+      kind: 'insert-into-composer'
+      sessionId: string | null
+      text: string
+      picturePrompt?: boolean
+      paneId?: string | null
+    }
   // A selected passage quoted into the session's composer as an inline quote chip.
   | {
       kind: 'quote-into-composer'

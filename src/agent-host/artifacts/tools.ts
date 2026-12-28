@@ -61,6 +61,8 @@ import type { Platform } from '@shared/platform'
 import type { FileChange } from './model'
 import type { Declaration } from './runtime/calls'
 import { countPages } from './pages'
+import { PICTURES_SCHEMA, pictureInputs } from './picture-input'
+import { pictureSet } from './picture-writes'
 import { readSource, SourceError } from './sources'
 import { HostError } from '../errors'
 import { CanvasUnsavedError } from './live-canvas'
@@ -144,6 +146,7 @@ export interface ArtifactToolsDeps {
    * using the artifact only while that same turn runs. Null between turns.
    */
   runningTurn(sessionId: string): object | null
+  generatedPicture?(sessionId: string, index: number): Promise<Buffer | null>
   now?: () => number
   platform?: Platform
   /** The type packages; the built-in ones by default. */
@@ -173,7 +176,6 @@ const TITLE: Schema = {
   type: 'string',
   minLength: 1,
   maxLength: ARTIFACT_TITLE_CHARS,
-  description: 'Shown on its card and in its viewer.',
 }
 const OPTIONAL_TITLE: Schema = {
   type: 'string',
@@ -182,13 +184,13 @@ const OPTIONAL_TITLE: Schema = {
 }
 const HTML: Schema = {
   type: 'string',
-  description: `The whole of ${ARTIFACT_ENTRY}, at most 5 MiB of UTF-8.`,
+  description: `${ARTIFACT_ENTRY}, UTF-8 up to 5 MiB.`,
 }
 const PATH: Schema = {
   type: 'string',
   minLength: 1,
   maxLength: ARTIFACT_PATH_CHARS,
-  description: `A file's path in the artifact, relative, such as ${ARTIFACT_ENTRY} or assets/logo.png.`,
+  description: 'Relative artifact path.',
 }
 const OPTIONAL_PATH: Schema = {
   type: 'string',
@@ -203,14 +205,14 @@ function fileItems(update: boolean): Schema {
         type: 'string',
         description: update
           ? 'UTF-8 text, at most 5 MiB; omit with source or remove.'
-          : 'UTF-8 text, at most 5 MiB; omit with source.',
+          : 'UTF-8, up to 5 MiB.',
       },
       source: {
         type: 'string',
         maxLength: SOURCE_CHARS,
         description: update
           ? 'Working-directory file path, at most 20 MiB (images, fonts, large files); omit with content or remove.'
-          : 'Working-directory file path, at most 20 MiB (images, fonts, large files); omit with content.',
+          : 'Working-directory path, up to 20 MiB.',
       },
       ...(update ? { remove: { type: 'boolean', description: 'true removes the file.' } } : {}),
     },
@@ -229,7 +231,7 @@ function filesSchema(mode: 'create' | 'update' | 'typed'): Schema {
         ? 'Files to add, replace or remove, each with one of content, source or remove.'
         : mode === 'typed'
           ? 'Content files for the type (article.json, document.md, slides.json, workbook.json, diagram.json or a .mmd) and images, each with content or source.'
-          : `Files with content or source: ${ARTIFACT_ENTRY} (unless html gives it), or ${CANVAS_FILE} + page files (avoid ${ARTIFACT_ENTRY}).`,
+          : `content or source: ${ARTIFACT_ENTRY} (unless html), or ${CANVAS_FILE} + pages.`,
   }
 }
 
@@ -248,13 +250,12 @@ const CAPABILITIES: Schema = {
   type: 'array',
   items: { type: 'string', enum: [...DECLARED_CAPABILITIES] },
   uniqueItems: true,
-  description:
-    'What the pages use through kettu.use; read_kettu_guide topic runtime explains them.',
+  description: 'kettu.use features (guide: runtime).',
 }
 const NOTE: Schema = {
   type: 'string',
   maxLength: NOTE_CHARS,
-  description: 'One line on what this version changes, shown in its history.',
+  description: 'One-line version note.',
 }
 const TIME: Schema = { type: 'string', format: 'date-time' }
 const PAGES: Schema = {
@@ -350,15 +351,13 @@ export const TOOLS: Tool[] = [
   {
     name: 'create_artifact',
     title: 'Create artifact',
-    description:
-      'Makes a new artifact at version 1 and returns its id for update_artifact and ' +
-      `read_artifact. Give html, files with ${ARTIFACT_ENTRY}, or ${CANVAS_FILE} + named ` +
-      `page files (not ${ARTIFACT_ENTRY}) for a canvas; read_kettu_guide explains files and canvases.`,
+    description: 'Create a versioned artifact with html, files or pictures. See read_kettu_guide.',
     inputSchema: object(
       {
         title: TITLE,
         html: HTML,
         files: filesSchema('create'),
+        pictures: PICTURES_SCHEMA,
         capabilities: CAPABILITIES,
         note: NOTE,
       },
@@ -1260,7 +1259,10 @@ export class ArtifactTools {
   private run(caller: Caller, name: string, input: unknown): Promise<CallToolResult> {
     switch (name) {
       case 'create_artifact':
-        return this.create(caller, args(input, ['title', 'html', 'files', 'capabilities', 'note']))
+        return this.create(
+          caller,
+          args(input, ['title', 'html', 'files', 'pictures', 'capabilities', 'note']),
+        )
       case 'read_artifact':
         return this.read(caller, args(input, ['id', 'version', 'path', 'offset', 'limit']))
       case 'update_artifact':
@@ -1682,14 +1684,31 @@ export class ArtifactTools {
     const input = { title: title(o), note: note(o), ...(declared ? { declaration: declared } : {}) }
     const hasFiles = o.files !== undefined && o.files !== null && !isEmptyArray(o.files)
     const hasHtml = o.html !== undefined && o.html !== null
-    if (!hasHtml && !hasFiles) {
+    const asSet = o.pictures != null
+    if (asSet && (hasFiles || hasHtml || declared))
+      throw invalid('Give pictures without html, files or capabilities.')
+    if (!hasHtml && !hasFiles && !asSet) {
       throw invalid(
         `Give html, or files with ${ARTIFACT_ENTRY} or a canvas's ${CANVAS_FILE} among them.`,
       )
     }
-    const specs = fileSpecs(o, false, hasHtml)
     const project = this.requireProject(caller)
     return this.limited(caller, async () => {
+      let specs: FileSpec[]
+      if (asSet) {
+        const read = this.deps.generatedPicture
+        const pictures = await pictureInputs(
+          o.pictures,
+          (path) => this.source(caller, 'pictures', path),
+          !caller.external && !caller.subagent && read
+            ? (index) => read(caller.sessionId, index)
+            : undefined,
+        )
+        specs = pictureSet(input.title, pictures).files.map((f) => ({
+          path: f.path,
+          bytes: Buffer.from(f.data.buffer, f.data.byteOffset, f.data.byteLength),
+        }))
+      } else specs = fileSpecs(o, false, hasHtml)
       const draft = await this.draft(caller, null, specs, [])
       const editor = this.turn(caller)
       const { id, version } = await this.deps.store.create({

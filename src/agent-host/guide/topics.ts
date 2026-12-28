@@ -125,6 +125,9 @@ export const parts = (ref: TopicRef): Record<PartTopic, string> => ({
     'names. read_artifact lists the files of a version and returns the text of one at a time; ' +
     'images and other binary files are listed, not returned.',
   canvas:
+    'For an explicit set of generated images, plan the shot names first. Use available image tools, then call create_artifact once with title and pictures in plan order, ' +
+    'e.g. `[{"name":"Coast","generated":1},{"name":"Harbor","source":"output/harbor.png"}]`. Use only PNGs. Generated numbers refer to inline image tool outputs of this turn in call order. ' +
+    'For revisions, return separate image results for the user to review in the existing frames. Leave references and original files alone. ' +
     'A canvas holds several pages side by side, such as design options, the screens of a flow or ' +
     'slides. Make it with files: one HTML file per page, which loads what the pages share by ' +
     `relative paths, and ${CANVAS_FILE}, which lays them out, such as ` +
@@ -228,6 +231,7 @@ Artifacts are not for the project's own files: write those in the project as usu
 
 - One page: \`create_artifact\` with \`title\` and \`html\`, the whole of ${ARTIFACT_ENTRY}.
 - A page with its own styles, scripts, images or data: \`create_artifact\` with \`files\`. A page loads only the artifact's own files by path, never the project's, so add each image or other file it shows as an entry with \`source\`, its path in your working directory. Paths, limits and where scripts may load from are in ${ref('files')}.
+- An explicit set of generated images: use available image tools, then \`create_artifact\` with \`pictures\` in order. See ${ref('canvas')}. For edits, return candidates to the chat for review and keep the original frames unchanged.
 - Several pages side by side, such as design options or the screens of a flow: a canvas, in ${ref('canvas')}.
 - A document, a slide deck or a spreadsheet (a sheet: numbers and lists with formulas, which the user can sort, edit and take to Excel), which Kettu shows in a viewer of its own and exports to Word, PowerPoint or Excel: \`list_artifact_types\`, \`read_artifact_type\` for the type's format, then \`create_artifact_from_type\`; a plugin's template is listed with them and starts from its own files.
 - An article for WeChat, Xiaohongshu or Douyin: read the \`article\` type and its channels reference, then use \`create_artifact_from_type\` with article.json and local pictures. Keep credentials and publishing state out of the article.${publishingGuide(flags)}

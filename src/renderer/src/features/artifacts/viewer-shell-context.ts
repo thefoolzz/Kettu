@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import type { SideCards, SideRoom } from '@shared/artifact-fit'
 import { createBarSaveTracker, resolveBarSave } from '@shared/bar-save'
 import type { MenuItem } from '@renderer/components/affect/app-shell'
@@ -23,6 +31,28 @@ export const STACK_PX = 560
 export const LEFT_W = 264
 export const RIGHT_W = 320
 export const EDGE = 12
+
+const ZOOM_GAP = 8
+
+export function dockWidth(width: number, zoom: number) {
+  const side = zoom > 0 ? zoom + ZOOM_GAP : 0
+  return Math.max(1, width - 2 * (EDGE + side))
+}
+
+export function useDockWidth() {
+  const { width, targets } = useShell()
+  const zoom = targets.zoom
+  const [reserved, setReserved] = useState(0)
+  useLayoutEffect(() => {
+    if (!zoom) return
+    const measure = () => setReserved(zoom.offsetWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(zoom)
+    return () => observer.disconnect()
+  }, [zoom])
+  return dockWidth(width, zoom ? reserved : 0)
+}
 
 /** The room an open card takes at each side of a view this wide: none where it lies over or under. */
 export function sideRoom(width: number): SideRoom {

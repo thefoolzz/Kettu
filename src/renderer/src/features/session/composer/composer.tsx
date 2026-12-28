@@ -120,6 +120,7 @@ import {
 } from '@renderer/features/session/new-session/start-options'
 import { loadKettuRoles, useKettuRoles } from '@renderer/stores/kettu-roles'
 import { runningWorkOf, workItems, type WorkItem } from '@renderer/features/sidebar/running-work'
+import { setViewerState } from '@renderer/stores/artifact-viewer'
 import { setPaneSelection, useArtifactsStore } from '@renderer/stores/artifacts'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { showSending, suppressSuggestion, useThreadsStore } from '@renderer/stores/threads'
@@ -1127,7 +1128,9 @@ function ComposerInner({
     s.paneSelection?.sessionId === sessionId ? s.paneSelection : null,
   )
   const beside = useViewStore(
-    (s) => picked !== null && artifactShown(s, sessionId, picked.artifactId),
+    (s) =>
+      picked !== null &&
+      (picked.artifactId === null || artifactShown(s, sessionId, picked.artifactId)),
   )
   const selection = beside ? picked : null
   useEffect(() => noteComposer(sessionId, () => root.current), [sessionId])
@@ -1257,8 +1260,12 @@ function ComposerInner({
     [commented, attachments, artifacts, browserAnnotations],
   )
   // Read as values, so typing renders the composer only when one of them changes.
-  const blockedBy = useBoxText(box, (text) => attachmentsBlock(attachments, text)?.message ?? null)
-  const blocked = blockedBy === null ? null : attachmentsBlock(attachments, box.source.text)
+  const blockedBy = useBoxText(
+    box,
+    (text) => attachmentsBlock(attachments, text, selection?.pictures)?.message ?? null,
+  )
+  const blocked =
+    blockedBy === null ? null : attachmentsBlock(attachments, box.source.text, selection?.pictures)
   const leadingBotHandle = useBoxText(box, (text) =>
     isBotMain || isSwarmWorker || side ? null : (parseLeadingBotMention(text)?.handle ?? null),
   )
@@ -1282,7 +1289,7 @@ function ComposerInner({
     const holds =
       hasMessage(text, attachments, artifacts, browserAnnotations) ||
       commentsOf(sessionId).length > 0
-    return { holds, ...can(holds, attachmentsBlock(attachments, text)) }
+    return { holds, ...can(holds, attachmentsBlock(attachments, text, selection?.pictures)) }
   }
   // Why the send key does nothing now, for the line under the box.
   const unsendable =
@@ -1763,10 +1770,14 @@ function ComposerInner({
       browserAnnotations: taken.browserAnnotations,
       artifacts: taken.artifacts,
     })
-    const sent = selection && expandedPrompt.trim() ? selection : null
-    const prompt = sent ? selectionPrompt(withArtifacts, sent) : withArtifacts
+    const sent = selection && (selection.pictures || expandedPrompt.trim()) ? selection : null
+    const pictures = sent?.pictures?.ready
+    const prompt = sent && !sent.pictures ? selectionPrompt(withArtifacts, sent) : withArtifacts
     if (sent) setPaneSelection(null)
-    const text = commentsMessage(comments, prompt)
+    const text = commentsMessage(
+      comments,
+      pictures ? `${prompt}\n\n${pictures.hints}`.trim() : prompt,
+    )
     // How the message reads in the queue: the count, then the text or else the first comment.
     const summary =
       comments.length > 0
@@ -1777,6 +1788,7 @@ function ComposerInner({
         : null
     const content: UserContent[] = [
       ...(text.trim() ? [{ type: 'text' as const, text }] : []),
+      ...(pictures?.images ?? []),
       ...attachmentContent(taken.held),
       // A terminal, tab or device the text mentions goes with it, which lets the agent use it.
       ...surfaceRefs(taken.prompt, mentionResolver([], null, mentionSurfacesOf(sessionId))).map(
@@ -1835,7 +1847,7 @@ function ComposerInner({
     carriesOn: boolean,
     arrived?: () => void,
   ) => {
-    const decides = [options, sent, i18n.language]
+    const decides = [options, sent?.pictures?.id ?? sent, i18n.language]
     if (carriesOn) {
       return {
         again: false,
@@ -1853,7 +1865,19 @@ function ComposerInner({
     const made = draftSend(sessionId, sessionId, taken, decides)
     return {
       again: made.again,
-      run: <T,>(send: (requestId: string) => Promise<T>) => send(made.pending.requestId),
+      run: async <T,>(send: (requestId: string) => Promise<T>) => {
+        const result = await send(made.pending.requestId)
+        if (sent?.artifactId && sent.pictures?.versions.size) {
+          const { id: mark, versions, output, masks } = sent.pictures
+          setViewerState(sent.artifactId, (state) => {
+            const pictureQueries = new Map(state.pictureQueries)
+            const query = { sessionId, mark, versions, output, masks }
+            for (const key of versions.keys()) pictureQueries.set(key, query)
+            return { pictureQueries }
+          })
+        }
+        return result
+      },
       giveBack: (reason: unknown) => {
         giveBack(reason)
         if (timedOut(reason)) setError(t('prompt.sendUnsure'))
@@ -2847,17 +2871,31 @@ function ComposerInner({
   }
 
   // The idle line, which the agent's guess at the next message takes the place of.
-  const idleLine = side
-    ? side.idleLine
-    : swarmWorker
-      ? tSession('swarm.workerBar.placeholder', { name: swarmWorker.name })
-      : !isBotMain
-        ? t('prompt.placeholder.ask')
-        : ownBot && botChat && !isBotDefaultChat(ownBot, botChat)
-          ? tBots(botChat.kind === 'channel' ? 'chats.placeholderChannel' : 'chats.placeholderIn', {
-              title: botChat.title || sessionTitle(session),
-            })
-          : tBots('page.placeholder', { name: botName })
+  const images = selection?.pictures
+  const idleLine = images
+    ? t(
+        images.marks
+          ? 'prompt.placeholder.area'
+          : !images.names.length
+            ? 'prompt.placeholder.reference'
+            : images.names.length > 1
+              ? 'prompt.placeholder.images'
+              : 'prompt.placeholder.picture',
+      )
+    : side
+      ? side.idleLine
+      : swarmWorker
+        ? tSession('swarm.workerBar.placeholder', { name: swarmWorker.name })
+        : !isBotMain
+          ? t('prompt.placeholder.ask')
+          : ownBot && botChat && !isBotDefaultChat(ownBot, botChat)
+            ? tBots(
+                botChat.kind === 'channel' ? 'chats.placeholderChannel' : 'chats.placeholderIn',
+                {
+                  title: botChat.title || sessionTitle(session),
+                },
+              )
+            : tBots('page.placeholder', { name: botName })
   const placeholder = starting
     ? t('prompt.placeholder.starting', { agent: agentName })
     : activeDelegate && delegateName
@@ -2899,7 +2937,7 @@ function ComposerInner({
                     : idleLine
   // A phone has no Tab to take it with.
   const suggestion =
-    !isSwarmWorker && !side && placeholder === idleLine && idle && !phone
+    !images && !isSwarmWorker && !side && placeholder === idleLine && idle && !phone
       ? (session.suggestion ?? null)
       : null
 

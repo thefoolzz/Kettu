@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { MaskStep } from '@renderer/features/pictures/pixels'
 import { normalizeWebPageFile } from '@shared/artifact-change-walk'
 import { normalizeArtifactVersionPatch, type ArtifactCompareState } from '@shared/artifact-compare'
 import type { SideCards } from '@shared/artifact-fit'
@@ -59,9 +60,20 @@ export interface ViewerState {
   file: string | null
   /** The frames selected on the canvas. */
   selection: readonly string[]
+  pictureReference?: { key: string; hash: string } | null
+  pictureQueries?: Map<string, PictureQuery>
   pagesFilter: PagesFilter
   /** How an opened frame is sized. */
   fit: FitMode
+}
+
+/** A board can have different edits in flight for different frames. */
+export interface PictureQuery {
+  sessionId: string
+  mark: string
+  versions: Map<string, number>
+  masks?: Map<string, MaskStep[][]>
+  output: 'edit' | 'new'
 }
 
 export const VIEWER_DEFAULTS: ViewerState = {
