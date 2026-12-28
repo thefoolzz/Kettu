@@ -1,5 +1,6 @@
-// Balances use thousandths of a point. Prices use cents, provider costs use millionths of CNY.
-export const POINT = 1000
+// Wallets, model rates and provider costs use microyuan. Checkout prices use cents.
+// Keep the existing grant and subscription increments when editing older plans.
+export const ALLOWANCE_STEP = 13_000
 export const textProtocols = ['messages', 'chat', 'responses'] as const
 export type Protocol = (typeof textProtocols)[number]
 export const modelProtocols = [
@@ -48,7 +49,9 @@ export interface ModelPreview {
   contextWindow: number | null
 }
 
+export const MAX_RATE_MULTIPLIER = 100
 export interface Rate {
+  multiplier?: number
   model: string
   protocol: ModelProtocol
   version: number

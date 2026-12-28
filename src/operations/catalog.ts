@@ -1,5 +1,7 @@
+import { MAX_SALE_RATE } from '@shared/model-billing'
 import { chooseUpstream, costLimit } from '@shared/operations-routing'
 import {
+  MAX_RATE_MULTIPLIER,
   isTextModel,
   mediaLimits,
   modelProtocols,
@@ -142,6 +144,7 @@ export async function memberModels(db: Database): Promise<UserSnapshot['models']
     model: r.model,
     protocol: r.protocol,
     version: r.version,
+    multiplier: r.multiplier,
     input: r.input,
     output: r.output,
     cached: r.cached,
@@ -153,7 +156,7 @@ export async function memberModels(db: Database): Promise<UserSnapshot['models']
     ready: !r.routes || r.routes.some((x) => active.has(x.channel)),
   }))
 }
-function unitPrice(value: unknown, required = false, max = 1000000) {
+export function unitPrice(value: unknown, required = false, max = 1_000_000) {
   check(
     typeof value === 'number' &&
       Number.isFinite(value) &&
@@ -162,6 +165,11 @@ function unitPrice(value: unknown, required = false, max = 1000000) {
       Number(value.toFixed(6)) === value,
   )
   return value
+}
+export function priceMultiplier(value: unknown, previous?: Rate) {
+  return value === undefined
+    ? (previous?.multiplier ?? 1)
+    : unitPrice(value, true, MAX_RATE_MULTIPLIER)
 }
 export async function modelDraft(db: Database, model: string, body: Values): Promise<CatalogRate> {
   slug(model)
@@ -233,12 +241,19 @@ export async function modelDraft(db: Database, model: string, body: Values): Pro
         : int(
             body.maxOutput,
             1,
-            isTextModel(kind) ? 64000 : live && kind === 'speech' ? 10000 : mediaLimits[kind],
+            isTextModel(kind)
+              ? 64000
+              : live && kind === 'speech'
+                ? 10000
+                : live && kind === 'image'
+                  ? 1
+                  : mediaLimits[kind],
           ),
-    input: text ? unitPrice(body.input, true) : 0,
-    output: unitPrice(body.output, true),
-    cached: text ? unitPrice(body.cached) : 0,
-    write: text ? unitPrice(body.write) : 0,
+    multiplier: priceMultiplier(body.multiplier, previous),
+    input: text ? unitPrice(body.input, true, MAX_SALE_RATE) : 0,
+    output: unitPrice(body.output, true, MAX_SALE_RATE),
+    cached: text ? unitPrice(body.cached, false, MAX_SALE_RATE) : 0,
+    write: text ? unitPrice(body.write, false, MAX_SALE_RATE) : 0,
     costIn: first.costIn,
     costOut: first.costOut,
     costCached: first.costCached,

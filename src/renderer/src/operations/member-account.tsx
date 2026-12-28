@@ -3,6 +3,7 @@ import fox from '@renderer/assets/kettu-fox.svg'
 import { Button } from '@renderer/components/ui/button'
 import { Input } from '@renderer/components/ui/input'
 import { Spinner } from '@renderer/components/ui/spinner'
+import { modelMoney } from '@renderer/lib/model-money'
 import type { UserSnapshot } from '@shared/operations'
 import { api, confirmedPassword } from './client'
 import { Alert, DataRows, Details, Loading } from './display'
@@ -105,7 +106,7 @@ export function MemberAccount() {
 type Device = { id: string; name: string; lastUsedAt: string }
 
 function MemberProfile({ token, logout }: { token: string; logout: () => void }) {
-  const { t, points, date } = useWords()
+  const { t, date } = useWords()
   const [profile, setProfile] = useState<{ snapshot: UserSnapshot; devices: Device[] }>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
@@ -166,11 +167,11 @@ function MemberProfile({ token, logout }: { token: string; logout: () => void })
           <Details
             pairs={[
               ['validUntil', date(member.memberUntil)],
-              ['available', points(member.available)],
-              ['monthLeft', points(member.monthly)],
-              ['packLeft', points(member.pack)],
-              ['bonus', points(member.bonus)],
-              ['held', points(member.held)],
+              ['walletAvailable', modelMoney(member.available)],
+              ['walletMonth', modelMoney(member.monthly)],
+              ['walletPack', modelMoney(member.pack)],
+              ['walletBonus', modelMoney(member.bonus)],
+              ['walletHeld', modelMoney(member.held)],
             ]}
           />
           <section className="grid min-w-0 gap-2 border-t border-default pt-4">

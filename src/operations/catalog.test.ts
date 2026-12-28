@@ -296,6 +296,49 @@ describe.skipIf(!postgresTests)('model routing and stored settlement', () => {
       await db.close()
     }
   })
+  it('freezes the approved price multiplier for holds and settlement, including cache usage', async () => {
+    const { db, ledger, publish, model, command, approve, ops } = await setup()
+    try {
+      await publish('responses', { multiplier: 0.1 })
+      const hold = await ledger.reserve('u', 'demo', 'before', 'task', 10, 8)
+      expect(hold.amount).toBe(102)
+      expect((await ops.snapshot('u')).models.find((r) => r.model === 'demo')).toMatchObject({
+        multiplier: 0.1,
+        version: 1,
+      })
+      await command('publishModel', 'demo', { ...model('responses'), version: 1, multiplier: 1 })
+      await approve()
+      const next = await ledger.reserve('u', 'demo', 'after', 'task', 10, 8)
+      expect(next.amount).toBe(1020)
+      const usage = { input: 3, output: 2, cached: 2, writes: 1 }
+      expect(await ledger.settle(hold.id, usage)).toBe(26)
+      expect(await ledger.settle(next.id, usage)).toBe(260)
+      expect(await db.number('SELECT SUM(cost) FROM requests')).toBe(1262)
+      expect(await ledger.member('u')).toMatchObject({ held: 0, available: 999714 })
+      expect((await reconcile(db)).differences).toBe(0)
+    } finally {
+      await db.close()
+    }
+  })
+  it('validates the multiplier and rounds the whole image charge only once', async () => {
+    const { db, publish, command, model, media } = await setup()
+    try {
+      for (const multiplier of [0, -1, '0.1', 0.0000001, 101, null]) {
+        await expect(
+          command('publishModel', 'demo', { ...model('image'), multiplier }),
+        ).rejects.toThrow('invalid')
+      }
+      await publish('image', { multiplier: 0.1, output: 50 })
+      const id = await media()
+      expect(await db.get('SELECT * FROM requests WHERE id=?', id)).toMatchObject({
+        charged: 10,
+        reserved: 10,
+        cost: 620,
+      })
+    } finally {
+      await db.close()
+    }
+  })
   it('settles a queued video at the frozen rate once, even across channel and price changes', async () => {
     const { db, ledger, publish, command, media, advance, model, approve } = await setup()
     try {

@@ -7,6 +7,7 @@ import {
   type Upstream,
   type StaffData,
 } from '@shared/operations'
+import { MICRO_CNY_PER_YUAN } from '@shared/model-billing'
 import { chooseUpstream } from '@shared/operations-routing'
 import { useWords } from './words'
 export const modelTypes = ['conversation', 'image', 'voice', 'video'] as const
@@ -60,7 +61,7 @@ export function routingPreview(data: StaffData) {
   return { usage, problems }
 }
 export function useRates() {
-  const { points, t, word } = useWords()
+  const { number, t, word } = useWords()
   const modelName = (r: CatalogRate) => r.name ?? r.model
   const channelName = (ch: Upstream) => {
     if (ch.id === 'local-a' && ch.name === 'Local A') return t('localEast')
@@ -68,10 +69,20 @@ export function useRates() {
     return ch.name
   }
   const unit = (v: ModelProtocol) => (isTextModel(v) ? t('perThousand') : word(mediaUnits[v]))
-  const price = (r: Pick<CatalogRate, 'input' | 'output' | 'protocol'>) =>
-    isTextModel(r.protocol)
-      ? t('textPrice', { input: r.input, output: r.output })
-      : points(r.output) + ' ' + t('pointUnit') + ' / ' + unit(r.protocol)
+  const price = (r: CatalogRate) => {
+    const factor = r.multiplier ?? 1
+    if (isTextModel(r.protocol)) {
+      return t('textPrice', {
+        input: number(r.input * factor),
+        output: number(r.output * factor),
+      })
+    }
+    return '¥' + number((r.output * factor) / MICRO_CNY_PER_YUAN) + ' / ' + unit(r.protocol)
+  }
+  const cachePrices = (r: CatalogRate) =>
+    [r.cached, r.write].map((v) => number(v * (r.multiplier ?? 1))).join(' / ') +
+    ' ' +
+    t('perMillion')
   const costs = (r: Procurement, v: ModelProtocol) =>
     isTextModel(v)
       ? t('textCosts', {
@@ -81,5 +92,5 @@ export function useRates() {
           write: r.costWrite,
         })
       : '¥' + r.costOut / 1000000 + ' / ' + unit(v)
-  return { unit, price, costs, modelName, channelName }
+  return { unit, price, cachePrices, costs, modelName, channelName }
 }

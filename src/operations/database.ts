@@ -77,7 +77,12 @@ export class Database {
   async initialize(seed = true) {
     await this.transaction(async () => {
       await this.connection.unsafe(schema)
-      if (seed) await this.connection.unsafe(initialCatalog)
+      if (!seed) return
+      const unit = await this.config('walletUnit')
+      if (!unit && !(await this.one('SELECT 1 FROM rates UNION ALL SELECT 1 FROM members LIMIT 1')))
+        await this.set('walletUnit', 'microCny')
+      else check(unit === 'microCny', 'walletMigrationRequired')
+      await this.connection.unsafe(initialCatalog)
     })
   }
   private get connection() {

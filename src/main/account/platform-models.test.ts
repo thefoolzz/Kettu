@@ -33,6 +33,34 @@ it('keeps account grants out of harnesses, renews once on refusal and revokes th
                 max_output_tokens: 64,
                 context_window: 300000,
               },
+              {
+                id: 'alt-image',
+                ready: true,
+                simulated: false,
+                protocol: 'image',
+                version: 12,
+                image_capabilities: {
+                  sizes: ['1024x1024'],
+                  formats: ['png'],
+                  backgrounds: ['opaque'],
+                  qualities: ['auto'],
+                  compression: false,
+                },
+              },
+              {
+                id: 'sim-image',
+                ready: true,
+                simulated: true,
+                protocol: 'image',
+                version: 9,
+              },
+              {
+                id: 'gpt-image-2.6-flare',
+                ready: true,
+                simulated: false,
+                protocol: 'image',
+                version: 7,
+              },
               { id: 'deepseek-tts', ready: true, simulated: false, protocol: 'speech', version: 2 },
               {
                 id: 'deepseek-asr',
@@ -44,6 +72,39 @@ it('keeps account grants out of harnesses, renews once on refusal and revokes th
               { id: 'private', ready: false, protocol: 'responses' },
             ],
           })
+        }
+        if (url.endsWith('/v1/receipts')) {
+          expect(new Headers(init.headers).has('x-kettu-usage-scope')).toBe(false)
+          expect(JSON.parse(String(init.body))).toEqual({ ids: ['R-aaaaaaaaaaaaaaaaaaaa'] })
+          return Response.json({
+            calls: [
+              {
+                id: 'R-aaaaaaaaaaaaaaaaaaaa',
+                model: 'alt-image',
+                state: 'settled',
+                chargedMicroCny: 2500,
+                reservedMicroCny: 2500,
+              },
+            ],
+          })
+        }
+        if (url.endsWith('/v1/tools/image')) {
+          expect(new Headers(init.headers).get('x-model-version')).toBe('7')
+          expect(auth).toBe('Bearer private-grant-0')
+          return new Response('image', { headers: { 'content-type': 'image/jpeg' } })
+        }
+        if (url.endsWith('/v1/images/generations')) {
+          expect(new Headers(init.headers).get('x-model-version')).toBe('12')
+          expect(new Headers(init.headers).get('idempotency-key')).toBe('image-once')
+          return Response.json(
+            { data: [] },
+            {
+              headers: {
+                'x-request-id': 'R-aaaaaaaaaaaaaaaaaaaa',
+                'x-charged-micro-cny': '2500',
+              },
+            },
+          )
         }
         if (url.endsWith('/v1/tools/tts')) {
           expect(new Headers(init.headers).get('x-model-version')).toBe('2')
@@ -76,12 +137,45 @@ it('keeps account grants out of harnesses, renews once on refusal and revokes th
       fetch(state.origin + '/v1/tools/' + kind, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
-        body: '{"text":"hello"}',
+        body: kind === 'image' ? '{"prompt":"hello"}' : '{"text":"hello"}',
       })
     expect((await speak(state.keys.live)).status).toBe(403)
     expect((await speak(state.keys.test)).status).toBe(403)
     expect((await speak(state.speech!.token, 'asr')).status).toBe(403)
     expect(await (await speak(state.speech!.token)).text()).toBe('wav')
+    expect((await speak(state.keys.live, 'image')).status).toBe(403)
+    expect((await speak(state.speech!.token, 'image')).status).toBe(403)
+    expect(state.image?.models.map((m) => m.id)).toEqual(['alt-image', 'gpt-image-2.6-flare'])
+    const generate = (model: string, key = state.image!.token) =>
+      fetch(state.origin + '/v1/images/generations', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + key,
+          'idempotency-key': 'image-once',
+          'x-kettu-usage-scope': 'a'.repeat(32),
+        },
+        body: JSON.stringify({ model, prompt: 'hello' }),
+      })
+    expect((await generate('alt-image', state.keys.live)).status).toBe(403)
+    expect((await generate('sim-image')).status).toBe(409)
+    const image = await generate('alt-image')
+    expect(image.status).toBe(200)
+    expect(image.headers.get('x-request-id')).toBe('R-aaaaaaaaaaaaaaaaaaaa')
+    expect(image.headers.get('x-charged-micro-cny')).toBe('2500')
+    const through = Date.now()
+    const receipts = (token: string, scope: string) =>
+      fetch(state.origin + '/v1/receipts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+        body: JSON.stringify({ scope, from: through - 60000, through }),
+      })
+    expect((await receipts(state.keys.live, 'a'.repeat(32))).status).toBe(403)
+    expect((await receipts(state.image!.token, 'a'.repeat(32))).status).toBe(403)
+    expect((await receipts(state.receipts!, 'b'.repeat(32))).status).toBe(204)
+    expect((await receipts(state.receipts!, 'a'.repeat(32))).status).toBe(200)
+    expect((await speak(state.image!.token)).status).toBe(403)
+    expect(await (await speak(state.image!.token, 'image')).text()).toBe('image')
     const target = state.origin + '/v1/responses'
     const send = (input: string, headers: Record<string, string> = {}) =>
       fetch(target, {
@@ -108,6 +202,169 @@ it('keeps account grants out of harnesses, renews once on refusal and revokes th
     await platform.connect(null)
     expect(updates.at(-1)).toBeNull()
     await expect(send('signed out')).rejects.toThrow()
+  } finally {
+    await platform.connect(null)
+  }
+})
+
+it('sends only a standalone greeting through Responses and preserves tool and attachment turns', async () => {
+  const updates: PlatformCatalog[] = []
+  const sent: unknown[] = []
+  const platform = new PlatformModels(
+    {
+      base: 'https://account.example',
+      account: () => ({ withAccessToken: (run) => run('member') }),
+      fetch: async (url, init) => {
+        if (url.endsWith('/api/member/gateway'))
+          return Response.json({ token: 'grant', expires: Date.now() + 1800000 })
+        if (url.endsWith('/v1/models'))
+          return Response.json({
+            data: [
+              {
+                id: 'gpt-6.3-astra',
+                ready: true,
+                protocol: 'responses',
+                version: 1,
+                simulated: false,
+                max_output_tokens: 16384,
+              },
+            ],
+          })
+        sent.push(JSON.parse(String(init.body)))
+        return Response.json({})
+      },
+    },
+    (value) => {
+      if (value) updates.push(value)
+    },
+  )
+  try {
+    await platform.connect('member')
+    const state = updates.at(-1)!
+    const text = (text: string) => ({ type: 'input_text', text })
+    const message = (...content: unknown[]) => ({ type: 'message', role: 'user', content })
+    const developer = {
+      type: 'message',
+      role: 'developer',
+      content: [text('Harness instructions')],
+    }
+    const reminder = text('<system-reminder>Available skills</system-reminder>')
+    const hello = text('你好')
+    const base = {
+      model: 'gpt-6.3-astra',
+      stream: true,
+      max_output_tokens: 16384,
+      tools: [{ name: 'read_file', type: 'function' }],
+      tool_choice: 'auto',
+      reasoning: { effort: 'high' },
+    }
+    const send = async (input: unknown[], extra: object = {}) => {
+      const response = await fetch(state.origin + '/v1/responses', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + state.keys.live,
+          'x-kettu-usage-scope': 'c'.repeat(32),
+        },
+        body: JSON.stringify({ ...base, input, ...extra }),
+      })
+      await response.json()
+      return sent.at(-1)
+    }
+    for (const input of [
+      [developer, message(hello), message(reminder)],
+      [developer, message(reminder, hello)],
+      [developer, message(text('你好\n'), hello), message(reminder)],
+      [developer, message(hello), message(reminder, hello)],
+    ]) {
+      const result = await send(input)
+      expect(result).toMatchObject({
+        model: base.model,
+        stream: true,
+        version: 1,
+        input: hello.text,
+        max_output_tokens: 128,
+      })
+      expect(result).not.toHaveProperty('tools')
+      expect(JSON.stringify(result)).not.toContain('Available skills')
+    }
+    for (const input of [
+      [developer, message(text('hello, read my file'))],
+      [developer, message(hello, { type: 'input_image', image_url: 'data:image/png;base64,AA==' })],
+      [developer, message(hello), { type: 'function_call_output', output: 'file contents' }],
+      [developer, message(hello), message(text('continue'))],
+      [developer, message(hello), message(text('bye'))],
+      [developer, message(text('<system-reminder>x</system-reminder> actual task'), hello)],
+    ])
+      expect(await send(input)).toEqual({ ...base, input, version: 1 })
+    const forced = { tool_choice: { type: 'function', name: 'read_file' } }
+    const input = [developer, message(hello)]
+    expect(await send(input, forced)).toEqual({ ...base, ...forced, input, version: 1 })
+  } finally {
+    await platform.connect(null)
+  }
+})
+
+it('binds edits to the image grant and an editing model before forwarding image bytes', async () => {
+  let catalog: PlatformCatalog | null = null
+  const calls: string[] = []
+  const platform = new PlatformModels(
+    {
+      base: 'https://account.example',
+      account: () => ({ withAccessToken: (run) => run('member') }),
+      fetch: async (url, init) => {
+        if (url.endsWith('/api/member/gateway'))
+          return Response.json({ token: 'grant', expires: Date.now() + 1800000 })
+        if (url.endsWith('/v1/models'))
+          return Response.json({
+            data: [true, false].map((edits) => ({
+              id: edits ? 'edit' : 'generate',
+              simulated: false,
+              ready: true,
+              protocol: 'image',
+              version: 12,
+              image_capabilities: {
+                sizes: ['auto'],
+                qualities: ['auto'],
+                backgrounds: ['auto'],
+                formats: ['png'],
+                compression: false,
+                edits,
+              },
+            })),
+          })
+        const headers = new Headers(init.headers)
+        expect(headers.get('x-model-version')).toBe('12')
+        expect(headers.get('idempotency-key')).toBe('one-edit')
+        expect(headers.get('authorization')).toBe('Bearer grant')
+        expect(headers.get('x-image-model')).toBe('edit')
+        calls.push(url)
+        return new Response('ok')
+      },
+    },
+    (value) => {
+      catalog = value
+    },
+  )
+  try {
+    await platform.connect('member')
+    const state = catalog! as PlatformCatalog
+    const edit = (model: string, token = state.image!.token) =>
+      fetch(state.origin + '/v1/tools/image/edit', {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + token,
+          'content-type': 'application/json',
+          'x-image-model': model,
+          'idempotency-key': 'one-edit',
+        },
+        body: JSON.stringify({ model, prompt: 'change sky', images: [] }),
+      })
+    expect((await edit('edit', state.keys.live)).status).toBe(403)
+    expect((await edit('generate')).status).toBe(409)
+    expect((await edit('unknown')).status).toBe(409)
+    expect((await edit('edit')).status).toBe(200)
+    expect(calls).toEqual(['https://account.example/v1/tools/image/edit'])
   } finally {
     await platform.connect(null)
   }

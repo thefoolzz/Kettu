@@ -1,21 +1,17 @@
 import type {
-  Batch,
   ChannelHealth,
   CreditEntry,
-  Generation,
   Member,
   MeteredGeneration,
   Operation,
   PaymentOrder,
-  Period,
   ProductVersion,
   Rate,
   Review,
-  SessionView,
   StaffData,
   UserSnapshot,
 } from '@shared/operations'
-import { POINT } from '@shared/operations'
+import { ALLOWANCE_STEP } from '@shared/operations'
 import {
   catalogRates,
   channels,
@@ -23,9 +19,12 @@ import {
   saveChannel,
   memberModels,
   modelDraft,
+  priceMultiplier,
+  unitPrice,
   plan,
   receipts,
 } from './catalog'
+import { MAX_SALE_RATE } from '@shared/model-billing'
 import { reconcile } from './reconcile'
 import { Access, permit, type Staff } from './access'
 import { check, DAY, int, key, object, str, uid } from './database'
@@ -65,46 +64,39 @@ export class Operations {
     const db = this.ledger.db
     return db.transaction(async () => {
       await this.ledger.advance(user)
+      // Fetch the bounded history in one round trip while the wallet transaction is open.
+      const asOf = db.now()
+      const history = await db.get<
+        Omit<UserSnapshot, 'models' | 'member' | 'testPayments' | 'asOf'>
+      >(
+        `WITH account AS (SELECT ?::text AS uid)
+         SELECT EXISTS(SELECT 1 FROM config WHERE name='live:'||uid AND value='yes') AS "liveAllowed",
+           COALESCE((SELECT value FROM config WHERE name='notice'),'') AS notice,
+           ARRAY(SELECT row_to_json(p) FROM (${latestProducts} AND enabled=1 ORDER BY sku) p
+             WHERE NOT EXISTS(SELECT 1 FROM config WHERE name='paymentsPaused' AND value<>'')) products,
+           ARRAY(SELECT row_to_json(o) FROM (SELECT ${orderCols} FROM orders
+             WHERE "user"=uid ORDER BY rowid DESC LIMIT 50) o) orders,
+           ARRAY(SELECT row_to_json(s) FROM (SELECT ${sessionCols} FROM sessions
+             WHERE "user"=uid AND scope='member' AND expires>? ORDER BY created DESC LIMIT 50) s) sessions,
+           ARRAY(SELECT row_to_json(r) FROM (SELECT ${requestCols} FROM requests
+             WHERE "user"=uid ORDER BY rowid DESC LIMIT 50) r) requests,
+           ARRAY(SELECT to_jsonb(e)-'rowid' FROM entries e
+             WHERE "user"=uid ORDER BY rowid DESC LIMIT 100) entries,
+           ARRAY(SELECT to_jsonb(b)-'rowid' FROM batches b
+             WHERE "user"=uid AND remaining>0 ORDER BY rowid DESC LIMIT 50) batches,
+           ARRAY(SELECT row_to_json(p) FROM (SELECT ${periodCols} FROM periods
+             WHERE "user"=uid ORDER BY starts DESC LIMIT 30) p) periods
+         FROM account`,
+        user,
+        asOf,
+      )
       return {
+        ...history,
+        asOf,
         member: await this.ledger.member(user),
-        liveAllowed: (await db.config('live:' + user)) === 'yes',
         testPayments: this.ledger.checkout.test,
-        asOf: db.now(),
-        notice: await db.config('notice'),
         models: await memberModels(db),
-        products: (await db.config('paymentsPaused'))
-          ? []
-          : await db.all(latestProducts + ' AND enabled=1 ORDER BY sku'),
-        orders: await db.all<PaymentOrder>(
-          'SELECT ' + orderCols + ' FROM orders WHERE "user"=? ORDER BY rowid DESC LIMIT 50',
-          user,
-        ),
-        sessions: await db.all<SessionView>(
-          'SELECT ' +
-            sessionCols +
-            ` FROM sessions WHERE "user"=? AND scope='member' AND expires>? ORDER BY created DESC LIMIT 50`,
-          user,
-          db.now(),
-        ),
-        requests: await receipts(
-          db,
-          await db.all<Generation>(
-            'SELECT ' + requestCols + ' FROM requests WHERE "user"=? ORDER BY rowid DESC LIMIT 50',
-            user,
-          ),
-        ),
-        entries: await db.all<CreditEntry>(
-          'SELECT * FROM entries WHERE "user"=? ORDER BY rowid DESC LIMIT 100',
-          user,
-        ),
-        batches: await db.all<Batch>(
-          'SELECT * FROM batches WHERE "user"=? AND remaining>0 ORDER BY rowid DESC LIMIT 50',
-          user,
-        ),
-        periods: await db.all<Period>(
-          'SELECT ' + periodCols + ' FROM periods WHERE "user"=? ORDER BY starts DESC LIMIT 30',
-          user,
-        ),
+        requests: await receipts(db, history.requests),
       }
     })
   }
@@ -346,7 +338,10 @@ export class Operations {
       }
       case 'grant':
         await this.ledger.member(target)
-        return { points: int(values.points, 1, 100000) * POINT, days: int(values.days, 1, 365) }
+        return {
+          points: int(values.points, 1, 100000) * ALLOWANCE_STEP,
+          days: int(values.days, 1, 365),
+        }
       case 'publishModel':
         return modelDraft(db, target, values)
       case 'changeChannel':
@@ -357,10 +352,11 @@ export class Operations {
         check(rate.version === values.version, 'stale', 409)
         return {
           ...rate,
-          input: int(values.input, 1),
-          output: int(values.output, 1),
-          cached: int(values.cached),
-          write: int(values.write),
+          multiplier: priceMultiplier(values.multiplier, rate),
+          input: unitPrice(values.input, true, MAX_SALE_RATE),
+          output: unitPrice(values.output, true, MAX_SALE_RATE),
+          cached: unitPrice(values.cached, false, MAX_SALE_RATE),
+          write: unitPrice(values.write, false, MAX_SALE_RATE),
           costIn: int(values.costIn, 1),
           costOut: int(values.costOut, 1),
           costCached: int(values.costCached),
@@ -381,7 +377,7 @@ export class Operations {
         return {
           ...p,
           cents: int(values.cents, 1, 100_000_000),
-          points: int(values.points, 1, 1000000) * POINT,
+          points: int(values.points, 1, 1000000) * ALLOWANCE_STEP,
           enabled: int(values.enabled, 0, 1),
         }
       }
@@ -432,7 +428,7 @@ export class Operations {
             target,
             id,
             'bonus',
-            int(data.points, 1, 100_000_000),
+            int(data.points, 1, 100_000 * ALLOWANCE_STEP),
             db.now() + int(data.days, 1, 365) * DAY,
           )
           break
@@ -468,7 +464,7 @@ export class Operations {
             target,
             p.version + 1,
             int(data.cents, 1, 100_000_000),
-            int(data.points, 1, 1_000_000_000),
+            int(data.points, 1, 1_000_000 * ALLOWANCE_STEP),
             int(data.enabled, 0, 1),
           )
           break

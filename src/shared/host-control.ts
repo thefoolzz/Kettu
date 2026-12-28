@@ -158,7 +158,9 @@ export interface PlatformCatalog {
   scope: string
   origin: string
   keys: { test: string; live: string }
+  receipts?: string
   speech?: { token: string; tts?: number; asr?: number }
+  image?: { token: string; models: import('./generated-image').ImageModel[] }
   models: {
     id: string
     name: string

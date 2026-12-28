@@ -1,5 +1,11 @@
 import { testDatabase, postgresTests } from './test-database'
 import { createHash } from 'node:crypto'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { managedRoutes } from './managed'
+import { imageJob, openAIImages, multipartEdit } from './image'
+import { DEFAULT_IMAGE_CAPABILITIES } from '@shared/generated-image'
 import { AccountApi, DESKTOP_CLIENT } from '@shared/account-api'
 import { once } from 'node:events'
 import { describe, expect, it } from 'vitest'
@@ -7,10 +13,16 @@ import { Access, secret } from './access'
 import { operationsServer } from './server'
 import type { StaffData, UserSnapshot } from '@shared/operations'
 
-async function local() {
+async function local(
+  options: Pick<
+    Parameters<typeof operationsServer>[2],
+    'transport' | 'managed' | 'gatewayOrigin'
+  > = {},
+) {
   const db = await testDatabase()
   let initialPassword = ''
   const { server, access, ledger } = await operationsServer(db, '.', {
+    ...options,
     saveInitialPassword: async (value) => {
       initialPassword = value
     },
@@ -124,12 +136,15 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       await expect(api.exchangeCode(input)).rejects.toMatchObject({ code: 'invalid_grant' })
       const member = await api.me(tokens.accessToken)
       expect(member.account.email).toBe(credentials.email)
-      expect(member.points).toBe(0)
+      expect(member.wallet).toEqual({ availableMicroCny: 0, heldMicroCny: 0 })
+      await ledger.issue(member.account.id, 'test', 'bonus', 1000, db.now() - 1)
+      expect((await api.me(tokens.accessToken)).wallet?.availableMicroCny).toBe(0)
+      expect(await db.number("SELECT COUNT(*) FROM entries WHERE event='expire'")).toBe(1)
       const order = await ledger.order(member.account.id, 'monthly', 1, 'desktop-plan')
       await ledger.payLocal(member.account.id, order.id)
       expect(await api.me(tokens.accessToken)).toMatchObject({
         subscription: 'active',
-        points: 3000,
+        wallet: { availableMicroCny: 39_000_000, heldMicroCny: 0 },
       })
       expect((await call('/api/staff/data', tokens.accessToken)).status).toBe(401)
       expect((await call('/v1/models', tokens.accessToken)).status).toBe(401)
@@ -156,7 +171,9 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
         status: 'completed',
         usage: { output_tokens: expect.any(Number) },
       })
-      expect((await api.me(tokens.accessToken)).points).toBeLessThan(3000)
+      const available = (await ledger.member(member.account.id)).available
+      expect(available % 1000).not.toBe(0)
+      expect((await api.me(tokens.accessToken)).wallet?.availableMicroCny).toBe(available)
       await db.run('UPDATE desktop_clients SET access_until=0 WHERE id=?', client.id)
       expect((await call('/api/member/me', tokens.accessToken)).status).toBe(401)
       const refresh = () => api.refresh(DESKTOP_CLIENT, tokens.refreshToken)
@@ -293,7 +310,7 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
     }
   })
   it('isolates principals, sessions and gateway leases across members', async () => {
-    const { call, get, user, ownerLogin, close } = await local()
+    const { call, get, user, ownerLogin, db, close } = await local()
     try {
       const a = await user('a')
       const b = await user('b')
@@ -322,8 +339,350 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       const { token } = await get<{ token: string }>('/api/member/gateway', a.token, {})
       expect((await call('/api/member/me', token)).status).toBe(401)
       expect((await call('/v1/models', token)).status).toBe(200)
+      const lease = await db.get<{ id: string }>("SELECT id FROM sessions WHERE scope='gateway'")
+      const parent = 'parent:' + lease.id
+      const other = await get<UserSnapshot>('/api/member/me', b.token)
+      await db.set(parent, other.sessions[0]!.id)
+      expect((await call('/v1/models', token)).status).toBe(401)
+      await db.set(parent, me.sessions[0]!.id)
+      expect((await call('/v1/models', token)).status).toBe(200)
       await get('/api/member/logout', a.token, {})
       expect((await call('/v1/models', token)).status).toBe(401)
+    } finally {
+      await close()
+    }
+  })
+  it('binds live images to a reviewed route and charges only one valid image', async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'kettu-image-'))
+    const file = join(temp, 'key')
+    await writeFile(file, 'test-only')
+    const managed = await managedRoutes({ KETTU_OPS_CENTOS_KEY_FILE: file }).finally(() =>
+      rm(temp, { recursive: true, force: true }),
+    )
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    const model = 'gpt-image-2.6-flare'
+    let sent = 0
+    const { db, ledger, user, call, get, close } = await local({
+      managed,
+      gatewayOrigin: 'https://gateway.example.test',
+      transport: async (url, init) => {
+        sent++
+        expect(String(url)).toBe('https://api.centos.hk/v1/images/generations')
+        expect(init?.redirect).toBe('error')
+        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-only')
+        expect(JSON.parse(String(init?.body))).toEqual({
+          model,
+          prompt: 'hill',
+          size: 'auto',
+          quality: sent === 2 ? 'high' : 'auto',
+          background: 'transparent',
+          output_format: 'png',
+        })
+        return Response.json({
+          data: [sent <= 2 ? { b64_json: png } : { url: 'https://example.test/private' }],
+        })
+      },
+    })
+    try {
+      const a = await user('image')
+      await ledger.issue(a.id, 'bonus', 'bonus', 1000000, null)
+      const { token } = await get<{ token: string }>('/api/member/gateway', a.token, {})
+      const body = { prompt: 'hill', transparent_background: true }
+      const send = (key: string, version = '1', args: object = body) =>
+        call('/v1/tools/image', token, args, { 'x-model-version': version, 'idempotency-key': key })
+      expect((await send('denied')).status).toBe(403)
+      await db.set('live:' + a.id, 'yes')
+      expect((await send('stale', '3')).status).toBe(409)
+      expect((await send('bad', '1', { ...body, model: 'other' })).status).toBe(400)
+      expect((await send('bad', '1', { ...body, size: '0x0' })).status).toBe(400)
+      expect((await send('bad', '1', { ...body, output_format: 'jpeg' })).status).toBe(400)
+      expect((await send('bad', '1', { ...body, quality: 'other' })).status).toBe(400)
+      expect((await send('bad', '1', { ...body, background: 'opaque' })).status).toBe(400)
+      expect((await send('bad', '1', { ...body, n: 2 })).status).toBe(400)
+      expect((await send('bad', '1', { ...body, output_compression: 1 })).status).toBe(400)
+      expect(sent).toBe(0)
+      const ok = await send('image')
+      expect(ok.status).toBe(200)
+      expect(ok.headers.get('content-type')).toBe('image/png')
+      expect(Buffer.from(await ok.arrayBuffer()).toString('base64')).toBe(png)
+      const ids = [ok.headers.get('x-request-id')]
+      const receiptPath = '/v1/receipts'
+      const { token: other } = await get<{ token: string }>(
+        '/api/member/gateway',
+        (await user('otherimage')).token,
+        {},
+      )
+      expect((await call(receiptPath, token, { ids: ['*'] })).status).toBe(400)
+      expect((await call(receiptPath, a.token, { ids })).status).toBe(401)
+      expect(await get(receiptPath, other, { ids })).toMatchObject({ calls: [] })
+      expect(await get(receiptPath, token, { ids: [...ids, ...ids] })).toEqual({
+        calls: [
+          {
+            id: ids[0],
+            model,
+            reservedMicroCny: 40_000,
+            chargedMicroCny: 40_000,
+            state: 'settled',
+          },
+        ],
+      })
+      expect((await send('image')).status).toBe(409)
+      const standard = { model, prompt: 'hill', n: 1, background: 'transparent', quality: 'high' }
+      const generate = (key: string, args: object = standard) =>
+        call('/v1/images/generations', token, args, { 'idempotency-key': key })
+      expect((await generate('wrong', { ...standard, model: 'other' })).status).toBe(400)
+      expect((await generate('image')).status).toBe(409)
+      const generated = await generate('standard')
+      expect(generated.status).toBe(200)
+      expect(await generated.json()).toMatchObject({
+        created: expect.any(Number),
+        data: [{ b64_json: png }],
+      })
+      expect((await send('invalid-result')).status).toBe(502)
+      expect(sent).toBe(3)
+      const snapshot = await get<UserSnapshot>('/api/member/me', a.token)
+      expect(JSON.stringify(snapshot)).not.toMatch(/test-only|ai\.centos|hill/)
+      const paid = snapshot.requests.filter((r) => r.charged > 0)
+      expect(paid).toHaveLength(2)
+      expect(paid[0]?.charged).toBe(snapshot.models.find((m) => m.model === model)?.output)
+    } finally {
+      await close()
+    }
+  })
+  it('checks the image edit grant before reserving and deduplicates both edit endpoints', async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'kettu-edit-'))
+    const file = join(temp, 'key')
+    await writeFile(file, 'edit-only')
+    const managed = await managedRoutes({ KETTU_OPS_CENTOS_KEY_FILE: file }).finally(() =>
+      rm(temp, { recursive: true, force: true }),
+    )
+    const model = 'gpt-image-2.6-flare'
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAC0lEQVR4nGNgQAcAABIAAXfx+gAAAAAASUVORK5CYII='
+    const ref = { image_url: 'data:image/png;base64,' + png }
+    const calls: string[] = []
+    const { db, ledger, user, get, call, base, close } = await local({
+      managed,
+      transport: async (url, init) => {
+        calls.push(String(url))
+        expect(init?.redirect).toBe('error')
+        const headers = new Headers(init?.headers)
+        expect(headers.get('authorization')).toBe('Bearer edit-only')
+        expect(headers.has('content-type')).toBe(false)
+        const form = init?.body as FormData
+        expect(form.get('model')).toBe(model)
+        expect(form.get('prompt')).toBe('blue')
+        expect((form.get('image') as File).type).toBe('image/png')
+        expect((form.get('mask') as File).type).toBe('image/png')
+        return Response.json({ data: [{ b64_json: png }] })
+      },
+    })
+    try {
+      const a = await user('editor')
+      await ledger.issue(a.id, 'bonus', 'bonus', 1000000, null)
+      const { token } = await get<{ token: string }>('/api/member/gateway', a.token, {})
+      const headers = {
+        'idempotency-key': 'one-edit',
+        'x-image-model': model,
+        'x-model-version': '1',
+      }
+      const body = { model, prompt: 'blue', images: [ref], mask: ref }
+      const path = '/v1/tools/image/edit'
+      expect((await call(path, token, body, headers)).status).toBe(403)
+      await db.set('live:' + a.id, 'yes')
+      expect((await call(path, token, body, { ...headers, 'x-image-model': 'wrong' })).status).toBe(
+        400,
+      )
+      expect((await call(path, token, body, { ...headers, 'x-model-version': '2' })).status).toBe(
+        409,
+      )
+      expect(
+        (await call(path, token, { ...body, mask: { image_url: 'file:///local.png' } }, headers))
+          .status,
+      ).toBe(400)
+      expect((await get<UserSnapshot>('/api/member/me', a.token)).requests).toHaveLength(0)
+      const edited = await call(path, token, body, headers)
+      expect(edited.status).toBe(200)
+      expect(Buffer.from(await edited.arrayBuffer()).toString('base64')).toBe(png)
+      const form = new FormData()
+      form.set('model', model)
+      form.set('prompt', 'blue')
+      const blob = new Blob([Buffer.from(png, 'base64')], { type: 'image/png' })
+      form.set('image', blob, 'private.png')
+      form.set('mask', blob, 'region.png')
+      const submit = (key: string) =>
+        fetch(base + '/v1/images/edits', {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + token, 'idempotency-key': key },
+          body: form,
+        })
+      expect((await submit('one-edit')).status).toBe(409)
+      const response = await submit('second-edit')
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({
+        created: expect.any(Number),
+        data: [{ b64_json: png }],
+      })
+      expect(calls).toEqual(Array(2).fill('https://api.centos.hk/v1/images/edits'))
+      const snapshot = await get<UserSnapshot>('/api/member/me', a.token)
+      expect(snapshot.requests.map((r) => r.state)).toEqual(['settled', 'settled'])
+      expect(JSON.stringify(snapshot)).not.toMatch(/edit-only|private.png|iVBORw0KGgo/)
+    } finally {
+      await close()
+    }
+  })
+  it('uses only the chosen image model capabilities, price, credential and upstream', async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'image-routes-'))
+    const config = join(temp, 'models.json')
+    const keyFile = join(temp, 'key')
+    const cent = join(temp, 'cent')
+    const capabilities = {
+      sizes: ['auto'],
+      formats: ['png'],
+      qualities: ['low'],
+      backgrounds: ['opaque'],
+      compression: false,
+    }
+    const model = 'studio-image'
+    const endpoint = 'https://images.example.test/v1/images/generations'
+    const route = {
+      model,
+      channel: 'studio',
+      provider: 'Studio',
+      name: 'Studio Image',
+      upstream: 'vendor/photo',
+      adapter: 'openai-images',
+      endpoint,
+      keyFile,
+      capabilities,
+      priceMicroCny: 40000,
+      microCny: 1234,
+    }
+    const env = { KETTU_OPS_CENTOS_KEY_FILE: cent, KETTU_OPS_IMAGE_MODELS_FILE: config }
+    await writeFile(keyFile, 'studio-secret')
+    await writeFile(cent, 'cent-secret')
+    await writeFile(config, JSON.stringify([{ ...route, endpoint: 'http://images.example.test' }]))
+    await expect(managedRoutes(env)).rejects.toThrow('configuration')
+    await writeFile(config, JSON.stringify([route]))
+    const managed = await managedRoutes(env).finally(() =>
+      rm(temp, { recursive: true, force: true }),
+    )
+    let sent = 0
+    const { db, ledger, user, call, get, close } = await local({
+      managed,
+      transport: async (url, init) => {
+        sent++
+        expect(url).toBe(endpoint)
+        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer studio-secret')
+        expect(JSON.parse(String(init?.body))).toEqual({
+          model: 'vendor/photo',
+          prompt: 'sea',
+          size: 'auto',
+          quality: 'low',
+          background: 'opaque',
+          output_format: 'png',
+        })
+        return Response.json({
+          data: [
+            {
+              b64_json:
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            },
+          ],
+        })
+      },
+    })
+    try {
+      const a = await user('images')
+      await db.set('live:' + a.id, 'yes')
+      await ledger.issue(a.id, 'grant', 'bonus', 50_000, null)
+      const { token } = await get<{ token: string }>('/api/member/gateway', a.token, {})
+      const catalog = await get<{ data: { id: string }[] }>('/v1/models', token)
+      expect(catalog.data.find((m) => m.id === model)).toMatchObject({
+        image_capabilities: capabilities,
+        ready: true,
+      })
+      expect(JSON.stringify(catalog)).not.toMatch(
+        /studio-secret|cent-secret|images\.example|vendor\/photo/,
+      )
+      const send = (fields: object) =>
+        call('/v1/tools/image', token, { model, prompt: 'sea', ...fields })
+      expect((await send({ quality: 'high' })).status).toBe(400)
+      expect((await send({ size: '1024x1024' })).status).toBe(400)
+      expect((await send({ background: 'transparent' })).status).toBe(400)
+      expect((await send({ model: 'coder' })).status).toBe(400)
+      expect((await send({ endpoint })).status).toBe(400)
+      expect(sent).toBe(0)
+      const ok = await send({})
+      expect(ok.status).toBe(200)
+      expect(ok.headers.get('x-charged-micro-cny')).toBe('40000')
+      expect(await db.one('SELECT model,charged,cost FROM requests')).toEqual({
+        model,
+        charged: 40_000,
+        cost: 1234,
+      })
+      expect(await ledger.member(a.id)).toMatchObject({ available: 10_000, held: 0 })
+      expect((await send({})).status).toBe(402)
+      expect(sent).toBe(1)
+    } finally {
+      await close()
+    }
+  })
+  it('fits managed Responses to spendable credits and charges only the final usage', async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'astra-'))
+    const file = join(temp, 'key')
+    await writeFile(file, 'test-only')
+    const managed = await managedRoutes({ KETTU_OPS_PANSHI_KEY_FILE: file }).finally(() =>
+      rm(temp, { recursive: true, force: true }),
+    )
+    const model = 'gpt-6.3-astra'
+    const sent: number[] = []
+    const { db, ledger, user, call, get, close } = await local({
+      managed,
+      transport: async (_, init) => {
+        const payload = JSON.parse(String(init?.body))
+        sent.push(payload.max_output_tokens)
+        const usage = {
+          input_tokens: 14000,
+          input_tokens_details: { cached_tokens: 13800 },
+          output_tokens: 70,
+          output_tokens_details: { reasoning_tokens: 45 },
+        }
+        const response = { status: 'completed', output: [], usage }
+        return new Response(
+          'data: ' + JSON.stringify({ type: 'response.completed', response }) + '\n\n',
+        )
+      },
+    })
+    try {
+      const a = await user('astra')
+      await db.set('live:' + a.id, 'yes')
+      await ledger.issue(a.id, 'pack', 'pack', 6_500_000, null)
+      const { token } = await get<{ token: string }>('/api/member/gateway', a.token, {})
+      const body = {
+        model,
+        instructions: 'context '.repeat(9600),
+        input: 'hello',
+        max_output_tokens: 16384,
+      }
+      const send = (id: string, args = body) =>
+        call('/v1/responses', token, args, { 'idempotency-key': id })
+      expect((await send('disabled')).status).toBe(409)
+      expect(sent).toEqual([])
+      await ledger.issue(a.id, 'monthly', 'monthly', 3_320_967, null)
+      expect((await send('one')).status).toBe(200)
+      expect(sent[0]).toBeGreaterThanOrEqual(16)
+      expect(sent[0]).toBeLessThan(16384)
+      expect((await send('one')).status).toBe(409)
+      expect((await send('two', { ...body, max_output_tokens: 100 })).status).toBe(200)
+      expect(sent).toEqual([sent[0], 100])
+      const charged = Math.ceil(200 * 57.6 + 13800 * 2.88 + 70 * 288)
+      expect(await ledger.member(a.id)).toMatchObject({
+        held: 0,
+        monthly: 3_320_967 - 2 * charged,
+        pack: 6_500_000,
+      })
     } finally {
       await close()
     }
@@ -421,7 +780,7 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       await get(cmd, finance, approve)
       expect((await call(cmd, finance, approve)).status).toBe(409)
       const profile = await get<UserSnapshot>('/api/member/me', a.token)
-      expect(profile.member.available).toBe(100000)
+      expect(profile.member.available).toBe(1_300_000)
       expect(profile.entries).toHaveLength(1)
       expect(await db.number("SELECT count(*) FROM audit WHERE action='denied'")).toBe(4)
     } finally {
@@ -433,7 +792,7 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
     try {
       const a = await user('packs')
       const b = await user('another')
-      await ledger.issue(a.id, 'source', 'pack', 100_000, null)
+      await ledger.issue(a.id, 'source', 'pack', 1_300_000, null)
       const { token } = await get<{ token: string }>('/api/member/gateway', a.token, {})
       const create = () =>
         call('/v1/messages', token, {
@@ -443,7 +802,7 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       const opt = { kind: 'spendPack', enabled: true, user: a.id }
       await get('/api/member/action', b.token, opt)
       expect((await create()).status).toBe(409)
-      expect((await ledger.member(a.id)).available).toBe(100_000)
+      expect((await ledger.member(a.id)).available).toBe(1_300_000)
       await get('/api/member/action', a.token, opt)
       expect((await create()).status).toBe(200)
       await get('/api/member/action', a.token, { ...opt, enabled: false })
@@ -521,6 +880,7 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       expect(value('test_receipts_cny')).toBe('39.00')
       expect(value('simulated_cost_cny')).toBe('0.000046')
       expect(value('live_cost_cny')).toBe('0.000000')
+      expect(value('net_charged_cny')).toBe('0.000702')
       expect(value('settled')).toBe('1')
       expect(await db.number("SELECT COUNT(*) FROM audit WHERE action='dailyReport'")).toBe(1)
       expect(await db.number("SELECT COUNT(*) FROM audit WHERE action='denied'")).toBe(2)
@@ -571,5 +931,60 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
     } finally {
       await close()
     }
+  })
+})
+
+describe('image edit request boundaries', () => {
+  const source =
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAC0lEQVR4nGNgQAYAAA4AAamRc7EAAAAASUVORK5CYII='
+  const alpha =
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAC0lEQVR4nGNgQAcAABIAAXfx+gAAAAAASUVORK5CYII='
+  const inline = (data: string) => ({ image_url: 'data:image/png;base64,' + data })
+  const adapter = openAIImages('vendor/paint', { ...DEFAULT_IMAGE_CAPABILITIES, edits: true })
+  const edit = { model: 'paint', prompt: 'blue', images: [inline(source)], mask: inline(alpha) }
+  it('rejects unsupported edits, remote references and invalid masks before dispatch', () => {
+    expect(() =>
+      imageJob(openAIImages('generate', DEFAULT_IMAGE_CAPABILITIES), edit, true),
+    ).toThrow()
+    expect(() => imageJob(adapter, edit)).toThrow()
+    for (const changes of [
+      { images: [] },
+      { images: [{ image_url: 'https://example.test/img.png' }] },
+      { images: [{ ...inline(source), file_id: 'private' }] },
+      { mask: inline(source) },
+      { images: [inline(source + '?')] },
+      {
+        mask: inline(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        ),
+      },
+      { n: 2 },
+      { endpoint: 'https://example.test/' },
+      { mask: null },
+    ])
+      expect(() => imageJob(adapter, { ...edit, ...changes }, true)).toThrow()
+  })
+  it('keeps image order, strips filenames and forwards the adapter model and one mask', async () => {
+    const form = new FormData()
+    const blob = (data: string) => new Blob([Buffer.from(data, 'base64')], { type: 'image/png' })
+    form.set('model', 'paint')
+    form.set('prompt', 'blue')
+    form.append('image[]', blob(source), 'private.png')
+    form.append('image[]', blob(alpha), 'private2.png')
+    form.set('mask', blob(alpha), 'mask.png')
+    form.set('n', '1')
+    const { body, quantity } = imageJob(adapter, await multipartEdit(form), true)
+    expect(quantity).toBe(1)
+    if (typeof body === 'string') throw Error('expected multipart')
+    expect(body.get('model')).toBe('vendor/paint')
+    expect(body.getAll('image[]')).toHaveLength(2)
+    const file = body.getAll('image[]')[0] as File
+    expect(file.name).not.toContain('private')
+    expect(Buffer.from(await file.arrayBuffer()).toString('base64')).toBe(source)
+    expect(Buffer.from(await (body.get('mask') as File).arrayBuffer()).toString('base64')).toBe(
+      alpha,
+    )
+    form.append('prompt', 'duplicate')
+    await expect(multipartEdit(form)).rejects.toThrow()
   })
 })

@@ -55,6 +55,8 @@ export const schema = `
       PRIMARY KEY(model,version),
       rowid BIGINT GENERATED ALWAYS AS IDENTITY);
     ALTER TABLE rates ADD COLUMN IF NOT EXISTS "contextWindow" BIGINT;
+    ALTER TABLE rates ADD COLUMN IF NOT EXISTS multiplier NUMERIC(9,6) NOT NULL DEFAULT 1
+      CHECK (multiplier > 0 AND multiplier <= 100);
     CREATE TABLE IF NOT EXISTS requests(
       id TEXT PRIMARY KEY,"user" TEXT NOT NULL REFERENCES members,model TEXT NOT NULL,task TEXT NOT NULL,
       version BIGINT NOT NULL,state TEXT NOT NULL,reserved BIGINT NOT NULL,charged BIGINT NOT NULL DEFAULT 0,
@@ -118,9 +120,9 @@ export const initialCatalog = `
       ('local-b','Kettu Local','Local B','["messages","chat","responses","image","speech","transcription","video"]',50000000,10,1,1) ON CONFLICT DO NOTHING;
     UPDATE channels SET protocols='["messages","chat","responses","image","speech","transcription","video"]'
       WHERE id IN ('local-a','local-b') AND version=1 AND protocols='["messages","chat","image","speech","transcription","video"]';
-    INSERT INTO products VALUES ('monthly',1,3900,3000000,1),('pack',1,990,500000,1) ON CONFLICT DO NOTHING;
+    INSERT INTO products VALUES ('monthly',1,3900,39000000,1),('pack',1,990,6500000,1) ON CONFLICT DO NOTHING;
     INSERT INTO rates VALUES
-      ('standard', 'messages',1,2,12,1,3,2,10,1,3,4096,50000000,0,1,1),
-      ('coder', 'responses',1,3,15,1,3,3,12,1,3,4096,50000000,0,1,1),
-      ('writer', 'chat',1,3,15,1,3,3,12,1,3,4096,50000000,0,1,1) ON CONFLICT DO NOTHING;
+      ('standard', 'messages',1,26,156,13,39,2,10,1,3,4096,50000000,0,1,1),
+      ('coder', 'responses',1,39,195,13,39,3,12,1,3,4096,50000000,0,1,1),
+      ('writer', 'chat',1,39,195,13,39,3,12,1,3,4096,50000000,0,1,1) ON CONFLICT DO NOTHING;
 `

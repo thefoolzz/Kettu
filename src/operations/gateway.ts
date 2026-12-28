@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto'
 import { isTextModel, textProtocols, type Protocol, type Rate } from '@shared/operations'
-import { completedUsage, responseExample, responsePayload } from './responses'
+import {
+  completedUsage,
+  responseExample,
+  responseInputEstimate,
+  responsePayload,
+} from './responses'
 import { installRoutes, type ManagedRoutes } from './managed'
 import { plan } from './catalog'
 import { check, Fault, int, key, object, uid } from './database'
@@ -159,8 +164,6 @@ async function streamResponse(
   check(response.body, 'upstream', 502)
   const decoder = new TextDecoder()
   let pending = ''
-  let completed: Payload | undefined
-  let final = false
   let usage: Payload = {}
   let metered = false
   for await (const bytes of response.body) {
@@ -176,27 +179,21 @@ async function streamResponse(
         .map((line) => line.slice(5).trimStart())
         .join('\n')
       if (!data) continue
-      if (protocol === 'responses' && final && data === '[DONE]') continue
       if (data === '[DONE]' && protocol === 'chat') {
-        final = true
-        await send({ data })
-        continue
+        check(metered, 'usage', 502)
+        return { meter: tokens(protocol, usage), terminal: { data } }
       }
       const json = object(JSON.parse(data))
       check(!json.error && json.type !== 'error', 'upstream', 502)
       if (protocol === 'responses') {
         const event = key(json.type)
-        check(
-          !final && event.startsWith('response.') && event !== 'response.failed',
-          'upstream',
-          502,
-        )
+        check(event.startsWith('response.') && event !== 'response.failed', 'upstream', 502)
         if (json.response) object(json.response).model = model
         if (event === 'response.completed' || event === 'response.incomplete') {
-          completed = object(json.response)
-          usage = completedUsage(completed, model)
-          metered = true
-          final = true
+          // A provider may keep the HTTP connection open after its terminal event.
+          const completed = object(json.response)
+          const meter = tokens(protocol, completedUsage(completed, model))
+          return { meter, completed, terminal: { event, data: JSON.stringify(json) } }
         }
         await send({ event, data: JSON.stringify(json) })
       } else if (protocol === 'messages') {
@@ -205,7 +202,13 @@ async function streamResponse(
           usage = { ...usage, ...object(json.usage) }
           metered = true
         }
-        if (json.type === 'message_stop') final = true
+        if (json.type === 'message_stop') {
+          check(metered, 'usage', 502)
+          return {
+            meter: tokens(protocol, usage),
+            terminal: { event: json.type, data: JSON.stringify(json) },
+          }
+        }
         await send({ event: key(json.type), data: JSON.stringify(json) })
       } else {
         if (json.usage) {
@@ -216,8 +219,7 @@ async function streamResponse(
       }
     }
   }
-  check(final && metered, 'usage', 502)
-  return { meter: tokens(protocol, usage), completed }
+  throw new Fault('usage', 502)
 }
 
 function requestPayload(body: Payload, protocol: Protocol, maxOutput: number) {
@@ -317,10 +319,11 @@ export class Gateway {
     const bytes = Buffer.byteLength(publicBody)
     const buffered = protocol === 'responses' && provider?.streamOnly && !body.stream
     if (buffered) payload.stream = true
-    const encoded = provider ? JSON.stringify({ ...payload, model: provider.model }) : publicBody
+    if (provider) payload.model = provider.model
+    let encoded = provider ? JSON.stringify(payload) : publicBody
     check(Buffer.byteLength(encoded) < 1_500_000, 'invalid', 413)
     if (provider) check((await db.config('live:' + user)) === 'yes', 'liveDenied', 403)
-    const { id, rate } = await this.ledger.reserve(
+    const { id, rate, outputLimit } = await this.ledger.reserve(
       user,
       model,
       requestKey,
@@ -328,10 +331,17 @@ export class Gateway {
       bytes + 128,
       limit,
       r.version,
+      protocol === 'responses' && this.managed.has(model) && provider
+        ? responseInputEstimate(payload, bytes)
+        : undefined,
     )
+    if (outputLimit !== limit)
+      encoded = JSON.stringify({ ...payload, max_output_tokens: outputLimit })
     const started = db.now()
     let firstByte: number | null = null
     let meter: Meter | undefined
+    let terminal: ChannelEvent | undefined
+    let charged: number
     let result: Payload | undefined
     let dispatched = false
     try {
@@ -372,6 +382,7 @@ export class Gateway {
           })
           meter = received.meter
           if (buffered) result = received.completed
+          else terminal = received.terminal
         } else {
           result = object(await res.json())
           firstByte = db.now() - started
@@ -383,8 +394,7 @@ export class Gateway {
           result.model = model
         }
       }
-      const charged = await this.ledger.settle(id, meter, '', firstByte)
-      return { id, result, charged, rate: rate.version }
+      charged = await this.ledger.settle(id, meter, '', firstByte)
     } catch (error) {
       const reason = signal.aborted
         ? 'cancelled'
@@ -395,5 +405,8 @@ export class Gateway {
       else await this.ledger.settle(id, null, reason)
       throw new Fault(reason, 502)
     }
+    // Tool clients can disconnect or immediately start the next request on this event.
+    if (terminal && send) await send(terminal, id)
+    return { id, result, charged, rate: rate.version }
   }
 }

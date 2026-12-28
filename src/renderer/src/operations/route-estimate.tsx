@@ -1,3 +1,5 @@
+import { modelMoney } from '@renderer/lib/model-money'
+import { MICRO_CNY_PER_YUAN } from '@shared/model-billing'
 import { useState } from 'react'
 import {
   type CatalogRate,
@@ -21,7 +23,7 @@ export function RouteEstimate({
   products?: ProductVersion[]
   used?: number
 }) {
-  const { word, t, points, number, i18n } = useWords()
+  const { word, t, number, i18n } = useWords()
   const { unit, channelName } = useRates()
   const text = isTextModel(r.protocol)
   const sample = sampleUsage(r)
@@ -36,6 +38,7 @@ export function RouteEstimate({
   const validOutput = Number.isSafeInteger(output) && output > 0 && output <= r.maxOutput
   const valid =
     [
+      r.multiplier ?? 1,
       r.input,
       r.output,
       r.cached,
@@ -50,18 +53,18 @@ export function RouteEstimate({
     validOutput &&
     (!text || validInput)
   const meter = { input: tokens, output, cached: 0, writes: 0 }
-  const credits = charge(r, meter)
+  const debit = charge(r, meter)
   const expense = provider && cost(provider, meter) / 1e6
   const [basis, select] = useState('monthly')
   const plans = products.filter((p) => p.enabled && p.points > 0 && p.cents > 0)
   const plan = plans.find((p) => p.sku === basis) ?? plans[0]
   const tokenFormula = (inputRate: number, outputRate: number, divisor: number) =>
     `(${number(tokens)} × ${number(inputRate)} + ${number(output)} × ${number(outputRate)}) ÷ ${number(divisor)}`
-  const equivalent = plan ? (credits / plan.points) * (plan.cents / 100) : undefined
+  const equivalent = plan ? (debit / plan.points) * (plan.cents / 100) : undefined
   const yuan = (n: number) => '¥' + n.toLocaleString(i18n.language, { maximumFractionDigits: 6 })
-  // A cent is 10,000 microyuan. Each rate step charges one thousandth of a credit per unit.
+  // Compare revenue at the selected plan price with the cost of the supplier route.
   const minimum = (costPerUnit: number, product: ProductVersion) =>
-    Math.ceil((costPerUnit * product.points * 1000000) / (product.cents * 10000)) / 1000000
+    Math.ceil((costPerUnit * product.points * 100) / product.cents) / MICRO_CNY_PER_YUAN
   return (
     <section className="grid min-w-0 gap-3 rounded-xl bg-info-tint p-3 text-control">
       <div className="flex flex-wrap gap-2">
@@ -90,9 +93,7 @@ export function RouteEstimate({
             <div className="flex flex-wrap justify-between gap-2 tabular-nums">
               <div className="grid gap-1">
                 <span className="text-(--text-secondary)">{t('estimatedCharge')}</span>
-                <strong className="text-base">
-                  {points(credits)} {t('pointUnit')}
-                </strong>
+                <strong className="text-base">{modelMoney(debit)}</strong>
               </div>
               {equivalent !== undefined && (
                 <div className="grid gap-1">
@@ -107,9 +108,9 @@ export function RouteEstimate({
             </div>
             <p className="tabular-nums">
               {text
-                ? tokenFormula(r.input, r.output, 1000)
-                : number(output) + ' × ' + points(r.output)}{' '}
-              = {points(credits)} {t('pointUnit')}
+                ? tokenFormula(r.input, r.output, MICRO_CNY_PER_YUAN)
+                : number(output) + ' × ' + yuan(r.output / MICRO_CNY_PER_YUAN)}{' '}
+              × {number(r.multiplier ?? 1)} ≈ {modelMoney(debit)}
             </p>
             {plan && (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-hint text-(--text-secondary)">
@@ -117,7 +118,7 @@ export function RouteEstimate({
                   {t('planBasis', {
                     plan: word(plan.sku),
                     price: yuan(plan.cents / 100),
-                    credits: points(plan.points),
+                    allowance: modelMoney(plan.points),
                   })}
                 </span>
                 {plans
@@ -142,7 +143,7 @@ export function RouteEstimate({
                       output: number(minimum(provider.costOut, plan)),
                     })
                   : t('unitMinimum', {
-                      value: points(minimum(provider.costOut, plan)),
+                      value: yuan(minimum(provider.costOut, plan) / MICRO_CNY_PER_YUAN),
                       unit: unit(r.protocol),
                     })}
               </p>
@@ -191,8 +192,8 @@ export function RouteEstimate({
               )}
               {plan && equivalent !== undefined && (
                 <p>
-                  {t('planValue')} · {points(credits)} × {yuan(plan.cents / 100)} ÷{' '}
-                  {points(plan.points)} = {yuan(equivalent)}
+                  {t('planValue')} · {modelMoney(debit)} × {yuan(plan.cents / 100)} ÷{' '}
+                  {modelMoney(plan.points)} = {yuan(equivalent)}
                 </p>
               )}
               {text && <p>{t('quoteTokenHint')}</p>}

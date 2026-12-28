@@ -6,11 +6,22 @@ import { once } from 'node:events'
 import { Access } from './access'
 import { DesktopAccount } from './desktop-account'
 import { memberModels } from './catalog'
-import { speech } from './speech'
+import { mediaTool } from './media-tool'
+import { multipartEdit } from './image'
+import {
+  IMAGE_BODY_LIMIT,
+  IMAGE_EDITS,
+  IMAGE_EDIT_ROUTE,
+  IMAGE_EDIT_BODY_LIMIT,
+  IMAGE_MODEL,
+  IMAGE_ROUTE,
+  IMAGE_GENERATIONS,
+} from '@shared/generated-image'
 import { responseText } from './responses'
 import { check, Database, Fault, int, key, object, str, uid } from './database'
 import type { ManagedRoutes } from './managed'
 import { Gateway, type Channels } from './gateway'
+import { RECEIPT_ID, RECEIPTS_ROUTE, RECEIPT_LIMIT } from '@shared/turn-receipts'
 import { Ledger, latestRates } from './ledger'
 import { dailyReport } from './reports'
 import { Operations } from './staff'
@@ -48,6 +59,18 @@ async function read(req: IncomingMessage, limit = 1_500_000) {
     throw new Fault('invalid')
   }
 }
+async function readEdit(req: IncomingMessage) {
+  const type = req.headers['content-type'] ?? ''
+  if (type.split(';')[0] !== 'multipart/form-data') return read(req, IMAGE_EDIT_BODY_LIMIT)
+  const bytes = await bytesOf(req, 'multipart/form-data', IMAGE_EDIT_BODY_LIMIT)
+  try {
+    const form = await new Response(bytes, { headers: { 'content-type': type } }).formData()
+    return await multipartEdit(form)
+  } catch {
+    throw new Fault('invalid')
+  }
+}
+
 const mime: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -342,15 +365,49 @@ export async function operationsServer(
       const actor = await access.actor(token, 'gateway')
       const user = actor.user
       limit('gateway:' + user, 90)
-      // The local service shares the test ledger. The test gateway alone owns upstream secrets.
+      if (post && path === RECEIPTS_ROUTE) {
+        const { ids } = await read(req, 16384)
+        check(
+          Array.isArray(ids) &&
+            ids.length > 0 &&
+            ids.length <= RECEIPT_LIMIT &&
+            ids.every((id) => typeof id === 'string' && RECEIPT_ID.test(id)),
+        )
+        const calls = await db.all(
+          'SELECT id,model,state,reserved AS "reservedMicroCny", charged AS "chargedMicroCny" FROM requests WHERE "user"=? AND id IN (' +
+            ids.map(() => '?').join(',') +
+            ') ORDER BY at,id',
+          user,
+          ...ids,
+        )
+        return json(res, { calls })
+      }
+      const edit = post && (path === IMAGE_EDITS || path === IMAGE_EDIT_ROUTE)
+      const image = edit
+        ? await readEdit(req)
+        : post && (path === IMAGE_ROUTE || path === IMAGE_GENERATIONS)
+          ? await read(req, IMAGE_BODY_LIMIT)
+          : undefined
+      const imageModel = image
+        ? key(image.model === undefined ? IMAGE_MODEL : image.model)
+        : undefined
+      if (edit && path === IMAGE_EDIT_ROUTE) check(imageModel === req.headers['x-image-model'])
+      if (imageModel && options.gatewayOrigin && !gateway.managed.has(imageModel)) {
+        const rate = await db.one<Rate>(latestRates + ' AND model=?', imageModel)
+        check(rate?.protocol === 'image' && !rate.simulated, 'invalid')
+      }
+      const media = !!image || path === '/v1/tools/asr' || path === '/v1/tools/tts'
+      // A local image route can use its own network and credential, but shares the test ledger.
       if (
         options.gatewayOrigin &&
-        ((get && path === '/v1/models') ||
-          (post && (protocols.has(path) || path === '/v1/tools/asr' || path === '/v1/tools/tts')))
+        !(imageModel && gateway.managed.get(imageModel)?.image) &&
+        ((get && path === '/v1/models') || (post && (protocols.has(path) || media)))
       ) {
         const asr = path === '/v1/tools/asr'
         const type = asr ? 'application/octet-stream' : 'application/json'
         const headers = new Headers({ authorization: 'Bearer ' + token, 'content-type': type })
+        if (edit && path === IMAGE_EDIT_ROUTE && imageModel)
+          headers.set('x-image-model', imageModel)
         for (const name of ['idempotency-key', 'x-task-id', 'x-model-version']) {
           if (req.headers[name]) headers.set(name, key(req.headers[name]))
         }
@@ -359,9 +416,13 @@ export async function operationsServer(
           headers,
           redirect: 'error',
           signal,
-          body: post ? await bytesOf(req, type, asr ? 8 * 1024 * 1024 : 1500000) : undefined,
+          body: image
+            ? JSON.stringify(image)
+            : post
+              ? await bytesOf(req, type, asr ? 8 * 1024 * 1024 : 1500000)
+              : undefined,
         })
-        for (const name of ['content-type', 'x-request-id']) {
+        for (const name of ['content-type', 'x-request-id', 'x-charged-micro-cny']) {
           const value = upstream.headers.get(name)
           if (value) res.setHeader(name, value)
         }
@@ -369,22 +430,32 @@ export async function operationsServer(
         if (!upstream.body) return res.end()
         return pipeline(upstream.body, res, { signal })
       }
-      if (post && (path === '/v1/tools/tts' || path === '/v1/tools/asr')) {
-        const input = path.endsWith('/asr')
-          ? await bytesOf(req, 'application/octet-stream', 8 * 1024 * 1024)
-          : await read(req, 65536)
-        const { id, result } = await speech(
+      if (post && media) {
+        const input =
+          image ??
+          (path.endsWith('/asr')
+            ? await bytesOf(req, 'application/octet-stream', 8 * 1024 * 1024)
+            : await read(req, 65536))
+        const { id, result, mime, charged } = await mediaTool(
           gateway,
           transport,
           user,
           key(req.headers['idempotency-key'] ?? uid('K')),
           signal,
           input,
+          imageModel,
           String(req.headers['x-model-version'] ?? ''),
+          edit,
         )
         res.setHeader('X-Request-Id', id)
+        res.setHeader('X-Charged-Micro-Cny', String(charged))
         if (!Buffer.isBuffer(result)) return json(res, result)
-        res.writeHead(200, { 'content-type': 'audio/wav' })
+        if (path === IMAGE_GENERATIONS || path === IMAGE_EDITS)
+          return json(res, {
+            created: Math.floor(db.now() / 1000),
+            data: [{ b64_json: result.toString('base64') }],
+          })
+        res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store' })
         return res.end(result)
       }
       const body = post ? await read(req) : {}
@@ -400,6 +471,7 @@ export async function operationsServer(
               id: m.model,
               type: 'model',
               display_name: m.name ?? m.model,
+              image_capabilities: gateway.managed.get(m.model)?.image?.capabilities,
               version: m.version,
               ready:
                 m.ready &&

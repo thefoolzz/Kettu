@@ -30,7 +30,7 @@ export function ModelChanges({
   rate: CatalogRate
   channels: ChannelStatus[]
 }) {
-  const { price, costs, channelName } = useRates()
+  const { price, cachePrices, costs, channelName } = useRates()
   const { t } = useWords()
   if (!a) return null
   const state = (n: number) => t(n ? 'enabled' : 'disabled')
@@ -42,8 +42,9 @@ export function ModelChanges({
     model.routes?.map((r) => name(r.channel)).join(' → ') || t('serviceConfig')
   const changes: [string, string, string][] = [
     ['displayName', a.name ?? a.model, b.name ?? b.model],
+    ['multiplier', String(a.multiplier ?? 1) + '×', String(b.multiplier ?? 1) + '×'],
     ['salePrice', price(a), price(b)],
-    ['cachePrices', a.cached + ' / ' + a.write, b.cached + ' / ' + b.write],
+    ['cachePrices', cachePrices(a), cachePrices(b)],
     ['contextWindow', String(a.contextWindow ?? '—'), String(b.contextWindow ?? '—')],
     ['maxPerCall', String(a.maxOutput), String(b.maxOutput)],
     ['dailyBudget', '¥' + a.budget / 1e6, '¥' + b.budget / 1e6],

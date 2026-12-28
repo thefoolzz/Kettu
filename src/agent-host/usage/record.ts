@@ -274,6 +274,7 @@ export function repriceTurnUsage(usage: TurnUsage): TurnUsage {
   })
   return {
     models: nextModels,
+    ...(usage.receipts !== undefined && { receipts: usage.receipts }),
     costUsd: totalCost,
     ...(totalCost !== null && hasUnpricedModel ? { partialCost: true as const } : {}),
     ...(usage.subscription !== undefined ? { subscription: usage.subscription } : {}),

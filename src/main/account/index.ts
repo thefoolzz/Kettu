@@ -3,10 +3,8 @@
 // the access token only in memory, the refresh token as `store.ts` keeps it.
 
 import type {
-  AccountPlan,
   AccountRefreshProblem,
   AccountStatus,
-  AccountUsage,
   SignedOutReason,
   SignInFailure,
 } from '@shared/account'
@@ -246,8 +244,11 @@ export class Account {
   /** 上一次账号信息检查是否因网络/服务异常失败，用于恢复连通时自动清理头像失败缓存并重试。 */
   private lastCheckFailed = false
   /** From the last read of the account; not written down, since it changes on the service. */
-  private limits: { plan: AccountPlan | null; usage: AccountUsage | null; points: number | null } =
-    { plan: null, usage: null, points: null }
+  private limits: Pick<Me, 'plan' | 'usage' | 'points' | 'wallet'> = {
+    plan: null,
+    usage: null,
+    points: null,
+  }
   /** Entitled cloud relay pools learned from `/api/v1/me` or `/api/v1/relay/token`. */
   private relayGroupsCache: RelayGroup[] | null = null
   /** Changes whenever the stored sign-in is replaced or forgotten, so late answers are dropped. */
@@ -1069,7 +1070,12 @@ export class Account {
       this.stored = stored
       this.lastPersistedToken = stored.token
       this.clearPendingPersist()
-      this.limits = { plan: me.plan, usage: me.usage, points: me.points }
+      this.limits = {
+        plan: me.plan,
+        usage: me.usage,
+        points: me.points,
+        ...(me.wallet && { wallet: me.wallet }),
+      }
       this.relayGroupsCache = parseAccountRelayGroups(me.relayGroups) ?? null
       this.access = { token: tokens.accessToken, expiresAt: tokens.accessExpiresAt }
       if (this.avatar?.url !== stored.profile.avatarUrl) this.avatar = null
@@ -1094,7 +1100,12 @@ export class Account {
     if (!stored) return
     const generation = this.generation
     const { profile, subscription } = stored
-    const limits = { plan: me.plan, usage: me.usage, points: me.points }
+    const limits = {
+      plan: me.plan,
+      usage: me.usage,
+      points: me.points,
+      ...(me.wallet && { wallet: me.wallet }),
+    }
     const limitsChanged = JSON.stringify(limits) !== JSON.stringify(this.limits)
     const nextGroups = parseAccountRelayGroups(me.relayGroups)
     const groupsChanged = nextGroups !== undefined && this.setRelayGroups(nextGroups)

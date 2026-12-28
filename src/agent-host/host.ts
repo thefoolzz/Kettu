@@ -2756,6 +2756,7 @@ export class AgentHost {
     this.artifactService = new ArtifactService({
       publishing: this.publishing,
       speech: () => this.agentProviders?.platformModels.speech() ?? null,
+      image: () => this.agentProviders?.platformModels.image() ?? null,
       platform,
       replyCards: () => this.replyCards.told(this.settings.replyCards),
       workflow: {
@@ -2840,6 +2841,7 @@ export class AgentHost {
       sessionTitle: (sessionId) => this.sessions.title(sessionId),
       pluginTitle: (pluginId) => this.plugins.titleOf(pluginId),
       runningTurn: (sessionId) => this.sessions.runningTurn(sessionId),
+      inputPictures: (sessionId, indices) => this.sessions.inputPictures(sessionId, indices),
       documentCreated: async (id) => {
         if (!this.settings.documentProjectFiles) return null
         try {

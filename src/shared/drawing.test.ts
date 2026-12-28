@@ -40,11 +40,26 @@ describe('which calls draw', () => {
       'vision: describe_image',
       'docker: create_image_container',
       'video: generate_video',
-      'kettu: generate_image',
+      'kettu: create_image_board',
     ]) {
       expect(call(title), title).toBeNull()
     }
     expect(call('generate_image', { prompt: 'x' }, 'execute')).toBeNull()
+  })
+
+  it('tracks only the built-in image call, including its gateway arguments', () => {
+    for (const title of ['kettu: generate_image', 'mcp__kettu__generate_image']) {
+      expect(call(title, { prompt: 'lake', size: '1536x1024' }, 'execute')).toMatchObject({
+        certain: true,
+        facts: { prompt: 'lake', ratio: 1.5, server: 'kettu', model: 'gpt-image-2.6-flare' },
+      })
+    }
+    const gateway = 'mcp__kettu__call_kettu_tool'
+    const tool = 'generate_image'
+    expect(call(gateway, { tool, arguments: { prompt: 'fox' } })?.facts.prompt).toBe('fox')
+    expect(call(gateway, { tool })).toBeNull()
+    expect(call(gateway, { server: 'third-party', tool, arguments: { prompt: 'x' } })).toBeNull()
+    expect(call('Run mcp_kettu_generate_image')).toBeNull()
   })
 
   it('leaves another tool with a prompt for its result to tell, and one without alone', () => {

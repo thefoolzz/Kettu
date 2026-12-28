@@ -2,6 +2,7 @@
 // endpoints of its public clients (RFC 6749, 7009, 8252, 8628) and the account. Imports nothing of
 // Node.js, since the hosted web client speaks it too.
 
+import type { ModelWallet } from './model-billing'
 import type { AccountPlan, AccountUsage, SignedOutReason, SignInFailure } from '@shared/account'
 import { parseAccountRelayGroups, relayTokenGroups, type RelayGroup } from '@shared/remote/relay'
 import { REPORT_ID, type ReportSubmitFailure } from '@shared/report'
@@ -144,6 +145,7 @@ export interface Me {
   usage: AccountUsage | null
   /** The points balance; null from a service that does not report it. */
   points: number | null
+  wallet?: ModelWallet
   /** Cloud relay groups entitled for this account when reported by the account service. */
   relayGroups?: RelayGroup[]
 }
@@ -501,6 +503,7 @@ export class AccountApi {
     ) {
       throw this.unexpected('/api/v1/me')
     }
+    const wallet = record(body?.wallet)
     const relayGroups =
       parseAccountRelayGroups(body?.relayGroups) ?? parseAccountRelayGroups(body?.relay_groups)
     return {
@@ -514,6 +517,14 @@ export class AccountApi {
       plan: planOf(body?.plan),
       usage: usageOf(body?.usage),
       points: pointsOf(body?.points),
+      ...(wallet && isCount(wallet.availableMicroCny) && isCount(wallet.heldMicroCny)
+        ? {
+            wallet: {
+              availableMicroCny: wallet.availableMicroCny,
+              heldMicroCny: wallet.heldMicroCny,
+            },
+          }
+        : {}),
       ...(relayGroups ? { relayGroups } : {}),
     }
   }

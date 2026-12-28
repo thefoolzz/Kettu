@@ -1,3 +1,4 @@
+import { MAX_SALE_RATE } from '@shared/model-billing'
 import { useState } from 'react'
 import { Button } from '@renderer/components/ui/button'
 import { GlideList } from '@renderer/components/glide-list'
@@ -129,6 +130,7 @@ export function TokenRates(props: TokenRateProps) {
         title={word(field)}
         decimal
         min={field === 'cached' || field === 'write' ? 0 : 0.000001}
+        max={cost ? 1_000_000 : MAX_SALE_RATE}
         value={value}
         set={(v) => props.set({ [key]: v })}
       />
@@ -137,7 +139,7 @@ export function TokenRates(props: TokenRateProps) {
   return (
     <section className="grid min-w-0 gap-2">
       <h3 className="font-semibold">
-        {t(props.kind)} · {t(cost ? 'perMillion' : 'rate')}
+        {t(cost ? 'procurement' : 'basePrice')} · {t('perMillion')}
       </h3>
       <div className="grid min-w-0 grid-cols-2 gap-3">{fields.slice(0, 2)}</div>
       <details className="text-control">
@@ -213,7 +215,7 @@ export function PlanSummary({
   openChannel?: (id: string) => void
 }) {
   const { t, word } = useWords()
-  const { price, costs, unit, modelName, channelName } = useRates()
+  const { price, cachePrices, costs, unit, modelName, channelName } = useRates()
   return (
     <div className="grid min-w-0 gap-3">
       <div className="flex flex-wrap items-center gap-2 text-base font-semibold wrap-anywhere">
@@ -233,14 +235,10 @@ export function PlanSummary({
                 ],
               ]
             : []),
+          ['multiplier', String(rate.multiplier ?? 1) + '×'],
           ['salePrice', price(rate)],
           ...(isTextModel(rate.protocol)
-            ? [
-                ['cachePrices', rate.cached + ' / ' + rate.write + ' ' + t('rate')] as [
-                  string,
-                  string,
-                ],
-              ]
+            ? [['cachePrices', cachePrices(rate)] as [string, string]]
             : []),
           [
             'maxPerCall',

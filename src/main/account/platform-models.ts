@@ -1,15 +1,30 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { pipeline } from 'node:stream/promises'
+import {
+  DEFAULT_IMAGE_CAPABILITIES,
+  defaultImageModel,
+  IMAGE_BODY_LIMIT,
+  IMAGE_EDIT_BODY_LIMIT,
+  IMAGE_EDIT_ROUTE,
+  IMAGE_GENERATIONS,
+  IMAGE_MODEL,
+  IMAGE_ROUTE,
+  isImageCapabilities,
+  type ImageModel,
+} from '@shared/generated-image'
 import type { AccountFetch } from '@shared/account-api'
 import type { PlatformCatalog } from '@shared/host-control'
 import { textProtocols, type ModelPreview, type Protocol } from '@shared/operations'
+import { RECEIPT_HEADER, RECEIPTS_ROUTE } from '@shared/turn-receipts'
+import { shortGreeting } from './short-greeting'
+import { TurnReceiptIndex } from './turn-receipts'
 import type { Account } from './index'
 
 export interface PlatformOptions {
   base: string
-  account: () => Pick<Account, 'withAccessToken'> | null
+  account: () => (Pick<Account, 'withAccessToken'> & Partial<Pick<Account, 'check'>>) | null
   fetch: AccountFetch
 }
 
@@ -53,9 +68,10 @@ async function previewModels(base: string, fetch: AccountFetch): Promise<ModelPr
   return models
 }
 
-function readModels(data: unknown, token: string) {
+function readModels(data: unknown, token: string, imageToken: string) {
   if (!Array.isArray(data)) throw new Error('Invalid platform catalog')
   const models: PlatformCatalog['models'] = []
+  const images: ImageModel[] = []
   const speech: NonNullable<PlatformCatalog['speech']> = { token }
   for (const entry of data) {
     if (
@@ -64,6 +80,13 @@ function readModels(data: unknown, token: string) {
       Number.isSafeInteger(entry.version) &&
       entry.version > 0
     ) {
+      if (entry.protocol === 'image' && typeof entry.id === 'string' && modelId.test(entry.id)) {
+        const capabilities =
+          entry.image_capabilities ??
+          (entry.id === IMAGE_MODEL ? DEFAULT_IMAGE_CAPABILITIES : undefined)
+        if (isImageCapabilities(capabilities))
+          images.push({ id: entry.id, version: entry.version, capabilities })
+      }
       if (entry.id === 'deepseek-tts' && entry.protocol === 'speech') speech.tts = entry.version
       if (entry.id === 'deepseek-asr' && entry.protocol === 'transcription')
         speech.asr = entry.version
@@ -86,7 +109,8 @@ function readModels(data: unknown, token: string) {
       Number.isSafeInteger(window) && window > 0 && window <= 100000000 ? window : undefined
     models.push({ id, name, protocol, version, simulated, maxOutput, contextWindow })
   }
-  return { models, speech: speech.tts || speech.asr ? speech : undefined }
+  const image = images.length ? { token: imageToken, models: images } : undefined
+  return { models, image, speech: speech.tts || speech.asr ? speech : undefined }
 }
 
 class Refused extends Error {}
@@ -95,6 +119,9 @@ class Refused extends Error {}
 // capability belongs there. Account and upstream credentials never cross this boundary.
 class ModelSession {
   private readonly controller = new AbortController()
+  private readonly receipts = new TurnReceiptIndex()
+  private readonly receiptToken = randomBytes(32).toString('base64url')
+  private readonly imageToken = randomBytes(32).toString('base64url')
   private readonly speechToken = randomBytes(32).toString('base64url')
   private readonly keys = {
     test: randomBytes(32).toString('base64url'),
@@ -109,6 +136,7 @@ class ModelSession {
   private grant?: Promise<Grant>
   private refreshing?: Promise<void>
   private timer?: NodeJS.Timeout
+  private balanceTimer?: NodeJS.Timeout
   catalog: PlatformCatalog | null = null
 
   constructor(
@@ -120,6 +148,7 @@ class ModelSession {
   close(): void {
     this.controller.abort()
     clearTimeout(this.timer)
+    clearTimeout(this.balanceTimer)
     this.server.close()
     this.server.closeAllConnections()
     this.catalog = null
@@ -160,6 +189,7 @@ class ModelSession {
     body?: RequestInit['body'],
     requestId?: string,
     version?: number,
+    imageModel?: string,
   ) {
     signal.throwIfAborted()
     return this.options.fetch(this.options.base + path, {
@@ -172,6 +202,7 @@ class ModelSession {
       headers: {
         authorization: 'Bearer ' + token,
         'content-type': path === '/v1/tools/asr' ? 'application/octet-stream' : 'application/json',
+        ...(imageModel && { 'x-image-model': imageModel }),
         ...(version && { 'x-model-version': String(version) }),
         ...(requestId && { 'idempotency-key': requestId }),
       },
@@ -184,6 +215,7 @@ class ModelSession {
     body?: RequestInit['body'],
     requestId?: string,
     version?: number,
+    imageModel?: string,
   ): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
       const pending = (this.grant ??= this.issue())
@@ -195,7 +227,15 @@ class ModelSession {
         if (this.grant === pending) this.grant = undefined
         continue
       }
-      const response = await this.request(path, lease.token, signal, body, requestId, version)
+      const response = await this.request(
+        path,
+        lease.token,
+        signal,
+        body,
+        requestId,
+        version,
+        imageModel,
+      )
       // Only the gateway's pre-dispatch refusal is safe to replay.
       if (response.status !== 401 || attempt) return response
       await response.body?.cancel()
@@ -221,13 +261,15 @@ class ModelSession {
         AbortSignal.any([signal, AbortSignal.timeout(15000)]),
       )
       if (!result.ok) throw new Error('Catalog unavailable')
-      const { models, speech } = readModels(
+      const { models, speech, image } = readModels(
         ((await result.json()) as { data?: unknown })?.data,
         this.speechToken,
+        this.imageToken,
       )
       signal.throwIfAborted()
       if (
         JSON.stringify(models) === JSON.stringify(this.catalog?.models) &&
+        JSON.stringify(image) === JSON.stringify(this.catalog?.image) &&
         JSON.stringify(speech) === JSON.stringify(this.catalog?.speech)
       )
         return
@@ -246,7 +288,9 @@ class ModelSession {
         scope,
         origin: 'http://127.0.0.1:' + address.port,
         keys: this.keys,
+        receipts: this.receiptToken,
         models,
+        image,
         speech,
       }
       this.publish(this.catalog)
@@ -261,20 +305,29 @@ class ModelSession {
   private async forward(req: IncomingMessage, res: ServerResponse) {
     const catalog = this.catalog
     const path = req.url ?? ''
+    const started = Date.now()
+    const receipts = path === RECEIPTS_ROUTE
     const protocol = routes.get(path)
     const audio = path === '/v1/tools/asr' ? 'asr' : path === '/v1/tools/tts' ? 'tts' : null
-    const version = audio && catalog?.speech?.[audio]
+    const edit = path === IMAGE_EDIT_ROUTE
+    const image = edit || path === IMAGE_ROUTE || path === IMAGE_GENERATIONS
+    const audioVersion = audio && catalog?.speech?.[audio]
+    const toolToken = image ? this.imageToken : this.speechToken
     const headers = req.headers
     const bearer =
       headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1] ?? headers['x-api-key']
     if (
       !catalog ||
-      (!protocol && !version) ||
+      (!protocol && !receipts && !(image && catalog.image) && !audioVersion) ||
       req.method !== 'POST' ||
       'http://' + headers.host !== catalog.origin ||
       headers.origin !== undefined ||
       headers['sec-fetch-site'] !== undefined ||
-      (audio ? bearer !== this.speechToken : bearer !== this.keys.test && bearer !== this.keys.live)
+      (receipts
+        ? bearer !== this.receiptToken
+        : image || audio
+          ? bearer !== toolToken
+          : bearer !== this.keys.test && bearer !== this.keys.live)
     )
       return res.writeHead(403).end()
     if (
@@ -289,20 +342,91 @@ class ModelSession {
     let bytes = 0
     for await (const chunk of req) {
       bytes += chunk.length
-      if (bytes > (audio === 'asr' ? 8 * 1024 * 1024 : audio ? 65536 : 1_500_000))
+      if (
+        bytes >
+        (receipts
+          ? 1024
+          : edit
+            ? IMAGE_EDIT_BODY_LIMIT
+            : image
+              ? IMAGE_BODY_LIMIT
+              : audio === 'asr'
+                ? 8 * 1024 * 1024
+                : audio
+                  ? 65536
+                  : 1_500_000)
+      )
         return res.writeHead(413).end()
       chunks.push(chunk)
     }
-    if (version) {
-      if (this.catalog !== catalog || !bytes) return res.writeHead(409).end()
-      const response = await this.gateway(path, signal, Buffer.concat(chunks), undefined, version)
+    const relay = (response: Response) => {
+      this.receipts.record(headers[RECEIPT_HEADER], response.headers.get('x-request-id'), started)
       return this.relay(response, res, signal)
+    }
+    const id = headers['idempotency-key']
+    if (edit) {
+      // Keep large inline image payloads out of the main thread's JSON parser. The gateway
+      // checks that the model in the body matches the catalog entry pinned by this header.
+      const model = catalog.image?.models.find((m) => m.id === headers['x-image-model'])
+      if (!model?.capabilities.edits || this.catalog !== catalog) return res.writeHead(409).end()
+      if (!bytes) return res.writeHead(400).end()
+      return relay(
+        await this.gateway(
+          path,
+          signal,
+          Buffer.concat(chunks),
+          typeof id === 'string' ? id : randomUUID(),
+          model.version,
+          model.id,
+        ),
+      )
+    }
+    if (audioVersion) {
+      if (this.catalog !== catalog || !bytes) return res.writeHead(409).end()
+      const response = await this.gateway(
+        path,
+        signal,
+        Buffer.concat(chunks),
+        undefined,
+        audioVersion,
+      )
+      return relay(response)
     }
     let body
     try {
       body = JSON.parse(Buffer.concat(chunks).toString())
     } catch {
       return res.writeHead(400).end()
+    }
+    if (receipts) {
+      const ids = this.receipts.lookup(body)
+      if (!ids) return res.writeHead(400).end()
+      if (!ids.length) return res.writeHead(204).end()
+      const result = await this.gateway(path, signal, JSON.stringify({ ids }))
+      res.writeHead(result.status, {
+        'content-type': 'application/json',
+        'cache-control': 'no-store',
+      })
+      if (!result.body) return res.end()
+      return pipeline(result.body, res, { signal })
+    }
+    if (image && catalog.image) {
+      const models = catalog.image.models
+      const selected =
+        body?.model === undefined
+          ? defaultImageModel(models)
+          : models.find((m) => m.id === body.model)
+      if (!selected || this.catalog !== catalog) return res.writeHead(409).end()
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return res.writeHead(400).end()
+      body.model = selected.id
+      const response = await this.gateway(
+        path,
+        signal,
+        JSON.stringify(body),
+        typeof id === 'string' ? id : randomUUID(),
+        selected.version,
+      )
+      return relay(response)
     }
     const model = catalog.models.find((m) => m.protocol === protocol && m.id === body?.model)
     if (!model || this.catalog !== catalog) return res.writeHead(409).end()
@@ -316,23 +440,43 @@ class ModelSession {
           ? 'max_completion_tokens'
           : 'max_tokens'
     if (body[limit] > model.maxOutput) body[limit] = model.maxOutput
-    const id = headers['idempotency-key']
+    const payload =
+      protocol === 'responses' && model.id === 'gpt-6.3-astra' && headers[RECEIPT_HEADER]
+        ? shortGreeting(body)
+        : body
     const response = await this.gateway(
       path.split('?')[0]!,
       signal,
-      JSON.stringify(body),
+      JSON.stringify(payload),
       typeof id === 'string' ? id : undefined,
     )
-    return this.relay(response, res, signal)
+    return relay(response)
   }
 
   private async relay(response: Response, res: ServerResponse, signal: AbortSignal) {
+    for (const name of ['x-request-id', 'x-charged-micro-cny']) {
+      const value = response.headers.get(name)
+      if (value && modelId.test(value)) res.setHeader(name, value)
+    }
     res.writeHead(response.status, {
       'content-type': response.headers.get('content-type') ?? 'application/json',
       'cache-control': 'no-store',
     })
     if (!response.body) return res.end()
-    await pipeline(response.body, res, { signal })
+    try {
+      await pipeline(response.body, res, { signal })
+    } finally {
+      if (response.ok && !this.controller.signal.aborted) {
+        // A turn can include several tools and model requests in quick succession.
+        clearTimeout(this.balanceTimer)
+        this.balanceTimer = setTimeout(() => {
+          void this.options
+            .account()
+            ?.check?.()
+            .catch(() => {})
+        }, 500)
+      }
+    }
   }
 }
 

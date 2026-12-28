@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { homedir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { restore, snapshot } from './reconcile'
+import { migrateWallet, restore, snapshot } from './reconcile'
 import { Database, int, str } from './database'
 import { operationsServer } from './server'
 import { managedRoutes } from './managed'
@@ -21,12 +21,15 @@ const db = new Database({
   username: str(env.PGUSER),
   password: (await readFile(passwordFile, 'utf8')).trim(),
 })
-if (process.argv[2] === 'backup' || process.argv[2] === 'restore') {
+const command = process.argv[2]
+if (command === 'backup' || command === 'restore' || command === 'migrate-wallet') {
   try {
     const result =
-      process.argv[2] === 'backup'
-        ? await snapshot(db, join(data, 'backups'))
-        : await restore(db, str(process.argv[3], 4096))
+      command === 'migrate-wallet'
+        ? await migrateWallet(db)
+        : command === 'backup'
+          ? await snapshot(db, join(data, 'backups'))
+          : await restore(db, str(process.argv[3], 4096))
     console.log(JSON.stringify(result, null, 2))
     process.exitCode = result.report.differences ? 1 : 0
   } finally {

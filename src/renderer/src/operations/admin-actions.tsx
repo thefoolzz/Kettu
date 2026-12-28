@@ -1,3 +1,5 @@
+import { modelMoney } from '@renderer/lib/model-money'
+import { MICRO_CNY_PER_YUAN } from '@shared/model-billing'
 import { ModelChanges, ChannelChanges } from './catalog-compare'
 import { freeCode, usedModelCodes } from './model-presets'
 import { Switch } from '@renderer/components/ui/switch'
@@ -5,7 +7,7 @@ import { useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import type { StaffData, CatalogRate, Upstream } from '@shared/operations'
 import { ChannelSummary, PlanSummary } from './catalog-fields'
-import { POINT } from '@shared/operations'
+import { ALLOWANCE_STEP } from '@shared/operations'
 import { Input } from '@renderer/components/ui/input'
 import { Textarea } from '@renderer/components/ui/textarea'
 import { Button } from '@renderer/components/ui/button'
@@ -15,6 +17,7 @@ import { NewPassword, PasswordField } from './password-fields'
 import { useWords } from './words'
 
 import type { Draft, Open, Submission } from './draft'
+const allowanceStep = ALLOWANCE_STEP / MICRO_CNY_PER_YUAN
 export function Editor({
   draft,
   close,
@@ -27,7 +30,12 @@ export function Editor({
   const { t, word, date } = useWords()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [values, setValues] = useState(draft.values ?? {})
+  const [values, setValues] = useState(() => {
+    const fields = { ...draft.values }
+    if (typeof fields.points === 'number')
+      fields.points = Number((fields.points * allowanceStep).toFixed(6))
+    return fields
+  })
   const [target, setTarget] = useState(draft.target)
   const [reason, setReason] = useState('')
   const needsReview = ['grant', 'extend', 'reverse', 'release', 'product', 'refund'].includes(
@@ -48,6 +56,8 @@ export function Editor({
           ['text', 'user', 'role'].includes(k) ? v : Number(v),
         ]),
       )
+      if (typeof fields.points === 'number')
+        fields.points = Math.round(fields.points / allowanceStep)
       if (provision) fields.password = confirmedPassword(form)
       if (change) {
         fields.password = form.get('password')
@@ -176,11 +186,13 @@ export function Editor({
                         ? t('reportDays')
                         : draft.action === 'extend'
                           ? t('extensionDays')
-                          : word(k)}
+                          : k === 'points'
+                            ? t('allowanceCny')
+                            : word(k)}
                       <Input
                         type="number"
                         value={v}
-                        step={1}
+                        step={k === 'points' ? allowanceStep : 1}
                         max={
                           draft.action === 'dailyReport'
                             ? 31
@@ -188,7 +200,7 @@ export function Editor({
                               ? 90
                               : undefined
                         }
-                        min={1}
+                        min={k === 'points' ? allowanceStep : 1}
                         required
                         onChange={(e) => update(k, e.target.value)}
                       />
@@ -236,7 +248,7 @@ export function ReviewDetail({
   index: number
   open: Open
 }) {
-  const { t, word, points, money, date } = useWords()
+  const { t, word, money, date } = useWords()
   const r = data.reviews[index]
   if (!r) return null
   const proposal: unknown = JSON.parse(r.payload)
@@ -288,7 +300,7 @@ export function ReviewDetail({
     ['cycleEnd', 'memberUntil', 'newCycleEnd', 'newMemberUntil'].includes(k)
       ? date(Number(v))
       : k === 'points'
-        ? points(Number(v))
+        ? modelMoney(Number(v))
         : k === 'cents'
           ? money(Number(v))
           : ['premium', 'enabled'].includes(k)
@@ -411,7 +423,7 @@ export function ReviewDetail({
   )
 }
 export function ProductCards({ open, data }: { open: Open; data: StaffData }) {
-  const { t, points, money } = useWords()
+  const { t, money } = useWords()
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {data.products.map((p) => (
@@ -426,7 +438,7 @@ export function ProductCards({ open, data }: { open: Open; data: StaffData }) {
           <div className="text-2xl font-semibold">{money(p.cents)}</div>
           <Details
             pairs={[
-              ['points', points(p.points)],
+              ['points', modelMoney(p.points)],
               ['version', p.version],
             ]}
           />
@@ -443,7 +455,7 @@ export function ProductCards({ open, data }: { open: Open; data: StaffData }) {
                   values: {
                     version: p.version,
                     cents: p.cents,
-                    points: p.points / POINT,
+                    points: p.points / ALLOWANCE_STEP,
                     enabled: p.enabled,
                   },
                 })

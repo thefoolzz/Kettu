@@ -2,6 +2,25 @@ import { check, int, object } from './database'
 
 type Payload = Record<string, unknown>
 
+// Estimate the input for the member hold only. The provider budget keeps its byte bound.
+// Inline image bytes are transport, not text. Count only actual Responses content parts.
+export function responseInputEstimate(payload: Payload, bytes: number) {
+  let images = 0
+  if (Array.isArray(payload.input)) {
+    for (const item of payload.input) {
+      const content = item?.type === 'function_call_output' ? item.output : item?.content
+      if (!Array.isArray(content)) continue
+      for (const part of content) {
+        if (part?.type !== 'input_image') continue
+        images++
+        if (typeof part.image_url === 'string' && part.image_url.startsWith('data:image/'))
+          bytes -= Buffer.byteLength(part.image_url)
+      }
+    }
+  }
+  return Math.ceil(bytes / 3) + 128 + images * 4096
+}
+
 // Responses are stateless on the shared upstream. Each request supplies its complete context.
 export function responsePayload(body: Payload, maxOutput: number) {
   const input = body.input

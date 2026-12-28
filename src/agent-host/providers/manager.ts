@@ -41,6 +41,7 @@ import {
   type OpenCodeSessionProviderState,
 } from './opencode-cache'
 import { PlatformProviders } from './platform'
+import { receiptHeaders } from './turn-receipts'
 import { claudeCatalog } from './bundled-claude'
 import type { ProviderLibrary } from './library'
 import { getEnv, type Env } from '../find-command'
@@ -1645,6 +1646,7 @@ export class AgentProviderManager {
   }
 
   async prepareSessionLaunch(params: {
+    sessionId?: string
     agentId: AgentId
     providerId: string
     model: string
@@ -1655,10 +1657,16 @@ export class AgentProviderManager {
     if (!harnessId || !supportsModelProviders(harnessId)) {
       throw new Error(`Model providers are not supported for ${params.agentId}`)
     }
-    const provider = await this.sessionPort.getProvider(params.providerId)
+    let provider = await this.sessionPort.getProvider(params.providerId)
     this.platformModels.requireModel(params.agentId, params.providerId, params.model)
     if (params.agentId === 'claude-code') this.requireBundledModel(params)
     if (!provider) throw providerGoneError(params.providerId)
+    if (params.sessionId && isPlatformProvider(provider.id)) {
+      provider = {
+        ...provider,
+        headers: { ...provider.headers, ...receiptHeaders(params.sessionId) },
+      }
+    }
     if (provider.key?.unconfirmed) throw unconfirmedKeyError(provider.name)
 
     if (!params.model && providerModelsCleared(provider)) {

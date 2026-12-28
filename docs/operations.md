@@ -33,7 +33,7 @@ The [test console](http://192.168.1.19:4391/admin) and database are available di
 - A fresh database includes products, models and simulated channels. Member, order and ledger
   records appear as a client uses the API.
 
-The sidebar has six pages. Open **Approvals** from **Overview**, **Credit ledger** from
+The sidebar has six pages. Open **Approvals** from **Overview**, **Wallet ledger** from
 **Members**, **Products** from **Orders** and **Audit log** from **Platform settings**.
 Use **Model routing** for the catalog and channel activity and **Model requests** for usage.
 
@@ -48,8 +48,8 @@ On first provision, create the parent directory with mode 0700. Install the offi
 Bun 1.4.2 executable as `runtime/bun` with mode 0755. Create distinct random password files
 `secrets/postgres` and `secrets/operator` inside a root-only directory. The container users must be
 able to read the individual mounted files. The database initializes `kettu_operations` and grants
-`kettu_ops` ownership of the `operations` schema. Mount the Panshi and DeepSeek API keys from
-`secrets/panshi` and `secrets/deepseek` as read-only files for UID 1000. Preserve `postgres/` and
+`kettu_ops` ownership of the `operations` schema. Mount the Panshi, DeepSeek and CentOS ImageGen API keys from
+`secrets/panshi`, `secrets/deepseek` and `secrets/centos` as read-only files for UID 1000. Preserve `postgres/` and
 `secrets/` on updates.
 
 From the deployment directory, run `docker compose up -d --wait`. After updating application files,
@@ -64,7 +64,7 @@ Use `pnpm desktop:test` for the LAN platform or start the local
 operations service and use `pnpm desktop:local`. Each launcher uses a separate profile under
 `~/.kettu-operations/desktop-{test,local}` and sets the account, relay and push destinations together.
 On the first run the launcher enables account sign-in and leaves remote access off. Select **Sign in**
-from the account menu and sign in or register in the browser. Use **My account** to check credits and
+from the account menu and sign in or register in the browser. Use **My account** to check the model balance and
 end desktop sessions. The browser requires its own sign-in. The [member page](http://192.168.1.19:4391/zh-CN/account/)
 and the [operator console](http://192.168.1.19:4391/admin) use separate identities.
 
@@ -72,8 +72,8 @@ and the [operator console](http://192.168.1.19:4391/admin) use separate identiti
   [desktop adapter](../src/operations/desktop-account.ts) accepts `kettu-desktop` with a loopback
   callback and S256 PKCE. A code is single use and lasts two minutes. A member session lasts 12 hours.
   Access tokens last up to 15 minutes. A refresh rotates both tokens, with a 120-second retry window.
-  Revoking the member session also ends its model grants. The desktop shows whole available credits.
-  The member page shows the exact thousandths in PostgreSQL. Storage usage is zero on this deployment.
+  Revoking the member session also ends its model grants. The desktop shows the CNY balance to six decimal places.
+  The member page lists pending holds separately. Storage usage is zero on this deployment.
 - The account adapter uses the same Access, Ledger and PostgreSQL transactions as the member API.
   Catalog, orders and billing are available through that API. The operator console owns staff
   permissions, publishing, approvals and financial reports. The test platform implements desktop
@@ -134,21 +134,21 @@ Read the current product versions from `GET /api/member/me`. Send `POST /api/mem
 new order in `profile.orders`. Send a second action with `kind` set to `pay` and the order's `id`.
 Repeat with `pack` while the membership is active to test a top-up.
 
-1. In **Products**, check the trial prices. The defaults are CNY 39 for 3,000 monthly credits
-   and CNY 9.90 for a 500-credit pack. A pending order expires in 30 minutes.
-2. In **Members**, find the test email or member ID. Check **Membership periods** and **Credit
-   batches**. A renewal queues a new period. Monthly credits expire at the period boundary.
+1. In **Products**, check the trial prices. The defaults are CNY 39 for a monthly allowance of CNY 39
+   and CNY 9.90 for a top-up allowance of CNY 6.50. A pending order expires in 30 minutes.
+2. In **Members**, find the test email or member ID. Check **Membership periods** and **Wallet
+   batches**. A renewal queues a new period. Monthly balances expire at the period boundary.
    Top-up spending starts off. When enabled, top-ups remain usable on standard models after
    membership ends.
 3. In **Orders**, search by order ID or payment reference. Open the credited order and follow
-   **Credit ledger** to the issuance. You can also search the ledger by batch ID or entry ID.
-   The service stores credits in thousandths, payments in CNY cents and costs in millionths of CNY.
+   **Wallet ledger** to the issuance. You can also search the ledger by batch ID or entry ID.
+   Wallet balances, debits, holds and supplier costs use integer microyuan. Payments use cents.
 4. After a test client uses the [model gateway](#model-gateway), look up its request or task ID
    in **Model requests**. Open the request to compare **Reserved** with **Charged**. Follow
-   **Credit ledger** to check the hold, charge and release of any unused credits.
+   **Wallet ledger** to check the hold, charge and release of any unused funds.
 5. For an unused pack with no holds, choose **Refund** on its order and enter a reason. In the
    reviewer tab, open **Approvals** and approve the request. Verify the refund in the order and
-   ledger. **Reverse charge** on a settled model request restores the credits for that call.
+   ledger. **Reverse charge** on a settled model request restores the amount of that call.
    Restoring an expired batch issues a 30-day compensation credit.
 6. In **Orders**, inspect **Reconciliation** and choose **Export daily totals**. Finance and the
    owner can export up to 31 UTC days including today. The reason and range are audited. The
@@ -170,7 +170,7 @@ Repeat with `pack` while the membership is active to test a top-up.
 Changing a staff role, disabling an account or resetting its password ends existing sessions in both environments.
 Use **My account** in **Platform settings** to change your own password.
 An applicant cannot review their own proposal. A membership extension shifts the active expiry and
-prepaid periods by 1–90 days without issuing extra points. A renewal or rollover invalidates the
+prepaid periods by 1–90 days without increasing the allowance. A renewal or rollover invalidates the
 preview. Model and product changes create new versions. Restoring a previous rate also creates a
 new version. Existing requests and orders retain their snapshots.
 
@@ -233,20 +233,24 @@ the displayed snapshot and include reservations still open from earlier UTC days
 to see other models using it. **View requests** on a model covers all its channels. On a channel,
 it shows only calls assigned to that channel. Use **Back** to return to the source record.
 
-| Model type | Measurement                                        | Example user price       | Example input                                               |
-| ---------- | -------------------------------------------------- | ------------------------ | ----------------------------------------------------------- |
-| Chat       | Input and output tokens, with separate cache rates | 2 in and 9 out per 1,000 | 1,000 regular input and 250 output tokens cost 4.25 credits |
-| Image      | Images                                             | 30 per image             | 2 images cost 60 credits                                    |
-| Voice      | Text to speech, by trimmed Unicode code point      | 0.015 per character      | 100 characters cost 1.5 credits                             |
-| Voice      | Transcription, by whole second of audio            | 0.08 per second          | 30 seconds cost 2.4 credits                                 |
-| Video      | Whole seconds of generated video                   | 80 per second            | 5 seconds cost 400 credits                                  |
+| Model type | Measurement                                   | Example base price in CNY     | Example at 1x                                          |
+| ---------- | --------------------------------------------- | ----------------------------- | ------------------------------------------------------ |
+| Chat       | Tokens with separate cache prices             | 26 in and 117 out per million | 1,000 regular input and 250 output tokens cost 0.05525 |
+| Image      | Images                                        | 0.39 per image                | 2 images cost 0.78                                     |
+| Voice      | Text to speech, by trimmed Unicode code point | 0.000195 per character        | 100 characters cost 0.0195                             |
+| Voice      | Transcription, by whole second of audio       | 0.00104 per second            | 30 seconds cost 0.0312                                 |
+| Video      | Whole seconds of generated video              | 1.04 per second               | 5 seconds cost 5.20                                    |
 
-Chat procurement uses CNY per million tokens. Media procurement uses CNY per displayed unit.
-Select **Edit pricing** on an existing model to change its rates. Set the daily cost cap in CNY.
-**Cost estimate** displays charges and costs before submission. The 4.25 credits above are worth CNY 0.05525 at
-CNY 39 for 3,000 credits. At CNY 9 and 70 per million tokens the supplier cost is CNY 0.0265.
-The minimum shown for each unit rounds up to a supported price that covers that supplier rate
-on the selected plan. This excludes overhead, cache rates and promotional credits.
+In **Model routing**, choose the model and **Edit pricing**. Set the **Price multiplier**
+between 0.000001 and 100 with up to six decimal places. Existing prices default to 1.
+The multiplier applies once to the entire user charge including cache reads and writes.
+Both the hold and settlement use the rate version recorded at reservation. Each is rounded
+up to the next microyuan when necessary. New requests use the new rate after approval.
+The multiplier leaves procurement, channel capacity, cost caps and prior charges unchanged.
+
+**Cost estimate** displays the wallet debit, the selected plan's share of revenue and the
+supplier cost. At CNY 9 and 70 per million tokens the example chat costs the platform CNY 0.0265.
+The minimum price for the selected plan excludes overhead, cache rates and promotions.
 The [model gateway](#model-gateway) creates metered test requests after a model is published.
 
 The service checks both UTC cost caps and the channel concurrency limit before dispatch. It
@@ -285,10 +289,142 @@ Simulated jobs return usage and charges without media files, upstream IDs or pro
 
 The [managed routes](../src/operations/managed.ts) are provisioned once and keep approved changes
 across restarts. The service binds credentials and endpoints. The editor can change prices,
-limits and availability. Astra uses 300,000 tokens of context and the [Panshi standard price](https://panshiapi.com/pricing/)
-converted at CNY 7.2 per USD and CNY 39 per 3,000 credits. Its purchase costs use Panshi's
-published low-end estimate. The upstream streams Responses. JSON callers receive the final event's
+limits and availability. Astra has a 300,000-token context window. Per million tokens, its base prices
+are CNY 57.60 for regular input, 288 for output, 2.88 for cache reads and 72 for writes.
+At 0.08x the effective prices are CNY 4.608, 23.04, 0.2304 and 5.76 respectively.
+The configured purchase prices are estimates. The upstream streams Responses. JSON callers receive the final event's
 response, with the same single settlement.
+
+For managed Responses, the gateway estimates the input from the actual request including tool
+definitions, conversation history and image parts. It reduces the output token limit to fit the available
+balance, reserving within the same transaction. The provider budget retains its separate byte bound.
+The hold is temporary. The terminal event follows settlement using the upstream's reported usage.
+For example, 23,584 uncached input tokens and 12 output tokens cost CNY 1.361895 at 1x
+or CNY 0.108952 at 0.08x. A greeting with 36 input and 22 output tokens costs CNY 0.000673
+at 0.08x. Actual token counts vary.
+The desktop and member page use wallet value in CNY. Each microyuan is CNY 0.000001.
+Top-up purchase prices can differ from their model allowance. Neither a new
+subscription price nor supplier costs can reprice past usage.
+For a standalone greeting the desktop sends Astra only the greeting and a brief reply instruction,
+with no tools and at most 128 output tokens. Attachments, tool results and task instructions retain
+the normal context. The next task still has the session history. For platform models the desktop
+disables Claude Code's nonessential requests, including automatic session naming. With the
+default small-model setting, Kettu also skips automatic titles on these routes so they never
+silently fall back to a second billable response.
+
+The desktop uses the member's receipts in integer microyuan, including for amounts below one cent.
+The profile returns `wallet.availableMicroCny` and `wallet.heldMicroCny`. The local listener records request IDs
+by session and start time. It sends only those IDs to `POST /v1/receipts`, which filters by account.
+The turn total counts settled charges in `chargedMicroCny`. Each entry shows the hold in `reservedMicroCny` and the released amount separately.
+Unconfirmed charges stay unconfirmed when receipts are unavailable.
+
+### Image models
+
+The built-in `generate_image` tool lists ready live image models from `GET /v1/models`.
+Their `image_capabilities` describe the allowed combinations. Choose a public `model` ID, or omit
+it to use `gpt-image-2.6-flare` when available. The desktop selects a sole alternative when Flare
+is absent and requires an explicit choice when multiple alternatives are available. Images stay
+out of the chat model list. Text-to-image requests send only the prompt, model and image settings.
+Editing also sends the selected image bytes and optional mask.
+
+For generation, `POST /v1/tools/image` returns image bytes and
+`POST /v1/images/generations` returns a JSON object with `created` and `data[0].b64_json`.
+Send `X-Model-Version` from the catalog and a unique `Idempotency-Key` for each intended generation or edit.
+Repeating a key across the image endpoints returns a conflict without a second charge. Responses include
+`X-Request-Id` and `X-Charged-Micro-Cny`. The tool saves a new file in the working folder and
+returns the operation (`generate` or `edit`), path, dimensions, byte count, media type, model and receipt.
+
+```json
+{
+  "model": "gpt-image-2.6-flare",
+  "prompt": "Morning mist over a quiet lake",
+  "size": "1536x1024",
+  "quality": "high",
+  "background": "opaque",
+  "output_format": "png",
+  "n": 1
+}
+```
+
+Each request produces one output image. Use PNG or WebP for a transparent background.
+JPEG and WebP accept `output_compression` from 0 through 100 when the model supports it.
+The legacy boolean `transparent_background` still works. Conflicting values and unsupported
+options fail before reservation. The initial Flare rate is CNY 0.04 per image with a
+CNY 1.30 budget estimate. Check both in **Model routing** against the provider agreement.
+When Astra calls the tool, the turn total includes the image charge and the separate text
+requests that select the tool and describe its result. Each model uses its own multiplier.
+
+#### Edit an existing image
+
+When `image_capabilities.edits` is true, the same tool accepts 1-based image numbers from the
+current user message. Put the source first, followed by optional references. A single number
+also works. In this example the second attachment is the mask and the third is a style reference.
+
+```json
+{
+  "model": "gpt-image-2.6-flare",
+  "prompt": "Make the ball cobalt blue and keep the original lighting.",
+  "image": [1, 3],
+  "mask": 2,
+  "output_format": "png"
+}
+```
+
+The desktop resolves these numbers and posts to `/v1/tools/image/edit` with `X-Image-Model`
+matching the body and its dedicated image grant. This route returns image bytes. A gateway
+client can instead send `POST /v1/images/edits` as multipart form data with `image` or repeated
+`image[]` files, an optional `mask` file and the scalar options above. The response uses
+`data[0].b64_json`. Both routes also accept JSON with an `images` array and optional `mask`,
+each reference an object containing only `image_url` with an inline base64 image data URI.
+Remote URLs, paths and file IDs are rejected.
+
+Send up to 16 PNG, JPEG or WebP images, with a total of at most 16 MiB including the mask.
+The mask must be a PNG under 4 MiB with an alpha channel and the first image's dimensions.
+Transparent pixels identify the area to edit. For multiple selections on one picture, the board
+combines them into a single mask. When areas have separate instructions, their individual
+guides help the chat model describe each change. Pass only the combined mask to the image model.
+
+The image provider can change pixels outside the mask. For a matched board edit, Kettu
+previews the selected areas over the original version.
+If the proportions differ, it offers to add the full result as a separate image.
+
+#### Configure an image provider
+
+To add an OpenAI Images compatible vendor, set `KETTU_OPS_IMAGE_MODELS_FILE` on the gateway to
+a private JSON file outside the repository, then restart it. The following is an illustrative
+configuration. The first value of each capabilities list is the default.
+
+```json
+[
+  {
+    "model": "studio-image",
+    "name": "Studio Image",
+    "provider": "Studio",
+    "channel": "studio",
+    "adapter": "openai-images",
+    "endpoint": "https://images.example.test/v1/images/generations",
+    "upstream": "vendor/photo",
+    "keyFile": "/run/secrets/studio",
+    "priceMicroCny": 31928,
+    "microCny": 1234,
+    "capabilities": {
+      "sizes": ["auto", "1024x1024"],
+      "qualities": ["low"],
+      "formats": ["png"],
+      "backgrounds": ["opaque"],
+      "compression": false
+    }
+  }
+]
+```
+
+The example charges CNY 0.031928 per image (`priceMicroCny`) and budgets CNY 0.001234 (`microCny`). These values seed new
+models only. Use the review flow for later price changes. Give each vendor a separate channel.
+Set `capabilities.edits` to true only for an endpoint ending in `/images/generations` whose
+provider accepts multipart requests at the sibling `/images/edits` endpoint. Omitting this flag
+keeps the model generation-only. The adapter accepts inline image data only. For a different
+wire protocol, implement
+[`ImageAdapter`](../src/operations/image.ts) and select it in the managed route loader.
 
 DeepSeek pricing follows the [speech price list](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/#speech-pricing).
 The session tool `synthesize_speech` sends text to `POST /v1/tools/tts` and saves a new WAV file.
@@ -309,14 +445,30 @@ Never put keys in source, client configuration, logs or a shared shell history.
 | OpenAI Responses        | `KETTU_OPS_RESPONSES_URL` | `KETTU_OPS_RESPONSES_KEY` | `KETTU_OPS_RESPONSES_MODEL` |
 
 The test server publishes route versions and the approved user list to PostgreSQL. The local service
-uses `KETTU_OPS_GATEWAY_ORIGIN` to forward model and speech requests to the test service. Only the
-test service needs upstream keys.
+uses `KETTU_OPS_GATEWAY_ORIGIN` to forward model and speech requests to the test service. It forwards
+image requests too unless the selected model has a local route. With a local Flare key it connects
+to CentOS ImageGen itself, using the same approved route, catalog and ledger. Only the service calls the
+CentOS endpoints `https://api.centos.hk/v1/images/generations` and `/v1/images/edits` with the credential from
+`KETTU_OPS_CENTOS_KEY_FILE`.
 
 Set `KETTU_OPS_LIVE_USERS` to a comma-separated list of approved member IDs on the service.
 Other users cannot use a live channel. First review the rate, output cap and UTC budget against the
 actual provider contract. The budget uses configured cost estimates. Set an independent cap at the
 provider. Only explicitly submitted content goes to that provider. Model failures never trigger an
 automatic retry or a switch to another provider.
+
+## Upgrading a legacy test ledger
+
+Stop every service connected to the same database and take a backup before switching versions.
+For an existing ledger with 13-microyuan units, run the new build once with
+`bun --env-file=tools/operations/local.env out/operations/service.mjs migrate-wallet`.
+The command checks reconciliation, converts balances, entries, holds, product allowances,
+user rates and review amounts in one transaction, and records the unit in the database.
+Existing charges retain their CNY value. Procurement, routing budgets and payment cents
+stay unchanged. Repeating the command does not multiply a balance twice.
+Check the report before restarting both services with the new build. Refresh open admin
+and member pages. The daily report now exports net model debits in `net_charged_cny`.
+Older snapshots are converted during restore into an empty schema.
 
 ## Backup and restore
 

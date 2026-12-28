@@ -1241,6 +1241,13 @@
     },
     "groups": {
       "storage": "Cloud storage"
+    },
+    "wallet": {
+      "name": "Model balance",
+      "description": "The available balance excludes pending holds.",
+      "keywords": "model balance CNY charges holds",
+      "available": "Available {{amount}}",
+      "held": "Held {{amount}}"
     }
   },
   "browser": {

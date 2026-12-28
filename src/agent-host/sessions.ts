@@ -823,6 +823,7 @@ import type {
 } from './usage/antigravity-subagents'
 import { priceFor } from './usage/model'
 import type { UnreadableEntries } from './unreadable'
+import { isPlatformProvider } from '@shared/providers'
 import { buildTurnUsage, recordRows, repriceTurnUsage } from './usage/record'
 import {
   type Live,
@@ -2712,6 +2713,16 @@ export class SessionManager {
   runningTurn(sessionId: string): object | null {
     const turn = this.live.get(sessionId)?.turn
     return turn && !turn.ended ? turn : null
+  }
+
+  async inputPictures(sessionId: string, indices: readonly number[]) {
+    const live = this.live.get(sessionId)
+    if (!live || !this.isDirectUserSessionTurn(sessionId)) return null
+    return this.drawings.inputs(
+      live,
+      indices,
+      async (hash) => (await this.storedBlob(sessionId, hash))?.data ?? null,
+    )
   }
 
   canPublishMedia(sessionId: string): boolean {
@@ -11522,6 +11533,7 @@ export class SessionManager {
     if (record.provider && this.deps.agentProviders) {
       // 纯静态直连参数装配：无动态网关租约，不干扰任何运行中的会话或后台上下文读取。
       const prepared = await this.deps.agentProviders.prepareSessionLaunch({
+        sessionId,
         agentId: record.agentId,
         providerId: record.provider.providerId,
         model: record.provider.model,
@@ -11891,6 +11903,7 @@ export class SessionManager {
       matched.provider.models[0]?.id ||
       ''
     return agentProviders.prepareSessionLaunch({
+      sessionId: record.id,
       agentId: record.agentId,
       providerId: matched.provider.id,
       model,
@@ -33002,9 +33015,28 @@ export class SessionManager {
       model: usageModel,
     })
     const turnUsage = buildTurnUsage(previewRows, { subscription })
+    const managed = live.record.provider && isPlatformProvider(live.record.provider.providerId)
+    if (managed && turnUsage) turnUsage.receipts = null
     const archivingAfterTurn = live.archiveAfterTurn !== null
     const turnEntryId = this.finishTurn(live, turn, stopReason, turnUsage)
     const waitingTurnEndId = !turnEntryId ? turn.waitingTurnEndId : null
+    const receiptEntryId = turnEntryId ?? waitingTurnEndId
+    if (managed && turnUsage && receiptEntryId) {
+      void this.deps.agentProviders?.platformModels
+        ?.receipts(live.id, turn.startedAt, now)
+        .then((receipts) => {
+          if (!receipts || this.stopped || this.live.get(live.id) !== live) return
+          const entry = live.thread.byId[receiptEntryId]
+          if (entry?.kind !== 'turn_end' || !entry.usage) return
+          this.emit(live, [
+            {
+              op: 'entry.update',
+              id: receiptEntryId,
+              changes: { usage: { ...entry.usage, receipts } },
+            },
+          ])
+        })
+    }
     if (waitingTurnEndId && turnUsage && live.thread.byId[waitingTurnEndId]?.kind === 'turn_end') {
       this.emit(live, [{ op: 'entry.update', id: waitingTurnEndId, changes: { usage: turnUsage } }])
     }

@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { upgradeWallet } from './wallet-migration'
 import { Database, check, object } from './database'
 
 export async function reconcile(db: Database) {
@@ -78,6 +79,17 @@ export async function snapshot(db: Database, directory: string) {
   return { file, report: saved.report }
 }
 
+export async function migrateWallet(db: Database) {
+  return db.transaction(async () => {
+    await db.initialize(false)
+    check(!(await reconcile(db)).differences, 'invalid')
+    await upgradeWallet(db)
+    const report = await reconcile(db)
+    check(!report.differences, 'invalid')
+    return { report }
+  })
+}
+
 export async function restore(db: Database, file: string) {
   const rows = object(JSON.parse(await readFile(file, 'utf8')))
   return db.transaction(async () => {
@@ -104,10 +116,15 @@ export async function restore(db: Database, file: string) {
           ' FROM jsonb_populate_recordset(NULL::' +
           table +
           ',?::text::jsonb)',
-        JSON.stringify(rows[table]),
+        JSON.stringify(
+          table === 'rates'
+            ? rows[table].map((rate) => ({ multiplier: 1, ...object(rate) }))
+            : rows[table],
+        ),
       )
     }
     await db.run("DELETE FROM config WHERE name LIKE 'parent:%' OR name LIKE 'live:%'")
+    await upgradeWallet(db)
     const report = await reconcile(db)
     check(!report.differences, 'invalid')
     return { report }

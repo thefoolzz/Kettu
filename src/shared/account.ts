@@ -1,6 +1,7 @@
 // The Kettu account a client signs in to for the project's cloud services. Signing in is optional:
 // everything else works without it.
 
+import type { ModelWallet } from './model-billing'
 import type { RelayGroup } from './remote/relay'
 
 /** Why the client is signed out although nobody signed it out here. */
@@ -78,6 +79,7 @@ export type AccountStatus =
       usage: AccountUsage | null
       /** The points the account has to spend; null until read or from a service without them. */
       points: number | null
+      wallet?: ModelWallet
       /** The account page on the website, in the app's language. */
       manageUrl: string
       /** The website's points page, in the app's language. */

@@ -13,6 +13,7 @@ import {
   AccountRow,
   DeviceUsage,
   PointsBalance,
+  WalletBalance,
   StorageUsage,
   SubscriptionState,
 } from './account-section'
@@ -66,7 +67,20 @@ export function useAccountSection(): SectionDef {
     )
   }
   const points = signedIn?.points
-  if (signedIn && points != null) {
+  const wallet = signedIn?.wallet
+  if (wallet) {
+    rows.push({
+      id: 'points',
+      setting: 'account.points',
+      item: {
+        name: t('account.wallet.name'),
+        description: t('account.wallet.description'),
+        keywords: t('account.wallet.keywords'),
+      },
+      group: card,
+      render: () => <WalletBalance wallet={wallet} />,
+    })
+  } else if (signedIn && points != null) {
     rows.push({
       id: 'points',
       setting: 'account.points',

@@ -290,6 +290,10 @@
       "group": "memory",
       "permission": "memory"
     },
+    "generate_image": {
+      "group": "artifacts",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
+    },
     "get_bot": {
       "group": "bots",
       "permission": "bots.manage"

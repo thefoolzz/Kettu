@@ -1238,6 +1238,13 @@
     },
     "groups": {
       "storage": "云端存储"
+    },
+    "wallet": {
+      "name": "模型余额",
+      "description": "可用余额已减去预占金额。",
+      "keywords": "模型 余额 费用 人民币 预占",
+      "available": "可用 {{amount}}",
+      "held": "预占 {{amount}}"
     }
   },
   "browser": {

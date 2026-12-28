@@ -18,6 +18,8 @@ import {
   AlertDialogTitle,
 } from '@renderer/components/ui/alert-dialog'
 import { ProtectedSurface } from '@renderer/components/ui/protected-surface'
+import { modelMoney } from '@renderer/lib/model-money'
+import type { ModelWallet } from '@shared/model-billing'
 import { storageBytes } from '@renderer/lib/format'
 import { errorMessage } from '@renderer/lib/host'
 import { isHosted, isWeb } from '@renderer/lib/platform'
@@ -327,6 +329,16 @@ export function StorageUsage({ plan, usage }: { plan: AccountPlan; usage: Accoun
       text={text}
       label={t('account.storage.name')}
     />
+  )
+}
+
+export function WalletBalance({ wallet }: { wallet: ModelWallet }) {
+  const { t } = useTranslation('settings')
+  return (
+    <div className="flex flex-wrap justify-end gap-2 tabular-nums">
+      <Pill>{t('account.wallet.available', { amount: modelMoney(wallet.availableMicroCny) })}</Pill>
+      <Pill>{t('account.wallet.held', { amount: modelMoney(wallet.heldMicroCny) })}</Pill>
+    </div>
   )
 }
 

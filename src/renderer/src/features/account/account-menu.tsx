@@ -13,6 +13,7 @@ import {
 import type { IconSvgElement } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import type { AccountStatus } from '@shared/account'
+import { modelMoney } from '@renderer/lib/model-money'
 import { accountValues, UNLIMITED, type UsageValue } from '@shared/account-usage'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { ProfileMenu } from '@renderer/components/affect/profile-menu'
@@ -240,7 +241,8 @@ function useUsageItems(
     say: (label: string) => string | undefined,
     amount: AccountEntry['amount'],
   ): AccountEntry => {
-    const label = ts(`account.${id}.name`)
+    const label =
+      id === 'points' && status.wallet ? ts('account.wallet.name') : ts(`account.${id}.name`)
     return {
       id,
       label,
@@ -276,7 +278,11 @@ function useUsageItems(
             : t('account.usedOf', { label, used: value.used, limit: value.limit }),
       value,
     )
-  const balance = points === null ? null : t('account.points', { points })
+  const balance = status.wallet
+    ? modelMoney(status.wallet.availableMicroCny)
+    : points === null
+      ? null
+      : t('account.points', { points })
   return [
     usageRow('devices', LaptopPhoneSyncIcon, devices),
     usageRow('storage', CloudIcon, storage),

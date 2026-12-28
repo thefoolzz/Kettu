@@ -9,6 +9,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@renderer/components/ui
 import { useTokenUnit } from '@renderer/hooks/use-token-unit'
 import { exactCount, percent, tokens } from '@renderer/lib/format'
 import type { ThemedTrigger } from '@renderer/features/theme-components/active'
+import { isTurnReceipts } from '@shared/turn-receipts'
+import { CallReceipts } from './turn-receipts'
+import { useReceiptTotal } from './receipt-total'
 import { formatDisplayedCost, useTurnCost, useTurnSubscription } from './turn-cost'
 
 /** Compact cost or token trigger beside a reply's timestamp, opening the per-model breakdown. */
@@ -74,6 +77,7 @@ export function TurnUsageBreakdown({
   const { t } = useTranslation('session')
   const tokenUnit = useTokenUnit()
   const totals = summarizeTurnUsage(usage)
+  const actual = useReceiptTotal(usage.receipts)
   const hasCost = usage.costUsd !== null
   const multiModel = usage.models.length > 1
 
@@ -89,11 +93,19 @@ export function TurnUsageBreakdown({
           )}
           <span
             className={
-              hasCost ? 'ks-turn-usage__total-cost tabular' : 'ks-turn-usage__unpriced tabular'
+              actual || hasCost
+                ? 'ks-turn-usage__total-cost tabular'
+                : 'ks-turn-usage__unpriced tabular'
             }
-            title={hasCost ? formatDisplayedCost(usage.costUsd!, subscription, true) : undefined}
+            title={
+              actual ??
+              (hasCost ? formatDisplayedCost(usage.costUsd!, subscription, true) : undefined)
+            }
           >
-            {hasCost ? formatDisplayedCost(usage.costUsd!, subscription) : t('turnUsage.noPrice')}
+            {actual ??
+              (hasCost
+                ? formatDisplayedCost(usage.costUsd!, subscription)
+                : t('turnUsage.noPrice'))}
           </span>
         </div>
         <div className="ks-turn-usage__summary">
@@ -118,16 +130,31 @@ export function TurnUsageBreakdown({
       </div>
 
       <div className="ks-turn-usage__models">
+        {isTurnReceipts(usage.receipts) && <CallReceipts receipts={usage.receipts} />}
         {usage.models.map((model, index) => (
           <ModelBreakdownSection
             key={`${model.model || 'unknown'}-${index}`}
             model={model}
             subscription={subscription}
+            billed={usage.receipts !== undefined}
           />
         ))}
       </div>
 
-      {(subscription && hasCost) || usage.partialCost || !hasCost ? (
+      {usage.receipts !== undefined ? (
+        <div className="ks-turn-usage__foot">
+          <p className="ks-turn-usage__note">
+            <Icon icon={InformationCircleIcon} size={13} />
+            <span>
+              {t(
+                isTurnReceipts(usage.receipts)
+                  ? 'turnUsage.receiptNote'
+                  : 'turnUsage.missingReceipt',
+              )}
+            </span>
+          </p>
+        </div>
+      ) : (subscription && hasCost) || usage.partialCost || !hasCost ? (
         <div className="ks-turn-usage__foot">
           {subscription && hasCost && (
             <p className="ks-turn-usage__note" data-testid="turn-usage-subscription-note">
@@ -154,9 +181,11 @@ export function TurnUsageBreakdown({
 }
 
 function ModelBreakdownSection({
+  billed,
   model,
   subscription,
 }: {
+  billed: boolean
   model: TurnModelUsage
   subscription: boolean
 }) {
@@ -180,10 +209,16 @@ function ModelBreakdownSection({
             hasCost ? 'ks-turn-usage__model-cost tabular' : 'ks-turn-usage__model-unpriced tabular'
           }
           title={
-            hasCost ? formatDisplayedCost(model.costUsd!, subscription, true) : exactCount(total)
+            !billed && hasCost
+              ? formatDisplayedCost(model.costUsd!, subscription, true)
+              : exactCount(total)
           }
         >
-          {hasCost ? formatDisplayedCost(model.costUsd!, subscription) : t('turnUsage.noPrice')}
+          {billed
+            ? t('turnUsage.tokensShort', { tokens: exactCount(total) })
+            : hasCost
+              ? formatDisplayedCost(model.costUsd!, subscription)
+              : t('turnUsage.noPrice')}
         </span>
       </div>
       <dl className="ks-turn-usage__rows tabular">

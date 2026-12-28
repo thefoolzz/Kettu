@@ -37,6 +37,7 @@ services:
       - operator
       - panshi
       - deepseek
+      - centos
     environment:
       KETTU_OPS_LIVE_USERS: ${KETTU_OPS_LIVE_USERS:-}
     ports:
@@ -62,6 +63,8 @@ secrets:
     file: ./secrets/panshi
   deepseek:
     file: ./secrets/deepseek
+  centos:
+    file: ./secrets/centos
   postgres:
     file: ./secrets/postgres
   operator:

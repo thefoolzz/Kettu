@@ -1,7 +1,12 @@
 import { useTranslation } from 'react-i18next'
+import { useReceiptTotal } from './receipt-total'
 import { isTurnUsageDisplay } from '@shared/settings'
 import type { AgentId, TurnUsage } from '@shared/thread'
-import { formatTurnUsageTrigger, isSubscriptionAccount } from '@shared/turn-usage'
+import {
+  formatTurnUsageTrigger,
+  isSubscriptionAccount,
+  summarizeTurnUsage,
+} from '@shared/turn-usage'
 import { useTokenUnit } from '@renderer/hooks/use-token-unit'
 import { exactCount, exactTurnCost, tokens, turnCost } from '@renderer/lib/format'
 import { agentsOn, useAgentsStore } from '@renderer/stores/agents'
@@ -44,6 +49,20 @@ export function useTurnCost(
     return isTurnUsageDisplay(raw) ? raw : 'cost'
   })
   const subscription = useTurnSubscription(usage, agentId, hostId)
+  const actual = useReceiptTotal(usage?.receipts)
+  if (actual && usage) {
+    const total = summarizeTurnUsage(usage).totalTokens
+    const tokenLabel = t('turnUsage.tokensShort', { tokens: tokens(total, tokenUnit) })
+    return {
+      text:
+        display === 'tokens'
+          ? tokenLabel
+          : display === 'both'
+            ? tokenLabel + ' · ' + actual
+            : actual,
+      title: t('turnUsage.billed', { total: actual }),
+    }
+  }
   return formatTurnUsageTrigger({
     usage,
     display,

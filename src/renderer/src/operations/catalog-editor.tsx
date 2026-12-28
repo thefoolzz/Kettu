@@ -1,3 +1,6 @@
+import { MAX_SALE_RATE, MICRO_CNY_PER_YUAN } from '@shared/model-billing'
+import { charge } from '@shared/operations-routing'
+import { modelMoney } from '@renderer/lib/model-money'
 import { ChannelChanges, ModelChanges } from './catalog-compare'
 import {
   typeOf,
@@ -10,6 +13,7 @@ import {
 import { useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import {
+  MAX_RATE_MULTIPLIER,
   isTextModel,
   mediaLimits,
   type CatalogRate,
@@ -57,8 +61,8 @@ type Props = {
 }
 
 export function CatalogEditor({ draft, products, submit, close, pause }: Props) {
-  const { t, word, points } = useWords()
-  const { unit, modelName, channelName } = useRates()
+  const { t, word } = useWords()
+  const { unit, price, modelName, channelName } = useRates()
   const {
     channel,
     channels: initialChannels,
@@ -640,13 +644,32 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
                     <TokenRates kind="salePrice" value={r} set={set} />
                   ) : (
                     <Quantity
-                      title={t('salePrice') + ' · ' + t('pointUnit') + ' / ' + unit(r.protocol)}
+                      title={t('basePrice') + ' · ¥ / ' + unit(r.protocol)}
                       value={r.output}
-                      scale={1000}
-                      decimal
-                      set={(output) => set({ output })}
+                      max={MAX_SALE_RATE}
+                      scale={MICRO_CNY_PER_YUAN}
+                      set={(v) => set({ output: v })}
                     />
                   )}
+                  <section className="grid min-w-0 gap-2 rounded-xl border border-default p-3">
+                    <Quantity
+                      title={t('multiplier')}
+                      min={1}
+                      max={MAX_RATE_MULTIPLIER * 1_000_000}
+                      scale={1_000_000}
+                      value={(r.multiplier ?? 1) * 1_000_000}
+                      set={(v) => set({ multiplier: v / 1_000_000 })}
+                    />
+                    <p className="text-hint text-(--text-secondary)">{t('multiplierHint')}</p>
+                    <p className="text-control font-medium tabular-nums" aria-live="polite">
+                      {t('salePrice')} ·{' '}
+                      {Number.isFinite(r.multiplier ?? 1) &&
+                      Number.isFinite(r.input) &&
+                      Number.isFinite(r.output)
+                        ? price(r)
+                        : '—'}
+                    </p>
+                  </section>
                   {pricingOnly && <TokenRates kind="procurement" value={r} set={set} />}
                   <details>
                     <summary className="focus-ring cursor-pointer py-2 text-control font-medium">
@@ -690,7 +713,10 @@ export function CatalogEditor({ draft, products, submit, close, pause }: Props) 
                       <p className="text-(--text-secondary)">{t('budgetHelp')}</p>
                       {!text && (
                         <p>
-                          {t('maxHold')} · {points(r.output * r.maxOutput)} {t('pointUnit')}
+                          {t('maxHold')} ·{' '}
+                          {modelMoney(
+                            charge(r, { input: 0, output: r.maxOutput, cached: 0, writes: 0 }),
+                          )}
                         </p>
                       )}
                       {pricingOnly && (

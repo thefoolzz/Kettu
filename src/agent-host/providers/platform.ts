@@ -4,6 +4,7 @@ import { isPlatformProvider, type ModelProvider, type ProviderModel } from '@sha
 import type { AgentId } from '@shared/thread'
 import { t } from '../i18n'
 import type { ProviderLibraryPort } from './port'
+import { turnReceipts } from './turn-receipts'
 
 const protocols = new Map<AgentId, string>([
   ['claude-code', 'anthropic'],
@@ -72,6 +73,15 @@ export class PlatformProviders {
     this.keys.clear()
     this.list = catalog ? providers(catalog, this.keys) : []
     return [...protocols.keys()]
+  }
+
+  receipts(sessionId: string, from: number, through: number) {
+    return turnReceipts(this.catalog, sessionId, from, through)
+  }
+
+  image() {
+    if (!this.catalog?.image) return null
+    return { origin: this.catalog.origin, ...this.catalog.image }
   }
 
   speech() {

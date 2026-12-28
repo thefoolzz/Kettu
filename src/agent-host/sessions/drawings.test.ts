@@ -324,3 +324,45 @@ describe('a picture given as a web address', () => {
     expect(logged).toEqual([])
   })
 })
+describe('image inputs of a user turn', () => {
+  it('uses only the active user entry, including sent images, and discards reads after steering', async () => {
+    const live = session()
+    const content = [
+      {
+        type: 'ref',
+        ref: {
+          kind: 'image',
+          mimeType: 'image/png',
+          data: Buffer.from('first').toString('base64'),
+        },
+      },
+      {
+        type: 'ref',
+        ref: {
+          kind: 'attachment',
+          attachment: { sent: 'linked', type: 'image', blob: 'unrelated' },
+        },
+      },
+      {
+        type: 'ref',
+        ref: { kind: 'attachment', attachment: { sent: 'image', type: 'image', blob: 'second' } },
+      },
+    ]
+    live.turn!.entryId = 'current'
+    live.thread.byId.current = { kind: 'user', id: 'current', content } as ThreadEntry
+    live.thread.byId.old = { kind: 'user', id: 'old', content } as ThreadEntry
+    const read = async (key: string) => Buffer.from(key)
+    expect((await drawings.inputs(live, [2, 1], read))?.map((b) => b.toString())).toEqual([
+      'second',
+      'first',
+    ])
+    expect(await drawings.inputs(live, [3], read)).toBeNull()
+    expect(
+      await drawings.inputs(live, [2], async (key) => {
+        live.turn!.entryId = 'next'
+        return read(key)
+      }),
+    ).toBeNull()
+    expect(await drawings.inputs(live, [1], read)).toBeNull()
+  })
+})

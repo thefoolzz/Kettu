@@ -3,6 +3,7 @@ import {
   isWorkflowStepSystemPromptTitle,
   workflowStepFallbackTitle,
 } from '@shared/workflow-step-title'
+import { isPlatformProvider } from '@shared/providers'
 import { DEFAULT_SETTINGS } from '@shared/settings'
 import {
   threadEntries,
@@ -129,6 +130,16 @@ export class SessionTitles {
         : runtime.init.capabilities.ownTitles
       if (ownTitles !== null) {
         if (!ownTitlesFor) live.titlePrompt = null
+        return
+      }
+      // The platform has no separate small model. Falling back to the chat model
+      // here would silently start a second paid request for the session name.
+      if (
+        live.record.provider &&
+        isPlatformProvider(live.record.provider.providerId) &&
+        this.host.deps.settings().lightModel.mode === 'small'
+      ) {
+        live.titlePrompt = null
         return
       }
       const { value: title } = await this.host.runLightTask({

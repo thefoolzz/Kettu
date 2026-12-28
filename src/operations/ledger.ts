@@ -36,34 +36,24 @@ export class Ledger {
     this.db = db
     this.checkout = checkout
   }
-  async member(user: string): Promise<Member> {
-    const db = this.db
-    const row = await db.get<Pick<Member, 'id' | 'email' | 'locked' | 'created'>>(
-      'SELECT id,email,locked,created FROM members WHERE id=?',
+  member(user: string): Promise<Member> {
+    return this.db.get<Member>(
+      `SELECT m.id,m.email,m.locked,m.created,p.*,b.*,
+        EXISTS(SELECT 1 FROM config WHERE name='spendPack:'||m.id AND value='yes') AS "spendPack"
+      FROM members m CROSS JOIN LATERAL (
+        SELECT COALESCE(MAX(ends),0) "memberUntil",COALESCE(MIN(ends),0) "cycleEnd"
+        FROM periods WHERE "user"=m.id AND ends>?
+      ) p CROSS JOIN LATERAL (
+        SELECT COALESCE(SUM(remaining) FILTER (WHERE kind='monthly'),0) monthly,
+          COALESCE(SUM(remaining) FILTER (WHERE kind='pack'),0) pack,
+          COALESCE(SUM(remaining-held) FILTER (WHERE kind='pack'),0) "packAvailable",
+          COALESCE(SUM(remaining) FILTER (WHERE kind='bonus'),0) bonus,
+          COALESCE(SUM(held),0) held, COALESCE(SUM(remaining-held),0) available
+        FROM batches WHERE "user"=m.id
+      ) b WHERE m.id=?`,
+      this.db.now(),
       user,
     )
-    const periods = await db.get<{ memberUntil: number; cycleEnd: number }>(
-      'SELECT COALESCE(MAX(ends),0) "memberUntil",COALESCE(MIN(ends),0) "cycleEnd" FROM periods WHERE "user"=? AND ends>?',
-      user,
-      db.now(),
-    )
-    const totals = await db.get<
-      Pick<Member, 'monthly' | 'pack' | 'packAvailable' | 'bonus' | 'held' | 'available'>
-    >(
-      `
-      SELECT COALESCE(SUM(CASE WHEN kind='monthly' THEN remaining ELSE 0 END),0) monthly,
-      COALESCE(SUM(CASE WHEN kind='pack' THEN remaining ELSE 0 END),0) pack,
-      COALESCE(SUM(CASE WHEN kind='pack' THEN remaining-held ELSE 0 END),0) "packAvailable",
-      COALESCE(SUM(CASE WHEN kind='bonus' THEN remaining ELSE 0 END),0) bonus,
-      COALESCE(SUM(held),0) held, COALESCE(SUM(remaining-held),0) available FROM batches WHERE "user"=?`,
-      user,
-    )
-    return {
-      ...row,
-      ...periods,
-      ...totals,
-      spendPack: (await db.config('spendPack:' + user)) === 'yes',
-    }
   }
   private async record(
     id: string,
@@ -73,30 +63,28 @@ export class Ledger {
     reserved: number,
   ) {
     const db = this.db
-    await db.run(
-      'UPDATE batches SET remaining=remaining+?,held=held+? WHERE id=?',
+    // The aggregate sees the pre-update snapshot. Apply this entry's change exactly once.
+    const result = await db.run(
+      `WITH changed AS (
+        UPDATE batches SET remaining=remaining+?,held=held+? WHERE id=?
+        RETURNING id,"user",source
+      ) INSERT INTO entries(id,"user",batch,source,ref,event,delta,reserved,balance,at)
+        SELECT ?,c."user",c.id,c.source,?,?,?,?,
+          (SELECT SUM(remaining-held) FROM batches WHERE "user"=c."user")+?::bigint-?::bigint,?
+        FROM changed c`,
       delta,
       reserved,
       id,
-    )
-    const b = await db.get<Batch>('SELECT * FROM batches WHERE id=?', id)
-    const balance = await db.number(
-      'SELECT SUM(remaining-held) FROM batches WHERE "user"=?',
-      b.user,
-    )
-    await db.run(
-      'INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?)',
       uid('E'),
-      b.user,
-      id,
-      b.source,
       ref,
       event,
       delta,
       reserved,
-      balance,
+      delta,
+      reserved,
       db.now(),
     )
+    check(result.changes === 1, 'missing', 404)
   }
   async issue(
     user: string,
@@ -373,6 +361,7 @@ export class Ledger {
     inputLimit: number,
     outputLimit: number,
     expectedVersion?: number,
+    responseEstimate?: number,
   ) {
     const db = this.db
     return db.transaction(async () => {
@@ -386,33 +375,43 @@ export class Ledger {
       int(outputLimit, 1, rate.maxOutput)
       if (isTextModel(rate.protocol)) int(inputLimit, 1, 2_000_000)
       else check(inputLimit === 0, 'protocol')
-      const amount = charge(
-        { ...rate, input: Math.max(rate.input, rate.cached, rate.write) },
-        { ...emptyMeter, input: inputLimit, output: outputLimit },
-      )
-      check(
-        !(await db.one(
-          'SELECT 1 FROM requests WHERE "user"=? AND "requestKey"=?',
-          user,
-          key(requestKey),
-        )),
-        'duplicate',
-        409,
-      )
-      check(
-        (await db.number(
-          `SELECT COUNT(*) FROM requests WHERE "user"=? AND state='reserved'`,
-          user,
-        )) < 3,
-        'concurrency',
-        429,
-      )
-      const spent = await db.number(
-        `SELECT SUM(CASE WHEN state IN ('reserved','uncertain') THEN "costLimit" ELSE cost END)
+      const holdRate = { ...rate, input: Math.max(rate.input, rate.cached, rate.write) }
+      const holdFor = (output: number) =>
+        charge(holdRate, { ...emptyMeter, input: responseEstimate ?? inputLimit, output })
+      if (responseEstimate !== undefined) {
+        check(rate.protocol === 'responses' && !rate.simulated, 'protocol')
+        int(responseEstimate, 1, 2_000_000)
+        // Fit the upstream ceiling to the same wallet snapshot that will fund the hold.
+        const available = member.available - (member.spendPack ? 0 : member.packAvailable)
+        let low = Math.min(16, outputLimit)
+        let high = outputLimit
+        if (holdFor(high) > available) {
+          while (low < high) {
+            const mid = Math.ceil((low + high) / 2)
+            if (holdFor(mid) <= available) low = mid
+            else high = mid - 1
+          }
+          outputLimit = low
+        }
+      }
+      const amount = holdFor(outputLimit)
+      const { duplicate, active, spent } = await db.get<{
+        duplicate: boolean
+        active: number
+        spent: number
+      }>(
+        `SELECT EXISTS(SELECT 1 FROM requests WHERE "user"=? AND "requestKey"=?) AS duplicate,
+          (SELECT COUNT(*) FROM requests WHERE "user"=? AND state='reserved') AS active,
+          COALESCE(SUM(CASE WHEN state IN ('reserved','uncertain') THEN "costLimit" ELSE cost END),0) AS spent
           FROM requests WHERE model=? AND (at>=? OR state IN ('reserved','uncertain'))`,
+        user,
+        key(requestKey),
+        user,
         model,
         Math.floor(db.now() / DAY) * DAY,
       )
+      check(!duplicate, 'duplicate', 409)
+      check(active < 3, 'concurrency', 429)
       const selection = await selectChannel(db, rate, inputLimit, outputLimit, rate.budget - spent)
       check(member.available >= amount, 'balance', 402)
       check(
@@ -451,7 +450,7 @@ export class Ledger {
       check(!needed, 'balance', 402)
       if (rate.simulated && !isTextModel(rate.protocol) && rate.protocol !== 'video')
         await this.resolve(id, emptyMeter, '')
-      return { id, rate, amount }
+      return { id, rate, amount, outputLimit }
     })
   }
   async settle(id: string, meter: Meter | null, reason = '', firstByte: number | null = null) {
@@ -516,7 +515,7 @@ export class Ledger {
   }
   async rate(r: CatalogRate) {
     await this.db.run(
-      `INSERT INTO rates(model,protocol,version,input,output,cached,write,"costIn","costOut","costCached","costWrite","maxOutput",budget,premium,enabled,simulated,"contextWindow") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO rates(model,protocol,version,input,output,cached,write,"costIn","costOut","costCached","costWrite","maxOutput",budget,premium,enabled,simulated,"contextWindow",multiplier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       r.model,
       r.protocol,
       r.version + 1,
@@ -534,6 +533,7 @@ export class Ledger {
       r.enabled,
       r.simulated,
       r.contextWindow ?? null,
+      r.multiplier ?? 1,
     )
     const config = r.routes ? r : await plan(this.db, r)
     if (config)

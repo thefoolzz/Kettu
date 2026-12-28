@@ -279,11 +279,17 @@ export class Access {
   ): Promise<Principal> {
     const db = this.db
     const row = await db.one<{ id: string; user: string }>(
-      `SELECT id,"user" FROM sessions WHERE hash=? AND expires>? AND scope=?
-       AND NOT EXISTS (SELECT 1 FROM desktop_clients WHERE id=sessions.id AND access_until<=?)`,
+      `SELECT s.id,s."user" FROM sessions s WHERE s.hash=? AND s.expires>? AND s.scope=?
+       AND NOT EXISTS (SELECT 1 FROM desktop_clients WHERE id=s.id AND access_until<=?)
+       AND (s.scope<>'gateway' OR EXISTS (
+         SELECT 1 FROM config c JOIN sessions parent ON parent.id=c.value
+         WHERE c.name='parent:'||s.id AND parent."user"=s."user"
+           AND parent.scope='member' AND parent.expires>?
+       ))`,
       hash(token),
       db.now(),
       scope,
+      db.now(),
       db.now(),
     )
     check(row, refusal, 401)
@@ -294,18 +300,6 @@ export class Access {
       )
       check(staff, 'unauthorized', 401)
       return { ...row, role: staff.role }
-    }
-    if (scope === 'gateway') {
-      check(
-        await db.one(
-          `SELECT 1 FROM sessions WHERE id=? AND "user"=? AND scope='member' AND expires>?`,
-          await db.config('parent:' + row.id),
-          row.user,
-          db.now(),
-        ),
-        'unauthorized',
-        401,
-      )
     }
     return { ...row, role: scope }
   }

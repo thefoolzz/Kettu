@@ -112,6 +112,47 @@ export class Drawings {
 
   constructor(private readonly host: DrawingsHost) {}
 
+  /** Resolve the same 1-based image order the user sent, never links or earlier prompts. */
+  async inputs(
+    live: Live,
+    indices: readonly number[],
+    read: (hash: string) => Promise<Uint8Array | null>,
+  ) {
+    const turn = live.turn
+    const id = turn?.entryId
+    const entry = id && live.thread.byId[id]
+    if (!turn || turn.ended || !entry || entry.kind !== 'user') return null
+    const refs: ({ data: string } | { blob: string | null })[] = []
+    for (const part of entry.content) {
+      if (part.type !== 'ref') continue
+      const { ref } = part
+      if (ref.kind === 'image') refs.push(ref)
+      if (
+        ref.kind === 'attachment' &&
+        ref.attachment.sent === 'image' &&
+        ref.attachment.type === 'image'
+      )
+        refs.push(ref.attachment)
+    }
+    const files: Buffer[] = []
+    for (const number of indices) {
+      const ref = refs[number - 1]
+      if (!ref) return null
+      const bytes =
+        'data' in ref ? Buffer.from(ref.data, 'base64') : ref.blob && (await read(ref.blob))
+      if (
+        !bytes ||
+        turn.ended ||
+        live.turn !== turn ||
+        turn.entryId !== id ||
+        !this.host.current(live)
+      )
+        return null
+      files.push(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes))
+    }
+    return files
+  }
+
   private get platform(): Platform {
     return this.host.deps().platform
   }

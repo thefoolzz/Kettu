@@ -2,7 +2,8 @@
 // picture in the result, some name a file or a web address, and some give an id to ask for the
 // picture with later. The host follows a call with these (agent-host/sessions/drawings.ts).
 
-import { displayMcpCallsOf, KETTU_SERVER, parseJsonToolInput } from './mcp-call'
+import { IMAGE_MODEL, IMAGE_TOOL_NAME } from './generated-image'
+import { displayMcpCallsOf, KETTU_SERVER, kettuGatewayCallOf, parseJsonToolInput } from './mcp-call'
 import { mediaKindOfName } from './media'
 import type { ToolEntry } from './thread'
 
@@ -69,10 +70,15 @@ interface NamedTool {
 /** The tool a call runs, by its title; null for one that is none of an MCP server's. */
 function namedTool(entry: Pick<ToolEntry, 'title' | 'rawInput'>): NamedTool | null {
   const args = parseJsonToolInput(entry.rawInput)
+  const gateway = kettuGatewayCallOf(entry.title, args)
+  if (gateway?.tool === IMAGE_TOOL_NAME)
+    return { server: KETTU_SERVER, tool: gateway.tool, args: gateway.arguments }
   const shown = displayMcpCallsOf(entry.title, entry.rawInput)
   if (shown) {
     const call = shown.calls.length === 1 ? shown.calls[0]! : null
-    if (!call?.direct || call.server === KETTU_SERVER) return null
+    if (!call?.direct) return null
+    if (call.server === KETTU_SERVER && (!shown.allowKettuLookup || call.tool !== IMAGE_TOOL_NAME))
+      return null
     return { server: call.server, tool: call.tool, args: shown.unwrappedArgs ?? args }
   }
   const title = entry.title.trim()
@@ -155,7 +161,7 @@ export function drawingCall(
   if (!certain && (prompt === undefined || words.some((word) => OTHER.test(word)))) return null
   const ratio = ratioOf(args)
   const count = COUNTS.map((name) => Number(args[name])).find((n) => Number.isInteger(n) && n > 1)
-  const model = textOf(args.model)
+  const model = textOf(args.model) ?? (named.server === KETTU_SERVER ? IMAGE_MODEL : undefined)
   return {
     certain,
     facts: {

@@ -309,6 +309,7 @@ Tabs, terminals, simulators, control of the desktop and SSH connections the scri
 | `check_plugin`               | a plugin does not change what plugins may do                                       |
 | `create_plugin`              | a plugin does not change what plugins may do                                       |
 | `escalate_work_request`      | it only does something for the agent of a session, in its own turn or conversation |
+| `generate_image`             | it only does something for the agent of a session, in its own turn or conversation |
 | `get_media_capabilities`     | it only does something for the agent of a session, in its own turn or conversation |
 | `get_media_publish_status`   | it only does something for the agent of a session, in its own turn or conversation |
 | `list_bot_channel_targets`   | it only does something for the agent of a session, in its own turn or conversation |

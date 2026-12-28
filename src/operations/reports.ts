@@ -44,7 +44,7 @@ export async function dailyReport(db: Database, staff: Staff, body: Record<strin
   )
   const date = (day: number) => new Date(day * DAY).toISOString().slice(0, 10)
   const lines = [
-    'date_utc,test_receipts_cny,test_refunds_cny,requests,settled,uncertain,net_points,simulated_cost_cny,live_cost_cny',
+    'date_utc,test_receipts_cny,test_refunds_cny,requests,settled,uncertain,net_charged_cny,simulated_cost_cny,live_cost_cny',
   ]
   for (let d = first; d <= today; d++) {
     const r = rows.find((row) => row.day === d)
@@ -56,7 +56,7 @@ export async function dailyReport(db: Database, staff: Staff, body: Record<strin
         r?.requests ?? 0,
         r?.settled ?? 0,
         r?.uncertain ?? 0,
-        ((r?.charged ?? 0) / 1000).toFixed(3),
+        ((r?.charged ?? 0) / 1_000_000).toFixed(6),
         ((r?.simulated ?? 0) / 1_000_000).toFixed(6),
         ((r?.live ?? 0) / 1_000_000).toFixed(6),
       ].join(','),

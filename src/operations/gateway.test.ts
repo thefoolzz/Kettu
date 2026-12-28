@@ -8,7 +8,7 @@ async function provider(protocol: Protocol, transport: typeof fetch) {
   const db = await testDatabase()
   const ledger = new Ledger(db)
   await db.run("INSERT INTO members VALUES('u','u@example.test','',0,?)", db.now())
-  await ledger.issue('u', 'grant', 'bonus', 500_000, null)
+  await ledger.issue('u', 'grant', 'bonus', 6_500_000, null)
   const gateway = new Gateway(
     ledger,
     { [protocol]: { secret: 'mock', model: 'upstream', endpoint: 'https://example.test/mock' } },
@@ -85,7 +85,7 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
       }
       const json = await gateway.run({ ...args, body })
       expect(json.result?.model).toBe('coder')
-      expect(json.charged).toBe(107)
+      expect(json.charged).toBe(1391)
       const events: string[] = []
       const run = await gateway.run({
         ...args,
@@ -107,6 +107,73 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
       await expect(
         gateway.run({ ...args, body: { ...body, previous_response_id: 'resp_test' } }),
       ).rejects.toThrow('invalid')
+    } finally {
+      await db.close()
+    }
+  })
+
+  it('settles a completed Responses stream without waiting for a connection close', async () => {
+    const response = { status: 'completed', usage: { input_tokens: 12, output_tokens: 5 } }
+    let cancelled = false
+    const { gateway, db, enable, args, ledger } = await provider('responses', async () => {
+      const event = JSON.stringify({ type: 'response.completed', response })
+      return new Response(
+        new ReadableStream(
+          {
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('data: ' + event + '\n\n'))
+            },
+            pull(controller) {
+              controller.error(new Error('Read past the terminal event'))
+            },
+            cancel() {
+              cancelled = true
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      )
+    })
+    try {
+      await enable()
+      const events: string[] = []
+      const run = await gateway.run({
+        ...args,
+        body: { model: 'coder', input: 'hello', stream: true, max_output_tokens: 100 },
+        send: async (event) => {
+          events.push(event.event!)
+        },
+      })
+      expect(events).toEqual(['response.completed'])
+      expect(cancelled).toBe(true)
+      expect(run.charged).toBeGreaterThan(0)
+      expect((await ledger.member('u')).held).toBe(0)
+    } finally {
+      await db.close()
+    }
+  })
+
+  it('settles valid usage before a tool caller disconnects on the terminal event', async () => {
+    const response = { status: 'completed', usage: { input_tokens: 12, output_tokens: 5 } }
+    const { gateway, db, enable, args, ledger } = await provider('responses', async () =>
+      stream([{ type: 'response.completed', response }]),
+    )
+    try {
+      await enable()
+      await expect(
+        gateway.run({
+          ...args,
+          body: { model: 'coder', input: 'hello', stream: true },
+          send: async () => {
+            throw new Error('client disconnected')
+          },
+        }),
+      ).rejects.toThrow()
+      expect(await db.one('SELECT state,charged FROM requests')).toEqual({
+        state: 'settled',
+        charged: 1443,
+      })
+      expect((await ledger.member('u')).held).toBe(0)
     } finally {
       await db.close()
     }
@@ -159,7 +226,7 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     await expect(gateway.run(args)).rejects.toThrow('liveDenied')
     expect(calls).toBe(0)
     await enable()
-    expect((await gateway.run(args)).charged).toBe(91)
+    expect((await gateway.run(args)).charged).toBe(1183)
     await expect(gateway.run(args)).rejects.toThrow('duplicate')
     expect(calls).toBe(1)
     expect(JSON.stringify(await db.all('SELECT * FROM requests'))).not.toContain('private')
@@ -199,14 +266,14 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     args.send = async (event) => {
       events.push(event.event!)
     }
-    expect((await gateway.run(args)).charged).toBe(102)
+    expect((await gateway.run(args)).charged).toBe(1326)
     expect(events).toEqual([
       'message_start',
       'content_block_delta',
       'message_delta',
       'message_stop',
     ])
-    expect((await ledger.member('u')).available).toBe(499898)
+    expect((await ledger.member('u')).available).toBe(6_498_674)
     await db.close()
   })
   it('requests the Chat usage trailer and counts cached input only once', async () => {
@@ -230,7 +297,7 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     await enable()
     args.body.stream = true
     args.send = async () => {}
-    expect((await gateway.run(args)).charged).toBe(64)
+    expect((await gateway.run(args)).charged).toBe(832)
     expect(await db.one('SELECT input,cached,output FROM requests')).toMatchObject({
       input: 10,
       cached: 4,
@@ -263,7 +330,7 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     )
     await enable()
     await expect(gateway.run(args)).rejects.toThrow('upstream')
-    expect((await ledger.member('u')).available).toBe(500000)
+    expect((await ledger.member('u')).available).toBe(6_500_000)
     reject = false
     const r = await gateway.run({ ...args, requestKey: 'second' })
     expect(

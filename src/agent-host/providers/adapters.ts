@@ -29,6 +29,7 @@ import { piClaudeTraits, piThinkingLevels } from '@shared/pi-levels'
 import type { Platform } from '@shared/platform'
 import {
   isLoopbackUrl,
+  isPlatformProvider,
   normalizeProtocolEndpointUrl,
   splitGeminiEndpoint,
   type ModelProvider,
@@ -823,6 +824,11 @@ export function buildSessionProviderLaunch(
       const claudeEnv: Record<string, string> = {
         ANTHROPIC_BASE_URL: baseUrl,
         ...authEnv,
+        // Claude Code also requests a session title independently of Kettu's title writer.
+        // On a metered platform route this would reserve a second full response.
+        ...(isPlatformProvider(input.provider.id) && {
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+        }),
         // Always set ANTHROPIC_CUSTOM_HEADERS (empty string when unused) so headers written by
         // external tools into ~/.claude/settings.json or shell env never leak into this session.
         ANTHROPIC_CUSTOM_HEADERS: encodedHeaders ?? '',

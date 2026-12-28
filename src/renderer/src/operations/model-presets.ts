@@ -24,30 +24,30 @@ export const placeholders = {
 // Illustrative rates in the same units as the ledger, independent of provider price lists.
 const textPrices = {
   chat: {
-    input: 1,
-    output: 2,
+    input: 13,
+    output: 26,
     cached: 0,
-    write: 1,
+    write: 13,
     costIn: 3,
     costOut: 12,
     costCached: 1,
     costWrite: 3,
   },
   responses: {
-    input: 2,
-    output: 9,
-    cached: 1,
-    write: 2,
+    input: 26,
+    output: 117,
+    cached: 13,
+    write: 26,
     costIn: 9,
     costOut: 70,
     costCached: 1,
     costWrite: 9,
   },
   messages: {
-    input: 3,
-    output: 14,
-    cached: 1,
-    write: 4,
+    input: 39,
+    output: 182,
+    cached: 13,
+    write: 52,
     costIn: 21,
     costOut: 105,
     costCached: 2,
@@ -55,10 +55,10 @@ const textPrices = {
   },
 }
 const mediaPrices = {
-  image: { maxOutput: 4, output: 30000, costOut: 300000 },
-  speech: { maxOutput: 2000, output: 15, costOut: 105 },
-  transcription: { maxOutput: 600, output: 80, costOut: 700 },
-  video: { maxOutput: 30, output: 80000, costOut: 700000 },
+  image: { maxOutput: 4, output: 390000, costOut: 300000 },
+  speech: { maxOutput: 2000, output: 195, costOut: 105 },
+  transcription: { maxOutput: 600, output: 1040, costOut: 700 },
+  video: { maxOutput: 30, output: 1040000, costOut: 700000 },
 }
 export function preset(protocol: ModelProtocol): CatalogRate {
   return {

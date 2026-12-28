@@ -76,6 +76,8 @@ import {
   withArguments,
   withTextFallback,
 } from '../tool-gateway'
+import { callImage, imageTools } from './image-tool'
+import { IMAGE_TOOL_NAME } from '@shared/generated-image'
 import { callSpeech, isSpeechTool, speechTools } from './speech-tools'
 import { MEDIA_NAMES, MEDIA_TOOLS, type MediaTools } from '../media-publishing/tools'
 import { isSettingsToolName, SETTINGS_TOOLS, type SettingsTools } from '../settings/tools'
@@ -278,6 +280,8 @@ export interface ArtifactServiceDeps extends ArtifactToolsDeps {
   extensions?: ExtensionTools
   /** Kettu's settings tools; without them the service lists none. */
   settings?: SettingsTools
+  image?: () => Parameters<typeof callImage>[0]
+  inputPictures?: Parameters<typeof callImage>[4]
   speech?: () => Parameters<typeof callSpeech>[0]
   publishing?: Pick<MediaTools, 'available' | 'call'>
   /** The Routine tools of the host's Routines; without them the service lists none. */
@@ -1266,7 +1270,7 @@ export class ArtifactService {
   // Claude's ToolSearch cannot discover tools behind call_kettu_tool.
   private extraCore(sessionId?: string) {
     if (sessionId && this.deps.sessions?.info?.(sessionId)?.agentId === 'claude-code')
-      return isSpeechTool
+      return (name: string) => name === IMAGE_TOOL_NAME || isSpeechTool(name)
     return undefined
   }
 
@@ -1497,6 +1501,7 @@ export class ArtifactService {
       ...(this.deps.decision ? DECISION_TOOLS : []),
       ...(this.deps.inbox ? INBOX_TOOLS : []),
       ...(this.deps.fileAccess ? FILE_ACCESS_TOOLS : []),
+      ...imageTools(this.deps.image?.()),
       ...speechTools(this.deps.speech?.()),
       ...(this.deps.publishing && (sessionId === null || this.deps.publishing.available(sessionId))
         ? MEDIA_TOOLS
@@ -3166,6 +3171,15 @@ export class ArtifactService {
         this.deps.log('error', `${name} failed: ${(error as Error).message}`)
         throw new McpError(ErrorCode.InternalError, `${name} failed: ${(error as Error).message}`)
       }
+    }
+    if (name === IMAGE_TOOL_NAME) {
+      return callImage(
+        grant ? (this.deps.image?.() ?? null) : null,
+        caller,
+        input,
+        signal,
+        this.deps.inputPictures,
+      )
     }
     if (isSpeechTool(name)) {
       return callSpeech(grant ? (this.deps.speech?.() ?? null) : null, caller, name, input, signal)

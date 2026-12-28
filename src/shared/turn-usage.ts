@@ -1,6 +1,7 @@
 // Per-turn cost and per-model token breakdown, stored on `turn_end` entries and shared by
 // the agent host and renderer.
 
+import { isTurnReceipts, type TurnReceipts } from './turn-receipts'
 import type { AgentAccount, PlanLimit } from './agent-host'
 import { harnessOf, type AgentId } from './agents'
 import type { TurnUsageDisplay } from './settings'
@@ -26,6 +27,8 @@ export interface TurnModelUsage {
 
 /** Aggregated per-model token and cost details for a completed turn. */
 export interface TurnUsage {
+  /** Null until the platform confirms this turn. Omitted for other providers. */
+  receipts?: TurnReceipts | null
   /** One entry per distinct model used during the turn. */
   models: TurnModelUsage[]
   /**
@@ -70,6 +73,7 @@ export function isTurnUsage(value: unknown): value is TurnUsage {
   if (!Array.isArray(raw.models) || raw.models.length === 0) return false
   if (!raw.models.every(isTurnModelUsage)) return false
   if (raw.costUsd !== null && !isNonNegativeFinite(raw.costUsd)) return false
+  if (raw.receipts != null && !isTurnReceipts(raw.receipts)) return false
   if (raw.partialCost !== undefined && raw.partialCost !== true) return false
   if (raw.subscription !== undefined && typeof raw.subscription !== 'boolean') return false
   if (raw.pricesAsOf !== undefined && typeof raw.pricesAsOf !== 'string') return false

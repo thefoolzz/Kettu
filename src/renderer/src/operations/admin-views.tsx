@@ -1,3 +1,4 @@
+import { modelMoney } from '@renderer/lib/model-money'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { StaffData } from '@shared/operations'
 import { Button } from '@renderer/components/ui/button'
@@ -283,7 +284,7 @@ function Customer({
   open: Open
   go: Go
 }) {
-  const { t, points, word, date } = useWords()
+  const { t, word, date } = useWords()
   const u = data.users[index]!
   const support = ['owner', 'support'].includes(data.role)
   return (
@@ -294,12 +295,12 @@ function Customer({
           ['email', u.email],
           ['validUntil', date(u.memberUntil)],
           ['cycleEnd', date(u.cycleEnd)],
-          ['available', points(u.available)],
-          ['monthLeft', points(u.monthly)],
-          ['packLeft', points(u.pack)],
+          ['available', modelMoney(u.available)],
+          ['monthLeft', modelMoney(u.monthly)],
+          ['packLeft', modelMoney(u.pack)],
           ['packUseStatus', t(u.spendPack ? 'enabled' : 'disabled')],
-          ['bonus', points(u.bonus)],
-          ['held', points(u.held)],
+          ['bonus', modelMoney(u.bonus)],
+          ['held', modelMoney(u.held)],
         ]}
       />
       <div className="flex flex-wrap gap-2">
@@ -353,15 +354,15 @@ function Customer({
       <h3 className="font-semibold">{t('periods')}</h3>
       <DataRows
         labels={['source', 'at', 'expiry', 'points']}
-        rows={data.periods.map((p) => [p.id, date(p.starts), date(p.ends), points(p.points)])}
+        rows={data.periods.map((p) => [p.id, date(p.starts), date(p.ends), modelMoney(p.points)])}
       />
       <h3 className="font-semibold">{t('batches')}</h3>
       <DataRows
         labels={['source', 'remaining', 'held', 'expiry']}
         rows={data.batches.map((b) => [
           b.source,
-          points(b.remaining),
-          points(b.held),
+          modelMoney(b.remaining),
+          modelMoney(b.held),
           b.expires ? date(b.expires) : t('unlimited'),
         ])}
       />
@@ -388,7 +389,7 @@ function Customer({
 }
 
 export function AdminViews({ data, route, go, open, paginate }: Props) {
-  const { t, word, points, date, money } = useWords()
+  const { t, word, date, money } = useWords()
   const [selected, select] = useState(route.record ?? '')
   const details = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -436,8 +437,8 @@ export function AdminViews({ data, route, go, open, paginate }: Props) {
         </div>,
         <Tag value={u.locked ? 'locked' : 'activeStatus'} />,
         date(u.memberUntil),
-        points(u.available),
-        points(u.held),
+        modelMoney(u.available),
+        modelMoney(u.held),
       ])
       if (index >= 0) detail = <Customer index={index} data={data} open={open} go={go} />
       break
@@ -466,7 +467,7 @@ export function AdminViews({ data, route, go, open, paginate }: Props) {
                 ['paidAt', date(o.paid)],
                 ['refundedAt', date(o.refunded)],
                 ['version', o.version],
-                ['points', points(o.points)],
+                ['points', modelMoney(o.points)],
                 ['amount', money(o.cents)],
                 ['state', <Tag value={o.state} />],
               ]}
@@ -487,7 +488,7 @@ export function AdminViews({ data, route, go, open, paginate }: Props) {
                     open({
                       action: 'refund',
                       target: o.id,
-                      summary: money(o.cents) + ' · ' + points(o.points) + ' ' + t('points'),
+                      summary: money(o.cents) + ' · ' + modelMoney(o.points),
                     })
                   }
                 >
@@ -507,7 +508,7 @@ export function AdminViews({ data, route, go, open, paginate }: Props) {
         date(r.at),
         r.id,
         r.model,
-        points(r.charged),
+        modelMoney(r.charged),
         <Tag value={r.state} />,
       ])
       const r = data.requests[index]
@@ -554,8 +555,11 @@ export function AdminViews({ data, route, go, open, paginate }: Props) {
                       ['cached', r.cached],
                       ['write', r.writes],
                     ] as [string, ReactNode][])),
-                ['reserved', points(r.reserved)],
-                ['charged', points(r.charged)],
+                ['reservedAmount', modelMoney(r.reserved)],
+                ...(r.state === 'settled' || r.state === 'released'
+                  ? [['releasedAmount', modelMoney(r.reserved - r.charged)] as [string, string]]
+                  : []),
+                ['charged', modelMoney(r.charged)],
                 ['firstByte', r.firstByte],
                 ['cost', data.role !== 'support' ? (r.cost / 1000000).toFixed(6) : '—'],
                 ['reason', r.reason ? word(r.reason) : '—'],
@@ -589,7 +593,7 @@ export function AdminViews({ data, route, go, open, paginate }: Props) {
                     open({
                       action: 'reverse',
                       target: r.id,
-                      summary: points(r.charged) + ' ' + t('points'),
+                      summary: modelMoney(r.charged),
                     })
                   }
                 >
@@ -603,7 +607,7 @@ export function AdminViews({ data, route, go, open, paginate }: Props) {
                     open({
                       action: 'release',
                       target: r.id,
-                      summary: points(r.reserved) + ' ' + t('points'),
+                      summary: modelMoney(r.reserved),
                     })
                   }
                 >
@@ -622,9 +626,9 @@ export function AdminViews({ data, route, go, open, paginate }: Props) {
       rows = data.entries.map((e) => [
         word(e.event),
         e.ref,
-        points(e.delta),
-        points(e.reserved),
-        points(e.balance),
+        modelMoney(e.delta),
+        modelMoney(e.reserved),
+        modelMoney(e.balance),
       ])
       const e = data.entries[index]
       if (e)
@@ -637,8 +641,8 @@ export function AdminViews({ data, route, go, open, paginate }: Props) {
                 ['source', e.source],
                 ['batch', e.batch],
                 ['ref', e.ref],
-                ['changes', points(e.delta)],
-                ['total', points(e.balance)],
+                ['changes', modelMoney(e.delta)],
+                ['total', modelMoney(e.balance)],
               ]}
             />
             <div className="mt-4 flex flex-wrap gap-2">

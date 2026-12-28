@@ -344,7 +344,25 @@ async function everythingOn(
 }
 
 describe('desktop media tool permissions', () => {
-  it('declares only authorized speech tools directly for Claude without auto-approval', async () => {
+  it('declares only authorized media tools directly for Claude without auto-approval', async () => {
+    const image = vi.fn<NonNullable<ArtifactServiceDeps['image']>>()
+    image.mockReturnValue({
+      origin: 'http://localhost',
+      token: 'test',
+      models: [
+        {
+          id: 'test-image',
+          version: 1,
+          capabilities: {
+            sizes: ['1024x1024'],
+            formats: ['png'],
+            backgrounds: ['opaque'],
+            qualities: ['auto'],
+            compression: false,
+          },
+        },
+      ],
+    })
     const speech = vi.fn<NonNullable<ArtifactServiceDeps['speech']>>()
     speech.mockReturnValue({ origin: 'http://localhost', token: 'test', tts: 1, asr: 1 })
     const disabledTools: string[] = []
@@ -353,6 +371,7 @@ describe('desktop media tool permissions', () => {
       plan: {},
       sessions: { info: () => ({ id: 's1', agentId: 'claude-code' }) },
       speech,
+      image,
       builtinFilter: () => ({ disabledTools }),
     } as unknown as ArtifactServiceDeps)
     services.push(service)
@@ -361,7 +380,7 @@ describe('desktop media tool permissions', () => {
       const { result } = await answer<{ tools: Tool[] }>(service, 'tools/list', {}, 'core')
       return result!.tools.map((tool) => tool.name)
     }
-    const names = ['synthesize_speech', 'transcribe_audio']
+    const names = ['synthesize_speech', 'transcribe_audio', 'generate_image']
     expect(await list()).toEqual(expect.arrayContaining(names))
     const [server] = service.servers('s1', '/repo', 'core')
     if (server?.type !== 'http') throw new Error('No server')
@@ -369,6 +388,8 @@ describe('desktop media tool permissions', () => {
       expect(server.autoAllow).not.toContain(name)
       expect(server.autoModeAllow).not.toContain(name)
     }
+    image.mockReturnValue(null)
+    expect(await list()).not.toContain('generate_image')
     disabledTools.push('synthesize_speech')
     expect(await list()).not.toContain('synthesize_speech')
     speech.mockReturnValue({ origin: 'http://localhost', token: 'test', tts: 1 })

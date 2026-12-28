@@ -90,6 +90,7 @@ it('launches account models through native protocols without copying grants into
   expect(claude.launch.claudeFlagEnv).toMatchObject({
     ANTHROPIC_AUTH_TOKEN: catalog.keys.test,
     ANTHROPIC_BASE_URL: catalog.origin,
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   })
   await manager.setDefaultSelection('codex', { kind: 'provider', providerId, model: 'coder' })
   expect(saved.codex?.bindings).toEqual([])

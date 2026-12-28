@@ -6,7 +6,6 @@ import {
   normalizeDeviceId,
   type ClientInfo,
 } from '@shared/account-api'
-import { POINT } from '@shared/operations'
 import { Access, hash, secret, type Principal } from './access'
 import { check, Fault, object, str } from './database'
 import type { Ledger } from './ledger'
@@ -193,23 +192,52 @@ export class DesktopAccount {
 
   async profile(user: string) {
     const db = this.access.db
-    return db.transaction(async () => {
-      await this.ledger.advance(user)
-      const member = await this.ledger.member(user)
-      const devices = await db.number(
-        'SELECT COUNT(*) FROM desktop_clients JOIN sessions USING(id) WHERE "user"=? AND expires>?',
+    const read = () => {
+      const now = db.now()
+      return db.get<{
+        email: string
+        active: boolean
+        devices: number
+        available: number
+        held: number
+        due: boolean
+      }>(
+        `SELECT m.email,p.active,b.available,b.held,p.pending OR b.expired AS due,
+          (SELECT COUNT(*) FROM desktop_clients JOIN sessions USING(id)
+           WHERE "user"=m.id AND expires>?) devices
+        FROM members m CROSS JOIN LATERAL (
+          SELECT COALESCE(BOOL_OR(ends>?),false) active,
+            COALESCE(BOOL_OR(starts<=? AND issued=0),false) pending
+          FROM periods WHERE "user"=m.id
+        ) p CROSS JOIN LATERAL (
+          SELECT COALESCE(SUM(remaining-held),0) available,COALESCE(SUM(held),0) held,
+            COALESCE(BOOL_OR(expires<=? AND remaining>held),false) expired
+          FROM batches WHERE "user"=m.id
+        ) b WHERE m.id=?`,
+        now,
+        now,
+        now,
+        now,
         user,
-        db.now(),
       )
-      const active = member.memberUntil > db.now()
-      return {
-        account: { id: user, email: member.email, name: null, avatarUrl: null },
-        subscription: { status: active ? 'active' : 'none' },
-        plan: active ? { id: 'monthly', name: 'Monthly', maxDevices: null, storageBytes: 0 } : null,
-        usage: { devices, storageBytes: 0 },
-        points: { balance: Math.floor(member.available / POINT) },
-      }
-    })
+    }
+    // One consistent snapshot suffices unless a period or balance needs a write.
+    let row = await read()
+    if (row.due) {
+      row = await db.transaction(async () => {
+        await this.ledger.advance(user)
+        return read()
+      })
+    }
+    return {
+      account: { id: user, email: row.email, name: null, avatarUrl: null },
+      subscription: { status: row.active ? 'active' : 'none' },
+      plan: row.active
+        ? { id: 'monthly', name: 'Monthly', maxDevices: null, storageBytes: 0 }
+        : null,
+      usage: { devices: row.devices, storageBytes: 0 },
+      wallet: { availableMicroCny: row.available, heldMicroCny: row.held },
+    }
   }
 
   async clients(actor: Principal) {
