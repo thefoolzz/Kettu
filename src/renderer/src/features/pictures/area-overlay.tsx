@@ -51,24 +51,53 @@ export function AreaOverlay({
   useLayoutEffect(() => {
     const el = bar.current!
     const plane = space.current!
-    // Work in screen pixels. Panning moves the whole plane without a React update.
+    const stage = plane.closest('.k-ce, [data-picture-stage]')
+    const dock = stage?.closest('.avs')?.querySelector('.avs-foot')
+    const camera = plane.closest('[data-item]')?.parentElement
+    // The image may extend past the viewport or underneath the board's tools.
     const place = () => {
-      const w = plane.clientWidth
-      const h = plane.clientHeight
+      const image = plane.getBoundingClientRect()
+      const view = stage?.getBoundingClientRect() ?? image
+      const x0 = Math.max(0, view.left - image.left)
+      const x1 = Math.min(image.right, view.right) - image.left
+      const y0 = Math.max(0, view.top - image.top)
+      const y1 =
+        Math.min(image.bottom, view.bottom, dock?.getBoundingClientRect().top ?? view.bottom) -
+        image.top
       const bw = el.offsetWidth
       const bh = el.offsetHeight
       const gap = bh / 3
-      const x = Math.min(w - bw - gap, Math.max(gap, (left + span / 2) * w - bw / 2))
-      const below = (top + depth) * h + gap
-      const y = below + bh + gap <= h ? below : top * h - bh - gap
-      el.style.visibility = w >= bw + 2 * gap && y >= gap ? '' : 'hidden'
+      const start = Math.max(x0, left * image.width)
+      const end = Math.min(x1, (left + span) * image.width)
+      const center = (start + end) / 2
+      const x = Math.min(x1 - bw - gap, Math.max(x0 + gap, center - bw / 2))
+      const below = (top + depth) * image.height + gap
+      const y = below + bh + gap <= y1 ? below : top * image.height - bh - gap
+      const visible = start < end && x1 - x0 >= bw + 2 * gap && y >= y0 + gap && y + bh + gap <= y1
+      el.style.visibility = visible ? '' : 'hidden'
       el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
     }
     place()
     const observer = new ResizeObserver(place)
     observer.observe(plane)
     observer.observe(el)
-    return () => observer.disconnect()
+    if (stage) observer.observe(stage)
+    if (dock) observer.observe(dock)
+    // A pan changes only the camera transform, without resizing the image or rendering React.
+    let pending = 0
+    const pan = new MutationObserver(() => {
+      if (pending) return
+      pending = requestAnimationFrame(() => {
+        pending = 0
+        place()
+      })
+    })
+    if (camera) pan.observe(camera, { attributes: true, attributeFilter: ['style'] })
+    return () => {
+      observer.disconnect()
+      pan.disconnect()
+      cancelAnimationFrame(pending)
+    }
   }, [left, top, span, depth])
 
   return (

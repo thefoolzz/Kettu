@@ -231,6 +231,7 @@ export function StageItem({
   return (
     <motion.div
       ref={stageRef}
+      data-picture-stage=""
       custom={direction}
       variants={STEP}
       initial="enter"
