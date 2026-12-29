@@ -43,6 +43,37 @@ it('exports only the visible projection of a selected article and its referenced
   expect(() => projectWork('article', source, 'Title', 'xiaohongshu')).toThrow()
 })
 
+it('keeps the projected list order and numbered steps in the stored reading copy', () => {
+  const source = JSON.stringify({
+    schemaVersion: 1,
+    theme: { id: 'editorial', blockStyles: { list: 'ordered' } },
+    blocks: [
+      { id: 'list', type: 'list', items: ['First', 'Second'] },
+      { id: 'card', type: 'card', variant: 'steps', items: ['Start', 'Finish'] },
+    ],
+    channels: {
+      wechat: {
+        blocks: [
+          { id: 'a', blockId: 'list', style: 'bullet' },
+          { id: 'b', blockId: 'card', style: 'comparison' },
+        ],
+      },
+    },
+  })
+  expect(projectWork('article', source, 'Guide').snapshot.blocks).toEqual([
+    { kind: 'p', text: '1. First' },
+    { kind: 'p', text: '2. Second' },
+    { kind: 'p', text: '1. Start' },
+    { kind: 'p', text: '2. Finish' },
+  ])
+  expect(projectWork('article', source, 'Guide', 'wechat').snapshot.blocks).toEqual([
+    { kind: 'item', text: 'First' },
+    { kind: 'item', text: 'Second' },
+    { kind: 'item', text: 'Start' },
+    { kind: 'item', text: 'Finish' },
+  ])
+})
+
 it('omits presenter notes and refuses unscoped document content or external images', () => {
   const deck = JSON.stringify({ slides: [{ layout: 'title', title: 'Visible', notes: 'Private' }] })
   expect(JSON.stringify(projectWork('slides', deck, 'Deck'))).not.toContain('Private')

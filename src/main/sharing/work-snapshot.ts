@@ -55,7 +55,14 @@ export function projectWork(
     }
     if (metadata.coverAssetId) photo(metadata.coverAssetId)
     add('p', metadata.summary)
-    for (const { block, hidden } of projectArticle(article, channel ?? null)) {
+    const list = (items: string[], style: string) => {
+      const numbered = style === 'ordered' || style === 'steps'
+      items.forEach((item, i) => {
+        if (numbered) add('p', String(i + 1) + '. ' + item)
+        else add('item', item)
+      })
+    }
+    for (const { block, hidden, style } of projectArticle(article, channel ?? null)) {
       if (hidden) continue
       switch (block.type) {
         case 'paragraph':
@@ -79,12 +86,7 @@ export function projectWork(
           add('p', block.attribution)
           break
         case 'list':
-          block.items.forEach((item, i) =>
-            add(
-              block.style === 'ordered' ? 'p' : 'item',
-              block.style === 'ordered' ? String(i + 1) + '. ' + item : item,
-            ),
-          )
+          list(block.items, style)
           break
         case 'code':
           add('code', block.code)
@@ -97,7 +99,7 @@ export function projectWork(
         case 'card':
           add('heading', block.title)
           add('p', block.text)
-          for (const item of block.items ?? []) add('item', item)
+          if (block.items) list(block.items, style)
           break
       }
     }
