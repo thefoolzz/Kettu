@@ -223,7 +223,20 @@ export class Artifacts {
     const found = await this.deps.content(id, null)
     if (found.kind !== 'found' || found.type?.name !== 'article' || found.version !== version)
       return null
-    return { root: this.deps.contentDir, files: found.files, key: found.key }
+    return {
+      root: this.deps.contentDir,
+      files: found.files,
+      key: found.key,
+      previous: async () => {
+        if (version < 2) return null
+        const previous = await this.deps.content(id, version - 1)
+        return previous.kind === 'found' && previous.type?.name === 'article'
+          ? previous.files
+          : null
+      },
+      renderCard: (channel: 'xiaohongshu' | 'douyin', block: string) =>
+        this.thumbnails.articleCard(id, version, { channel, block }),
+    }
   }
 
   watchWindow(contents: WebContents): void {

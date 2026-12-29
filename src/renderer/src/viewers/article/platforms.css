@@ -137,6 +137,13 @@
   color: var(--text-primary);
   background: var(--bg-surface-opaque);
 }
+/* The picture keeps the same ink as its export when the surrounding reader is dark. */
+.article .post-slide[data-theme] {
+  --emphasis: var(--kind-article);
+}
+.article:is([data-theme-id='minimal'], [data-theme-id='visual']) .post-slide[data-theme] {
+  --emphasis: var(--control-on);
+}
 .post-count {
   position: absolute;
   right: var(--edge);
@@ -362,4 +369,17 @@
   max-height: 20%;
   overflow: auto;
   text-shadow: 0 var(--hairline) var(--spacing) var(--night);
+}
+
+/* A published picture has no phone controls or reserved reply space. */
+.article[data-phone].article-card-shot,
+.article-card-shot .post-slide {
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+.article[data-preview='douyin'] .post-slide [data-type='card'] :is(ul, ol) {
+  width: fit-content;
+  margin-inline: auto;
+  text-align: start;
 }

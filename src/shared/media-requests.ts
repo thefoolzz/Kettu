@@ -1,6 +1,10 @@
-import { isArticleChannel } from './article'
 import { ARTIFACT_ID } from './artifacts'
-import { mediaActions, type MediaSelection, type MediaTarget } from './media-publishing'
+import {
+  isPublishingPlatform,
+  mediaActions,
+  type MediaSelection,
+  type MediaTarget,
+} from './media-publishing'
 
 export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -19,7 +23,7 @@ export function localArticle(value: unknown): string {
 }
 
 export function target(value: unknown): MediaTarget {
-  if (!record(value) || !isArticleChannel(value.platform)) throw new Error('Invalid platform')
+  if (!record(value) || !isPublishingPlatform(value.platform)) throw new Error('Invalid platform')
   const action = mediaActions(value.platform).find((choice) => value.action === choice)
   if (!action) throw new Error('Unsupported media action')
   return { platform: value.platform, action, accountId: mediaId(value.accountId) }

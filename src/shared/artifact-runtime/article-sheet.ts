@@ -13,6 +13,7 @@ export interface ArticleState {
   resume: string | null
   pins: { id: string; n: number }[]
   changed: string[]
+  sourceChanged?: string[]
   writing: string | null
   active: string | null
   target: { seq: number; id: string | null } | null

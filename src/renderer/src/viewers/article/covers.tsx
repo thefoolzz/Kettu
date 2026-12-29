@@ -73,7 +73,7 @@ export function CoverPreview({
               </div>
             </section>
           </div>
-        ) : (
+        ) : channel === 'douyin' ? (
           <div className="cover-reel">
             {label(t('article.vertical'), '9:16')}
             <section>
@@ -82,6 +82,15 @@ export function CoverPreview({
                 {author && <strong>@{author.replace(/^@/, '')}</strong>}
                 <h2>{title}</h2>
               </div>
+            </section>
+          </div>
+        ) : (
+          <div className="cover-note">
+            <strong>{t(`article.${channel}`)}</strong>
+            <section>
+              <div className="cover-media">{media}</div>
+              <h2>{title}</h2>
+              {byline}
             </section>
           </div>
         )}

@@ -244,7 +244,7 @@ export class Account {
   /** 上一次账号信息检查是否因网络/服务异常失败，用于恢复连通时自动清理头像失败缓存并重试。 */
   private lastCheckFailed = false
   /** From the last read of the account; not written down, since it changes on the service. */
-  private limits: Pick<Me, 'plan' | 'usage' | 'points' | 'wallet'> = {
+  private limits: Pick<Me, 'plan' | 'usage' | 'points' | 'wallet' | 'workOrigin'> = {
     plan: null,
     usage: null,
     points: null,
@@ -1071,6 +1071,7 @@ export class Account {
       this.lastPersistedToken = stored.token
       this.clearPendingPersist()
       this.limits = {
+        ...(me.workOrigin !== undefined && { workOrigin: me.workOrigin }),
         plan: me.plan,
         usage: me.usage,
         points: me.points,
@@ -1101,6 +1102,7 @@ export class Account {
     const generation = this.generation
     const { profile, subscription } = stored
     const limits = {
+      ...(me.workOrigin !== undefined && { workOrigin: me.workOrigin }),
       plan: me.plan,
       usage: me.usage,
       points: me.points,

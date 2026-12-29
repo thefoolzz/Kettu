@@ -14,10 +14,12 @@ import {
   artifactListShown,
   markArtifactOpened,
   onArtifactEvent,
+  refreshHostArtifacts,
   useArtifactsStore,
 } from '@renderer/stores/artifacts'
 import { openReport } from '@renderer/stores/report'
 import { useArtifactHostConnected } from './artifact-host'
+import { useVersions } from './use-versions'
 import { CANVAS_FILE, parseCanvasDoc, type CanvasDoc } from '@shared/canvas-doc'
 import { layoutCanvas, parseCanvas, type CanvasLayout } from './canvas'
 
@@ -119,7 +121,7 @@ const OPEN_ERRORS = {
   preview_only: 'previewOnly',
 } as const satisfies Record<string, ViewerError>
 
-export function useArtifact(id: string, version: number | null) {
+export function useArtifact(id: string, version: number | null, historyOpen: boolean) {
   const [attempt, setAttempt] = useState(0)
   const [url, setUrl] = useState<string | null>(null)
   const [openError, setOpenError] = useState<ViewerError | null>(null)
@@ -175,12 +177,22 @@ export function useArtifact(id: string, version: number | null) {
     }
   }, [id, ref, attempt])
 
-  // The latest version follows the agent's changes, announced before the lists are read again; an
-  // earlier one stays as it is.
-  const head = Math.max(summary?.version ?? 0, announced) || null
+  // Another writer can advance the head without this window receiving the change event.
+  // History, the toolbar and the content must agree even while the list catches up.
+  const known = Math.max(summary?.version ?? 0, announced)
+  const { versions, error: versionsError } = useVersions(id, connected ? known : null, historyOpen)
+  const head = Math.max(known, versions?.[0]?.version ?? 0, shown?.version ?? 0) || null
+  const hostId = artifactHost(id)
+  useEffect(() => {
+    if (connected && head !== null && head > known) refreshHostArtifacts(hostId)
+  }, [connected, hostId, head, known])
+
   const wanted = version ?? head
   useEffect(() => {
-    if (!connected) return
+    if (!connected) {
+      lastRead.current = null
+      return
+    }
     // The lists naming the version just read as the latest is no new version.
     if (
       version === null &&
@@ -190,8 +202,11 @@ export function useArtifact(id: string, version: number | null) {
     ) {
       return
     }
+    // A cancelled or failed preview must not suppress the next read of the latest version.
+    lastRead.current = null
     let live = true
-    host('artifacts.read', wanted === null ? { id } : { id, version: wanted })
+    // Only an explicit preview pins a version. The cached head is a refresh signal.
+    host('artifacts.read', version === null ? { id } : { id, version })
       .then(async (read) => {
         if (!live) return
         const paths = new Set(read.files.map((f) => f.path))
@@ -211,7 +226,6 @@ export function useArtifact(id: string, version: number | null) {
           }
         }
         if (!live) return
-        lastRead.current = { ref, version: read.version }
         const layout = doc ? docPages(doc) : layoutCanvas(parseCanvas(read.html))
         const before = lastShown.current?.ref === ref ? lastShown.current.shown : null
         const next: ShownVersion = {
@@ -223,6 +237,7 @@ export function useArtifact(id: string, version: number | null) {
           paths,
           ...frameVersions(before, read.version, read.files),
         }
+        if (version === null) lastRead.current = { ref, version: read.version }
         lastShown.current = { ref, shown: next }
         setShown(next)
         setReadError(null)
@@ -281,6 +296,9 @@ export function useArtifact(id: string, version: number | null) {
   return {
     url,
     error: openError ?? readError,
+    head,
+    versions,
+    versionsError,
     summary,
     shown,
     presence:

@@ -1,4 +1,5 @@
 import type { ThemeComponentSource } from './theme-components/files'
+import type { WorkRequest, WorkResult } from './cloud-works'
 import type { AccountStatus } from './account'
 import type { ModelPreview } from './operations'
 import type { AgentsApi, HostMethod } from './agent-host'
@@ -728,6 +729,7 @@ export interface IpcInvokeContract
   'account:sign-in': { args: []; result: AccountStatus }
   'account:cancel-sign-in': { args: []; result: AccountStatus }
   'account:sign-out': { args: []; result: AccountStatus }
+  'sharing:works': { args: [request: WorkRequest]; result: WorkResult }
   'sharing:status': { args: []; result: SharingStatus }
   'sharing:refresh': { args: []; result: SharingStatus }
   // `accountId`: the account the user chose, or null to use the one the token reaches.
@@ -1503,6 +1505,7 @@ export interface KettuApi
   }
   /** Publishing artifacts online; main holds the account's token and makes every request. */
   sharing: UnlinkedPagesApi & {
+    works(request: WorkRequest): Promise<WorkResult>
     status(): Promise<SharingStatus>
     /** Reads the Kettu account's pages and storage from the service again. */
     refresh(): Promise<SharingStatus>

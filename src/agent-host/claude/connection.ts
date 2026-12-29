@@ -1144,8 +1144,9 @@ export class ClaudeConnection implements AgentConnection {
       (process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : 'darwin')
     this.cli =
       this.context.spec.cli?.trim() ||
-      getEnv(this.env, CLI_VARIABLE, platform)?.trim() ||
+      (!BUNDLED_CLAUDE && getEnv(this.env, CLI_VARIABLE, platform)?.trim()) ||
       bundledCli(entry, platform)
+    if (BUNDLED_CLAUDE && !this.cli) throw new Error(t('claude.noProgram'))
     await this.terminalCommands.load()
     let version: string | null = null
     try {

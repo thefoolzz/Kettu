@@ -1,7 +1,8 @@
-// The article type: structured content and local channel projections for three social platforms.
+// The original is independent of its optional platform adaptations.
 
 import {
   ARTICLE_BLOCK_VARIANTS,
+  ARTICLE_CHANNELS,
   ARTICLE_THEMES,
   parseArticle,
   type ArticleDocument,
@@ -17,8 +18,8 @@ function checkArticle(draft: ContentDraft): string[] {
 }
 
 const GUIDANCE =
-  'An article is structured JSON in article.json with stable content block ids, pictures under ' +
-  'images/, a theme and local projections for WeChat, Xiaohongshu and Douyin. Kettu shows the ' +
+  'An article is structured JSON in article.json with stable content block ids and optional pictures ' +
+  'under images/. Write the original only unless the user names platforms. Kettu shows the ' +
   'article in a reading viewer and provides local previews for each channel. To make one, read ' +
   'the format reference, write article.json and give pictures in files as images/<name>.png, ' +
   'images/<name>.jpg or images/<name>.gif, then call create_artifact_from_type with type article. ' +
@@ -41,38 +42,22 @@ const example: ArticleDocument = {
       tags: ['plants'],
       blocks: [{ id: 'intro', blockId: 'start', style: 'lead' }],
     },
-    xiaohongshu: {
-      title: 'Your first herb pot',
-      summary: 'One sunny spot.',
-      tags: ['garden'],
-      blocks: [
-        {
-          id: 'first',
-          sourceBlockId: 'start',
-          block: { id: 'sun', type: 'card', variant: 'highlight', title: 'Find the light' },
-        },
-      ],
-    },
-    douyin: {
-      title: 'Room to grow',
-      summary: 'Try one pot.',
-      tags: ['herbs'],
-      blocks: [{ id: 'opening', blockId: 'start' }],
-    },
   },
 }
 
 const FORMAT = [
-  'Complete article.json example:',
+  'Original draft example: {"schemaVersion":1,"blocks":[{"id":"start","type":"paragraph","text":"Start with a sunny window."}]}',
+  'Example when the user asks for WeChat:',
   JSON.stringify(example),
-  'Use plain text. Include title and summary strings even in drafts. Metadata can add author, tags (strings) and coverAssetId. Keep all three channels, with blocks: [] until drafted. Omit publishing or leave it {}.',
+  'Use plain text. Drafts require only schemaVersion and blocks. Metadata can include title, summary, author, tags (strings) and coverAssetId. Omit publishing or leave it {}.',
+  `Use only requested channels, with no empty placeholders. Supported keys: ${ARTICLE_CHANNELS.join(', ')}.`,
   'Use 1-80 ASCII letters, digits, underscores or hyphens for ids. Every block has id and type. Keep block ids unique across the entire article, including derived blocks. Give each asset a unique id.',
   'Fields by block type (? means optional): paragraph {text}, heading {level: 1-6, text}, image {assetId, alt?, caption?}, gallery {assetIds, caption?}, quote {text, attribution?}, list {items}, callout {variant?, title?, text}, divider {}, code {code, language?, caption?}, card {variant, title?, text?, items?}. Items and assetIds are arrays of strings.',
   'Themes: ' +
     ARTICLE_THEMES.join(', ') +
     '. Optional theme.blockStyles maps block types to defaults. A block can override with style. Each channel entry may override style again. Valid styles (also variants for card and callout):',
   JSON.stringify(ARTICLE_BLOCK_VARIANTS),
-  'A channel has title, summary, optional tags and coverAssetId, and blocks in display order. Give entries stable ids unique within the channel. Use either blockId to refer to a base block once per channel, or sourceBlockId pointing to a base block plus a new nested block. Use hidden: true to hide an entry without losing its settings.',
+  'A channel has blocks in display order and optional title, summary, tags and coverAssetId. Give entries stable ids unique within the channel. Use either blockId to refer to a base block once per channel, or sourceBlockId pointing to a base block plus a new nested block. Use hidden: true to hide an entry without losing its settings.',
 ].join('\n')
 
 const IMAGES =
@@ -84,11 +69,13 @@ const IMAGES =
 
 const CHANNELS =
   'The wechat preview is a long-form reading layout. The xiaohongshu preview uses a 3:4 card ' +
-  'layout. The douyin preview uses a 9:16 vertical card layout. These are local deterministic ' +
-  'previews only. Do not add account credentials, upload state or platform API responses to the ' +
+  'layout. The douyin preview uses a 9:16 vertical card layout. For these photo posts, use images ' +
+  'or concise cards that fit a single slide. bilibili, kuaishou and wechat_channels support local ' +
+  'writing and reading only. Never infer a publishing capability from a preview. ' +
+  'Do not add account credentials, upload state or platform API responses to the ' +
   'article. Channel-specific display order, hidden blocks, coverAssetId and derived blocks belong ' +
-  'under the matching channel. Draft the base text and images first, then WeChat, Xiaohongshu ' +
-  'and Douyin in order. Review the validated result and give the article link and block links ' +
+  'under the matching channel. Create only the requested versions in the requested order. ' +
+  'When source facts change, flag related adaptations for review. Give the article link and block links ' +
   'from places for derived content. To revise a passage, read the latest article.json, then ' +
   'use update_artifact with its base_version and an edit with path article.json, a unique ' +
   'old_text and new_text. Preserve unrelated ids, hidden entries, ordering and overrides.'
@@ -96,7 +83,7 @@ const CHANNELS =
 export const articleType: TypePackage = {
   name: 'article',
   title: 'Article',
-  summary: 'A structured article with local WeChat, Xiaohongshu and Douyin previews.',
+  summary: 'An original article with optional platform previews.',
   formats: { 1: { check: checkArticle } },
   guidance: GUIDANCE,
   references: {

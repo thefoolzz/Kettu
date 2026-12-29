@@ -58,6 +58,10 @@ and `docker compose ps`. The health check reads PostgreSQL. This HTTP deployment
 
 ## Run a desktop against the platform
 
+Development and packaged desktops offer the same two choices: built-in models and external Codex.
+The account service controls the built-in list. A signed-out desktop shows a preview; it never
+substitutes providers from a local Claude installation. Codex uses its own CLI and account.
+
 Build the macOS arm64 test app with `pnpm package:claude`. The build needs Go for the protocol
 bridge. On first use Kettu installs the pinned Claude Agent SDK from npm after checking its digest.
 Use `pnpm desktop:test` for the LAN platform or start the local
@@ -73,11 +77,12 @@ and the [operator console](http://192.168.1.19:4391/admin) use separate identiti
   callback and S256 PKCE. A code is single use and lasts two minutes. A member session lasts 12 hours.
   Access tokens last up to 15 minutes. A refresh rotates both tokens, with a 120-second retry window.
   Revoking the member session also ends its model grants. The desktop shows the CNY balance to six decimal places.
-  The member page lists pending holds separately. Storage usage is zero on this deployment.
+  The member page lists pending holds separately. Storage usage is zero until [private works](private-works.md) is enabled.
 - The account adapter uses the same Access, Ledger and PostgreSQL transactions as the member API.
   Catalog, orders and billing are available through that API. The operator console owns staff
   permissions, publishing, approvals and financial reports. The test platform implements desktop
-  sign-in. Hosted Web OAuth, device-code sign-in, push and cloud storage need separate support.
+  sign-in. Hosted Web OAuth, device-code sign-in and push need separate support.
+  The optional [private works service](private-works.md) adds storage and a separate reader.
 - The packaged desktop offers Claude Code and Codex. Before sign-in, `GET /api/models` returns
   published chat IDs, display names and context limits. Sign in to Kettu to use an authorized
   [platform model](../src/main/account/platform-models.ts) with Claude Code. The protocol bridge
@@ -120,7 +125,7 @@ This instance uses access keys. Account-based relay admission requires a separat
 ## Database tests
 
 Use a disposable PostgreSQL 16 server on the test runner's loopback, port 5432, with an empty database
-named `kettu_ops_unit`. Set `KETTU_OPS_TEST_PASSWORD_FILE` to its private postgres password file and run
+named `kettu_ops_unit`. Override the port with `KETTU_OPS_TEST_PORT` when needed. Set `KETTU_OPS_TEST_PASSWORD_FILE` to its private postgres password file and run
 `bun test --tsconfig-override=tsconfig.node.json src/operations` from the repository root. Each test
 creates and drops a separate database. The desktop Vitest run skips these Bun-specific suites.
 
@@ -512,7 +517,8 @@ Older snapshots are converted during restore into an empty schema.
 
 ## Backup and restore
 
-Run `pnpm backup:operations`. The command prints the private JSON snapshot location and reconciliation
+For a database with private works, follow the [writer backup and restore steps](private-works.md#backup-and-restore).
+For the default deployment, run `pnpm backup:operations`. The command prints the private JSON snapshot location and reconciliation
 counts. The snapshot contains password hashes and account data. It excludes sessions and live usage grants.
 Check the differences and pending deliveries before continuing.
 

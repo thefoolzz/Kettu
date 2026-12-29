@@ -29,7 +29,7 @@ import {
   type VersionSummary,
 } from '@shared/artifacts'
 import {
-  ARTICLE_CHANNELS,
+  articleChannels,
   articleBlocks,
   articleBlockText,
   parseArticle,
@@ -571,9 +571,7 @@ export class ArtifactStore {
     if (!file) return
     const parsed = parseArticle((await this.bytes(found, file)).toString('utf8'))
     if ('article' in parsed) {
-      return ARTICLE_CHANNELS.filter((name) =>
-        parsed.article.channels[name].blocks.some((entry) => !entry.hidden),
-      )
+      return articleChannels(parsed.article)
     }
   }
 
@@ -1521,7 +1519,9 @@ export class ArtifactStore {
         case 'nodes':
           return changes.nodes.map(({ page, id: node }) => ({ kind: 'node', page, id: node }))
         case 'blocks':
-          return changes.blocks.map(({ id }) => ({ kind: 'block', id }))
+          return changes.blocks
+            .filter((block) => !block.sourceChanged)
+            .map(({ id }) => ({ kind: 'block', id }))
         case 'ranges':
           // A workbook's cells move with the edits around them, so it is held whole.
           return [{ kind: 'whole' }]

@@ -2,14 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown01Icon, ArrowShrink01Icon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import {
-  ARTICLE_CHANNELS,
   articleBlocks,
   articleBlockText,
   isArticleChannel,
-  parseArticle,
   projectArticle,
   type ArticleChannelName,
-  type ArticleDocument,
 } from '@shared/article'
 import type { CommentAnchor } from '@shared/artifact-comments'
 import type { ArtifactPlace } from '@shared/artifact-links'
@@ -17,13 +14,7 @@ import { CONTENT_ENTRIES } from '@shared/artifact-types'
 import { RUNTIME_VERSION, snippet } from '@shared/artifact-runtime/page-messages'
 import type { ArticleReport, ArticleState } from '@shared/artifact-runtime/article-sheet'
 import { useDark } from '@renderer/hooks/use-dark'
-import { host } from '@renderer/lib/host'
-import {
-  setViewerState,
-  useViewerState,
-  viewerStateOf,
-  type ViewerMode,
-} from '@renderer/stores/artifact-viewer'
+import { setViewerState, useViewerState, type ViewerMode } from '@renderer/stores/artifact-viewer'
 import { ArticleCanvas, PHONE_WIDTH } from './article-canvas'
 import { articlePreview } from './article-actions'
 import type { CanvasControls } from './canvas-controls'
@@ -36,36 +27,18 @@ import { useModeKeys } from './mode-keys'
 import { OutlineCard } from './outline-card'
 import { PageFrame } from './page-frame'
 import { framePageUrl, type ShownVersion } from './use-artifact'
+import type { ArticleContent } from './use-article'
 import { DockButton, DockMenu, ViewerDock, type DockAsk, type DockTool } from './viewer-dock'
 import { useShell } from './viewer-shell-context'
 import type { BookComments } from './workbook-sheet'
 
 type Preview = ArticleChannelName | null
 
-function useArticle(id: string, version: number, reloads: number) {
-  const [read, setRead] = useState<{
-    id: string
-    version: number
-    article: ArticleDocument
-  } | null>(null)
-  useEffect(() => {
-    let live = true
-    void host('artifacts.file', { id, version, path: CONTENT_ENTRIES.article })
-      .then(({ bytes }) => {
-        if (!live) return
-        const parsed = parseArticle(new TextDecoder().decode(bytes))
-        if ('article' in parsed) setRead({ id, version, article: parsed.article })
-      })
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [id, version, reloads])
-  return read?.id === id && read.version === version ? read.article : null
-}
+const noChannels: ArticleChannelName[] = []
 
 export function ArticleSheet({
   id,
+  content,
   panel,
   controls,
   url,
@@ -86,6 +59,7 @@ export function ArticleSheet({
   follow,
 }: {
   id: string
+  content: ArticleContent | null
   panel: string
   controls: CanvasControls
   url: string
@@ -108,23 +82,21 @@ export function ArticleSheet({
   const { t } = useTranslation('artifacts')
   const dark = useDark()
   const { insets, leftCard, tier } = useShell()
-  const article = useArticle(id, shown.version, reloads)
+  const article = content?.article
+  const channels = content?.channels ?? noChannels
   const opened = useViewerState(id, (s) => s.opened)
   const selected = useViewerState(id, (s) => s.selection[0])
   const mobile = tier === 'narrow'
-  const preview = articlePreview(opened, selected)
+  const preview = articlePreview(channels, opened, selected)
   const canvas = !mobile && preview !== null
   const overview = canvas && !opened
-  const covers = useViewerState(id, (s) => s.articleCovers)
+  const covers = useViewerState(id, (s) => s.articleCovers) && preview !== null
   const links = useMemo(
     () =>
       new Map(
-        [null, ...ARTICLE_CHANNELS].map((channel) => [
-          channel,
-          new FrameLink(url.slice(0, -1), () => {}),
-        ]),
+        [null, ...channels].map((channel) => [channel, new FrameLink(url.slice(0, -1), () => {})]),
       ),
-    [url],
+    [url, channels],
   )
   const link = links.get(preview)!
   useModeKeys(link)
@@ -134,23 +106,12 @@ export function ArticleSheet({
     },
     [id],
   )
-  const initial = useRef(true)
   useEffect(() => {
-    if (!article || !initial.current) return
-    initial.current = false
-    if (opened || selected || asked) return
-    const first = ARTICLE_CHANNELS.find((channel) =>
-      article.channels[channel].blocks.some((entry) => !entry.hidden),
-    )
-    if (!first) setPreview(null)
-    else if (mobile && first !== ARTICLE_CHANNELS[0]) setPreview(first)
-  }, [article, asked, opened, selected, setPreview, mobile])
-  useEffect(() => {
-    if (mode === 'view' || mobile) return
-    const state = viewerStateOf(id)
-    if (!state.opened)
-      setPreview(isArticleChannel(state.selection[0]) ? state.selection[0] : ARTICLE_CHANNELS[0])
-  }, [id, mode, mobile, setPreview])
+    if (!article) return
+    if (isArticleChannel(opened) && !channels.includes(opened)) {
+      setViewerState(id, { opened: null, selection: [], articleCovers: false })
+    } else if (mode !== 'view' && !mobile && !opened && preview) setPreview(preview)
+  }, [id, article, channels, mode, mobile, opened, preview, setPreview])
   const [here, setHere] = useState<string | null>(null)
   const [target, setTarget] = useState<ArticleState['target']>(null)
   const [open, setOpen] = useState<string | null>(null)
@@ -178,13 +139,13 @@ export function ArticleSheet({
     (key: string | null, channel?: Preview) => {
       setViewerState(id, { articleCovers: false })
       const name =
-        channel !== undefined
+        channel !== undefined && (channel === null || channels.includes(channel))
           ? channel
           : rows.some((row) => row.block.id === key)
             ? preview
             : (article &&
-                ARTICLE_CHANNELS.find((c) =>
-                  article.channels[c].blocks.some(
+                channels.find((c) =>
+                  article.channels[c]?.blocks.some(
                     (entry) => 'block' in entry && entry.block.id === key,
                   ),
                 )) ||
@@ -192,7 +153,7 @@ export function ArticleSheet({
       setPreview(name)
       setTarget({ seq: ++seq.current, id: key })
     },
-    [article, rows, preview, setPreview, id],
+    [article, channels, rows, preview, setPreview, id],
   )
   const lastAsk = useRef<number | null>(null)
   useEffect(() => {
@@ -206,8 +167,8 @@ export function ArticleSheet({
         controls.commands?.fitAll()
       } else if (!asked.flash && !asked.open && overview && asked.block) {
         // A block shared by several channels does not identify a phone to open or scroll.
-        const projected = ARTICLE_CHANNELS.some((name) =>
-          article.channels[name].blocks.some(
+        const projected = channels.some((name) =>
+          article.channels[name]?.blocks.some(
             (entry) =>
               !entry.hidden && ('block' in entry ? entry.block.id : entry.blockId) === asked.block,
           ),
@@ -217,7 +178,7 @@ export function ArticleSheet({
       onAsked(asked.seq)
     })
     return () => cancelAnimationFrame(frame)
-  }, [article, asked, go, close, onAsked, controls, id, overview])
+  }, [article, channels, asked, go, close, onAsked, controls, id, overview])
   const threads = comments.threads
   const pins = useMemo(() => {
     const all = threads ?? []
@@ -254,13 +215,16 @@ export function ArticleSheet({
     revealed()
     go(writing)
   }, [article, writing, reveal, go, revealed])
-  const changed = useMemo(() => {
+  const { changed, sourceChanged } = useMemo(() => {
     const changes = walk?.changes
-    return new Set(
+    const blocks =
       changes?.kind === 'blocks'
-        ? changes.blocks.filter((b) => !b.channel || b.channel === preview).map((b) => b.id)
-        : [],
-    )
+        ? changes.blocks.filter((b) => !b.channel || b.channel === preview)
+        : []
+    return {
+      changed: new Set(blocks.map((b) => b.id)),
+      sourceChanged: blocks.filter((b) => b.sourceChanged).map((b) => b.id),
+    }
   }, [walk?.changes, preview])
   const headings = useMemo(
     () =>
@@ -406,13 +370,12 @@ export function ArticleSheet({
     link.keys((key) => {
       if (key === 'Escape') setViewerState(id, { opened: null })
       else if (key === 'ArrowLeft' || key === 'ArrowRight') {
-        const next =
-          ARTICLE_CHANNELS[ARTICLE_CHANNELS.indexOf(preview) + (key === 'ArrowLeft' ? -1 : 1)]
+        const next = channels[channels.indexOf(preview) + (key === 'ArrowLeft' ? -1 : 1)]
         if (next) setPreview(next)
       }
     })
     return () => link.keys(null)
-  }, [link, canvas, opened, id, preview, setPreview])
+  }, [link, canvas, channels, opened, id, preview, setPreview])
   useEffect(() => {
     for (const [name, channelLink] of links) {
       const current = name === preview && !overview
@@ -429,6 +392,7 @@ export function ArticleSheet({
           active: current ? active : null,
           writing,
           changed: name === preview && walk?.marking ? [...changed] : [],
+          sourceChanged: name === preview && walk?.marking ? sourceChanged : [],
           pins: comments.shown ? pins.map(({ id, n }) => ({ id, n })) : [],
         },
       })
@@ -445,6 +409,7 @@ export function ArticleSheet({
     writing,
     walk?.marking,
     changed,
+    sourceChanged,
     comments.shown,
     pins,
   ])
@@ -471,8 +436,8 @@ export function ArticleSheet({
     setViewerState(id, { opened: null })
   }
   const tools: DockTool[] = []
-  if (mobile) {
-    const all = [null, ...ARTICLE_CHANNELS]
+  if (mobile && channels.length) {
+    const all = [null, ...channels]
     const name = t(`article.${preview ?? 'base'}`)
     tools.push({
       id: 'channel',
@@ -491,7 +456,7 @@ export function ArticleSheet({
         </DockMenu>
       ),
     })
-  } else if (preview === null) {
+  } else if (preview === null && channels.length) {
     tools.push({
       id: 'back',
       group: 'back',
@@ -507,6 +472,7 @@ export function ArticleSheet({
       {canvas ? (
         <ArticleCanvas
           id={id}
+          channels={channels}
           panel={panel}
           controls={controls}
           url={url}

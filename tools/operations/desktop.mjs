@@ -8,8 +8,15 @@ const target = process.argv[2]
 if (target !== 'local' && target !== 'test') throw new Error('Choose local or test')
 const config = parseEnv(await readFile(new URL('./' + target + '.env', import.meta.url), 'utf8'))
 const host = config.KETTU_OPS_HOST ?? '127.0.0.1'
-const account = new URL('http://' + host + ':' + config.KETTU_OPS_PORT).origin
-const profile = join(homedir(), '.kettu-operations', 'desktop-' + target)
+const external = target === 'test' ? process.env.KETTU_OPS_SITE_ORIGIN : undefined
+if (external && (new URL(external).origin !== external || !external.startsWith('https://')))
+  throw new Error('Use a canonical HTTPS origin for the account server')
+const account = external || new URL('http://' + host + ':' + config.KETTU_OPS_PORT).origin
+const profile = join(
+  homedir(),
+  '.kettu-operations',
+  'desktop-' + target + (external ? '-' + encodeURIComponent(new URL(external).host) : ''),
+)
 
 // Keep each issuer's refresh tokens and paired devices in its own development profile.
 await mkdir(profile, { recursive: true, mode: 0o700 })
@@ -38,7 +45,6 @@ const child = spawn(executable, ['--user-data-dir=' + profile], {
   env: {
     ...process.env,
     KETTU_ACCOUNT_URL: account,
-    KETTU_PLATFORM_MODELS: '1',
     KETTU_RELAY_URL: 'https://192.168.1.19:4393',
     // Keep the test credential on the platform origin even when no push gateway is available.
     KETTU_PUSH_URL: account,

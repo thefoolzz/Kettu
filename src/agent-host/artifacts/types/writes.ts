@@ -124,7 +124,11 @@ function touches(
   after: string,
 ): (piece: ArtifactPiece) => boolean {
   if (type === 'article') {
-    const ids = new Set(compareArticles(before, after).map((b) => b.id))
+    const ids = new Set(
+      compareArticles(before, after)
+        .filter((b) => !b.sourceChanged)
+        .map((b) => b.id),
+    )
     return (piece) => piece.kind === 'block' && ids.has(piece.id)
   }
   if (type === 'document') {

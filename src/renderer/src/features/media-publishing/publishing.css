@@ -37,7 +37,7 @@
   border-radius: var(--radius-tile);
 }
 
-.k-pub-platform svg {
+.k-pub-platform img {
   width: calc(var(--icon-size) + var(--space-1));
   height: calc(var(--icon-size) + var(--space-1));
 }

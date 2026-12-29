@@ -75,6 +75,7 @@ export type AccountStatus =
       /** The subscription's status as the service names it: `none` without one. */
       subscription: string
       /** Null until read, or from a service that does not report them. */
+      workOrigin?: string | null
       plan: AccountPlan | null
       usage: AccountUsage | null
       /** The points the account has to spend; null until read or from a service without them. */

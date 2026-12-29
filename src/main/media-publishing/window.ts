@@ -2,10 +2,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { BaseWindow, session, WebContentsView, type Session } from 'electron'
 import { restrictPermissions } from '../permissions'
 import { loadAvatar } from './avatar'
-import type { EditorPage, MediaPlatformAdapter } from './platforms/adapter'
+import type { AccountAdapter, EditorPage, MediaPlatformAdapter } from './platforms/adapter'
 import type { Identity } from './service'
 import { displayText } from './store'
-import { creatorUrl, record } from './validation'
+import { creatorUrl, isLoginPage, record } from './validation'
 import editorScript from './creator-page.js?raw'
 import identityScript from './identity.js?raw'
 
@@ -45,7 +45,7 @@ export class CreatorWindow implements EditorPage {
   readonly closed: Promise<'closed'>
 
   constructor(
-    readonly adapter: MediaPlatformAdapter,
+    private readonly adapter: AccountAdapter | MediaPlatformAdapter,
     readonly profile: string,
     onClose: () => void,
   ) {
@@ -91,7 +91,7 @@ export class CreatorWindow implements EditorPage {
       if (event.isMainFrame && !creatorUrl(adapter, event.url, true)) event.preventDefault()
     })
     contents.setWindowOpenHandler(({ url }) => {
-      if (this.openingEditor && creatorUrl(adapter, url) && adapter.isEditor(url)) {
+      if (this.openingEditor && creatorUrl(adapter, url) && this.editorAdapter.isEditor(url)) {
         this.openingEditor = false
         void this.load(url).catch(() => this.close())
       }
@@ -123,10 +123,55 @@ export class CreatorWindow implements EditorPage {
     const ready = Promise.withResolvers<void>()
     contents.once('dom-ready', ready.resolve)
     try {
-      await bounded(Promise.race([contents.loadURL(url), ready.promise]), 30_000)
+      const load = contents.loadURL(url).catch((error: unknown) => {
+        // A signed-out dashboard can redirect to sign-in before DOM ready.
+        if (
+          this.adapter.loginUrl &&
+          url === this.adapter.home &&
+          record(error) &&
+          error.code === 'ERR_ABORTED'
+        )
+          return Promise.race([ready.promise, this.closed])
+        throw error
+      })
+      await bounded(Promise.race([load, ready.promise]), 30_000)
     } finally {
       contents.removeListener('dom-ready', ready.resolve)
     }
+  }
+
+  private async readProfile() {
+    if (this.window.isDestroyed()) return null
+    const contents = this.view.webContents
+    // A redirect can leave the old document's script pending until its timeout.
+    const navigation = Promise.withResolvers<null>()
+    const cancel = () => navigation.resolve(null)
+    contents.once('did-navigate', cancel)
+    try {
+      const result = await Promise.race([
+        this.closed,
+        navigation.promise,
+        this.getIdentity(true).catch(() => null),
+      ])
+      return result === 'closed' ? null : result
+    } finally {
+      contents.off('did-navigate', cancel)
+    }
+  }
+
+  async dashboardIdentity() {
+    let user = await this.readProfile()
+    if ('editor' in this.adapter) return user
+    // Creator sites can briefly show a signed-out page while restoring the session.
+    for (const ms of [500, 1500]) {
+      if (user && user !== 'expired') return user
+      await Promise.race([this.closed, delay(ms)])
+      if (this.window.isDestroyed()) return null
+      user = await this.readProfile()
+    }
+    if (this.window.isDestroyed()) return null
+    if (!user && isLoginPage(this.adapter, this.url)) return 'expired' as const
+    return user
   }
 
   async getIdentity(withAvatar = false): Promise<Identity | 'expired' | null> {
@@ -155,11 +200,12 @@ export class CreatorWindow implements EditorPage {
   async login() {
     this.show()
     try {
-      await this.load()
+      // External sign-in pages need the return URL supplied by the creator site.
+      const { loginUrl } = this.adapter
+      await this.load(loginUrl && creatorUrl(this.adapter, loginUrl) ? loginUrl : this.adapter.home)
       const deadline = Date.now() + 5 * 60_000
       while (Date.now() < deadline && !this.window.isDestroyed()) {
-        const result = await Promise.race([this.closed, this.getIdentity(true).catch(() => null)])
-        if (result === 'closed') return 'cancelled' as const
+        const result = await this.readProfile()
         if (result && result !== 'expired') return result
         await Promise.race([this.closed, delay(1800)])
       }
@@ -169,30 +215,34 @@ export class CreatorWindow implements EditorPage {
     return this.window.isDestroyed() ? ('cancelled' as const) : ('unavailable' as const)
   }
 
+  get editorAdapter() {
+    if (!('editor' in this.adapter)) throw new Error('Unsupported editor')
+    return this.adapter
+  }
+
   async edit(operation: Operation, data?: unknown): Promise<unknown> {
+    const adapter = this.editorAdapter
     const url = this.url
-    if (
-      !creatorUrl(this.adapter, url) ||
-      (operation !== 'newArticle' && !this.adapter.isEditor(url))
-    )
+    if (!creatorUrl(adapter, url) || (operation !== 'newArticle' && !adapter.isEditor(url)))
       throw new Error('Invalid editor')
     const args = [url, operation, data].map((value) => JSON.stringify(value)).join(',')
     return bounded(
       this.view.webContents.executeJavaScriptInIsolatedWorld(EDITOR_WORLD, [
-        { code: `(${editorScript})(${this.adapter.editor},${args})` },
+        { code: `(${editorScript})(${adapter.editor},${args})` },
       ]),
       operation === 'manualSave' ? 30 * 60_000 : 90_000,
     )
   }
 
   async openNewEditor() {
+    const adapter = this.editorAdapter
     this.openingEditor = true
     try {
       // The navigation may destroy the document that handled the click.
       await this.edit('newArticle').catch(() => false)
       const deadline = Date.now() + 20_000
       while (this.url && Date.now() < deadline) {
-        if (creatorUrl(this.adapter, this.url) && this.adapter.isEditor(this.url)) return
+        if (creatorUrl(adapter, this.url) && adapter.isEditor(this.url)) return
         await delay(200)
       }
       throw new Error('Editor did not open')

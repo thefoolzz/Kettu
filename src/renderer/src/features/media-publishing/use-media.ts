@@ -7,8 +7,36 @@ import type {
   MediaPublishingApi,
 } from '@shared/media-publishing'
 
+export type ListedAccount = MediaAccount & { label: string }
+
+const MIN_CODE_LENGTH = 4
+
+// Use the local account id, never the platform identity. Derive labels before filtering so
+// searching, starring or reordering an account cannot change the code on its confirmation.
+export function accountLabels(accounts: MediaAccount[]) {
+  const codes = new Map<string, string>()
+  const groups = Map.groupBy(
+    accounts,
+    (a) => a.platform + ':' + a.name.normalize('NFKC').toLowerCase(),
+  )
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    let size = MIN_CODE_LENGTH
+    while (
+      size < group[0]!.id.length &&
+      new Set(group.map((a) => a.id.slice(0, size))).size < group.length
+    )
+      size++
+    for (const { id } of group) codes.set(id, id.slice(0, size))
+  }
+  return (id: string, name: string) => {
+    const code = codes.get(id)
+    return code ? '#' + code + ' · ' + name : name
+  }
+}
+
 interface MediaData {
-  accounts: MediaAccount[]
+  accounts: ListedAccount[]
   history: MediaDelivery[]
 }
 
@@ -31,7 +59,11 @@ export function useMedia(articleId?: string) {
           articleId ? api.history(articleId) : [],
         ])
         if (read !== request) return
-        setData({ accounts, history })
+        const label = accountLabels(accounts)
+        setData({
+          accounts: accounts.map((a) => ({ ...a, label: label(a.id, a.name) })),
+          history: history.map((row) => ({ ...row, name: label(row.accountId, row.name) })),
+        })
         setFailed(false)
       } catch {
         if (read === request) setFailed(true)

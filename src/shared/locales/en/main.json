@@ -461,5 +461,17 @@
   },
   "computer": {
     "cannotIdentifyApp": "Could not read the app identifier for “{{name}}”, so it was not added. Enter its identifier manually instead."
+  },
+  "mediaAccounts": {
+    "wechat": "WeChat Official Accounts",
+    "xiaohongshu": "Xiaohongshu",
+    "douyin": "Douyin",
+    "bilibili": "Bilibili",
+    "kuaishou": "Kuaishou",
+    "wechat_channels": "WeChat Channels",
+    "add": "Add account",
+    "reconnect": "Sign in again",
+    "cancel": "Cancel",
+    "confirm": "Connect this {{platform}} account?"
   }
 }

@@ -29,6 +29,40 @@ function wechat({ all, first, named, visible, wait, normalize, field }) {
   // Let ProseMirror consume each native edit and update its selection before the next
   // transaction. A synchronous paste otherwise replaces text the editor hasn't seen yet.
   const commit = () => new Promise((resolve) => setTimeout(resolve, 0))
+  const insertText = (parts) => {
+    const plain = parts.map((part) => part.text).join('\n')
+    if (!parts.some((part) => part.format)) {
+      document.execCommand('insertText', false, plain)
+      return
+    }
+    const tags = {
+      heading: 'h2',
+      quote: 'blockquote',
+      code: 'pre',
+      emphasis: 'strong',
+      caption: 'em',
+    }
+    // Inserting each run separately leaves the caret inside the previous quote or code block.
+    const body = document.createElement('div')
+    for (const part of parts) {
+      const tag = tags[part.format] ?? 'p'
+      const block = document.createElement(tag)
+      if (tag === 'pre') block.textContent = part.text
+      else {
+        for (const [i, line] of part.text.split('\n').entries()) {
+          if (i) block.append(document.createElement('br'))
+          block.append(line)
+        }
+      }
+      if (tag === 'strong' || tag === 'em') {
+        const paragraph = document.createElement('p')
+        paragraph.append(block)
+        body.append(paragraph)
+      } else body.append(block)
+    }
+    if (!document.execCommand('insertHTML', false, body.innerHTML))
+      document.execCommand('insertText', false, plain)
+  }
   const dismissGuide = async () => {
     const guide = first('.weui-desktop-dialog__wrp.education-dialog')
     const close = guide?.querySelector('.weui-desktop-dialog__close-btn')
@@ -73,14 +107,17 @@ function wechat({ all, first, named, visible, wait, normalize, field }) {
       title.blur()
       const uploads = []
       editor.focus()
-      for (const [index, part] of data.parts.entries()) {
+      for (let index = 0; index < data.parts.length; index++) {
+        const part = data.parts[index]
         if (document.activeElement !== editor) editor.focus()
         if (index) {
           document.execCommand('insertParagraph')
           await commit()
         }
         if ('text' in part) {
-          document.execCommand('insertText', false, part.text)
+          const from = index
+          while (data.parts[index + 1]?.text !== undefined) index++
+          insertText(data.parts.slice(from, index + 1))
           await commit()
         } else uploads.push(await paste(editor, files[part.image]))
       }

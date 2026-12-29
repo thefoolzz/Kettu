@@ -8,7 +8,7 @@ export const postgresTests = !!process.versions.bun && !!process.env.KETTU_OPS_T
 export async function testDatabase(now = Date.now, initialize = true) {
   const options = {
     hostname: '127.0.0.1',
-    port: 5432,
+    port: Number(process.env.KETTU_OPS_TEST_PORT ?? 5432),
     username: 'postgres',
     database: 'kettu_ops_unit',
     password: (await readFile(process.env.KETTU_OPS_TEST_PASSWORD_FILE!, 'utf8')).trim(),

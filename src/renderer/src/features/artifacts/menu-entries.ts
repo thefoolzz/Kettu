@@ -141,9 +141,8 @@ export interface MenuOptions {
   onOpen?: () => void
   /** In the viewer, which shows the page live. */
   onReload?: () => void
-  onVersionHistory: () => void
-  /** Where the history can show beside the artifact, whether it does; Version history checks it. */
-  historyOpen?: boolean
+  /** On cards and lists. The viewer places history according to the space in its toolbar. */
+  onVersionHistory?: () => void
   onDeleted?: () => void
   /** Saves the page as an image, where it is a single page a host can render. */
   onDownloadPng?: () => void
@@ -167,7 +166,7 @@ export interface Entry {
   danger?: boolean
   /** A line above it. */
   divider?: boolean
-  /** A choice that is on, such as the history shown beside the artifact. */
+  /** A choice that is on, such as saving back to an Office file. */
   checked?: boolean
   disabled?: boolean
   /** Choices that open to the side in the page's menus; each its own item in a context menu. */
@@ -190,8 +189,7 @@ export function useEntries(target: MenuTarget, options: MenuOptions): Entry[] {
   const prints = useHostHas('thumbnails')
   const failed = (error: unknown) => toast(errorMessage(error), undefined, { tone: 'warning' })
   const typed = target.type ?? null
-  const { onOpen, onReload, onVersionHistory, historyOpen, onDeleted, onDownloadPng, onShare } =
-    options
+  const { onOpen, onReload, onVersionHistory, onDeleted, onDownloadPng, onShare } = options
 
   const taken = { ...target, canvas: target.kind === 'canvas' }
   const formats = useArtifactFormats(
@@ -378,22 +376,21 @@ export function useEntries(target: MenuTarget, options: MenuOptions): Entry[] {
       })
     }
   }
-  entries.push(
-    {
-      key: 'rename',
-      divider: options.exportsApart,
-      label: t('menu.rename'),
-      icon: PencilEdit02Icon,
-      run: () => askArtifactDialog({ kind: 'rename', id: target.id, title: target.title }),
-    },
-    {
+  entries.push({
+    key: 'rename',
+    divider: options.exportsApart,
+    label: t('menu.rename'),
+    icon: PencilEdit02Icon,
+    run: () => askArtifactDialog({ kind: 'rename', id: target.id, title: target.title }),
+  })
+  if (onVersionHistory) {
+    entries.push({
       key: 'history',
       label: t('menu.versionHistory'),
       icon: Clock01Icon,
-      checked: historyOpen,
       run: onVersionHistory,
-    },
-  )
+    })
+  }
   if (session && !options.inSession) {
     entries.push({
       key: 'session',

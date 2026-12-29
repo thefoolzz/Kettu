@@ -1,3 +1,5 @@
+import { workSchema } from './sharing/schema'
+
 export const schema = `
     CREATE TABLE IF NOT EXISTS members(
       id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, digest TEXT NOT NULL,
@@ -11,6 +13,7 @@ export const schema = `
     CREATE TABLE IF NOT EXISTS sessions(
       id TEXT PRIMARY KEY, "user" TEXT NOT NULL, device TEXT NOT NULL,
       hash TEXT UNIQUE NOT NULL, scope TEXT NOT NULL, created BIGINT NOT NULL, expires BIGINT NOT NULL);
+    ${workSchema}
     CREATE INDEX IF NOT EXISTS userSessions ON sessions("user",expires);
     CREATE TABLE IF NOT EXISTS desktop_codes(
       hash TEXT PRIMARY KEY, "user" TEXT NOT NULL REFERENCES members(id),

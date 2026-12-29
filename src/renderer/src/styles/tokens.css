@@ -579,6 +579,9 @@
   --brand-xiaomi: #ff6900;
   --brand-xiaohongshu: #ed2548;
   --brand-douyin: #fe2c55;
+  --brand-kuaishou: light-dark(#bb3c09, #ff7743);
+  --brand-bilibili: light-dark(#007299, #4cc5ee);
+  --brand-wechat-channels: light-dark(#a65800, #ffae40);
   --brand-nvidia: #639e00;
   --brand-tencent-blue: #0055e9;
   --brand-tencent-cyan: #00bcff;

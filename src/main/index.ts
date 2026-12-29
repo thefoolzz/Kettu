@@ -27,7 +27,7 @@ import { BROWSER_PARTITION, isDraftBrowserSession, sessionBrowserTabsOf } from '
 import { inferExtensionDownloadTarget } from '@shared/browser-extension-updates'
 import { browserHostFile } from '@shared/browser-host'
 import { IDLE_CONTROL } from '@shared/control'
-import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
+import { EMBEDDED_CLAUDE_CLI } from '@shared/bundled-claude'
 import { CREATOR_DESKTOP } from '@shared/creator-settings'
 import { guardKettuFetch } from '@shared/kettu-hosts'
 import { matchLocale, resolveLocale, type Locale } from '@shared/locale'
@@ -1820,7 +1820,7 @@ async function start(): Promise<void> {
       return systemProxySession.resolveProxy(url)
     },
     ensureProtocolBridge: async (onProgress) => {
-      if (BUNDLED_CLAUDE && app.isPackaged)
+      if (EMBEDDED_CLAUDE_CLI && app.isPackaged)
         return join(process.resourcesPath, 'native-plugins', protocolBridgeFile(process.platform))
       await nativePluginsReady
       return ensureProtocolBridge(nativePlugins, (progress) => onProgress(progress.percent))
@@ -2876,6 +2876,10 @@ async function start(): Promise<void> {
     rasterizeDiagram: (svg, width, height) => artifacts.rasterizeDiagram(svg, width, height),
     kettu: {
       base: accountBase,
+      workOrigin: () => {
+        const status = account.status()
+        return status.state === 'signed-in' ? status.workOrigin : undefined
+      },
       account: () => (cloudOn() ? account.signedIn() : null),
       withToken: (call) =>
         account.withAccessToken(call, (error) => error instanceof KettuUnauthorized),

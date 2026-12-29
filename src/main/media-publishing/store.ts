@@ -1,6 +1,7 @@
-import { isArticleChannel } from '@shared/article'
-import type { MediaAccount, MediaDelivery } from '@shared/media-publishing'
+import { isMediaPlatform, type MediaAccount, type MediaDelivery } from '@shared/media-publishing'
+import { isVideoPlatform, type VideoTarget } from '@shared/video-publishing'
 import { readJsonFile, writeFileAtomic } from '../json-file'
+import type { DriverKind } from './driver'
 import { cachedAvatar } from './avatar'
 import { closedEditor, interrupted, stages } from './lifecycle'
 import { localArticle, mediaId, receiptFor, record, target } from './validation'
@@ -10,9 +11,15 @@ export interface Binding extends MediaAccount {
   identity: string
 }
 
+// Keep receipts from the video preview build readable, outside the active delivery queue.
+type ArchivedVideo = Omit<MediaDelivery, 'platform' | 'action' | 'articleId' | 'version'> &
+  VideoTarget & { title: string; videoHash: string; videoScope?: string }
+export type ArticleDelivery = MediaDelivery & { driver: DriverKind; postHash?: string }
+type StoredDelivery = ArticleDelivery | ArchivedVideo
+
 interface StoredState {
   accounts: Binding[]
-  deliveries: MediaDelivery[]
+  deliveries: ArticleDelivery[]
 }
 
 export function displayText(value: unknown): string {
@@ -24,7 +31,7 @@ export function displayText(value: unknown): string {
 function binding(value: unknown): Binding {
   if (
     !record(value) ||
-    !isArticleChannel(value.platform) ||
+    !isMediaPlatform(value.platform) ||
     (value.status !== 'connected' && value.status !== 'expired')
   )
     throw new Error('Invalid media account')
@@ -36,25 +43,65 @@ function binding(value: unknown): Binding {
     avatar: cachedAvatar(value.avatar),
     platform: value.platform,
     status: value.status,
+    ...(value.favorite === true && { favorite: true }),
   }
 }
 
-function recover(value: unknown): MediaDelivery {
+function destination(value: Record<string, unknown>) {
+  if ('videoHash' in value) {
+    if (
+      !isVideoPlatform(value.platform) ||
+      (value.action !== 'fill_editor' && value.action !== 'publish') ||
+      typeof value.videoHash !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(value.videoHash) ||
+      'articleId' in value ||
+      'version' in value
+    )
+      throw new Error('Invalid video receipt')
+    const scope = value.videoScope
+    if (scope !== undefined && (typeof scope !== 'string' || !/^[a-f0-9]{64}$/.test(scope)))
+      throw new Error('Invalid video scope')
+    return {
+      platform: value.platform,
+      action: value.action as VideoTarget['action'],
+      accountId: mediaId(value.accountId),
+      title: displayText(value.title),
+      videoHash: value.videoHash,
+      videoScope: scope,
+    }
+  }
   if (
-    !record(value) ||
     typeof value.version !== 'number' ||
     !Number.isSafeInteger(value.version) ||
-    value.version < 1 ||
+    value.version < 1
+  )
+    throw new Error('Invalid receipt')
+  const driver = value.driver === undefined ? 'web' : value.driver
+  if (driver !== 'web' && driver !== 'official_api' && driver !== 'cli')
+    throw new Error('Invalid media driver')
+  const hash = value.postHash
+  if (hash !== undefined && (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)))
+    throw new Error('Invalid post hash')
+  return {
+    driver: driver as DriverKind,
+    ...(hash && { postHash: hash }),
+    ...target(value),
+    articleId: localArticle(value.articleId),
+    version: value.version,
+  }
+}
+
+function recover(value: unknown): StoredDelivery {
+  if (
+    !record(value) ||
     typeof value.createdAt !== 'number' ||
     !Number.isSafeInteger(value.createdAt)
   )
     throw new Error('Invalid receipt')
   const job = {
-    ...target(value),
+    ...destination(value),
     id: mediaId(value.id),
     reviewId: mediaId(value.reviewId),
-    articleId: localArticle(value.articleId),
-    version: value.version,
     name: displayText(value.name),
     createdAt: value.createdAt,
   }
@@ -79,6 +126,7 @@ function recover(value: unknown): MediaDelivery {
     case 'invalid_content':
     case 'fill_failed':
     case 'cover_failed':
+      return { ...job, result }
     case 'editor_closed':
     case 'unknown':
       return { ...job, result }
@@ -89,6 +137,7 @@ function recover(value: unknown): MediaDelivery {
 
 export class MediaStore {
   private state?: StoredState
+  private archive: ArchivedVideo[] = []
   private pending = Promise.resolve()
 
   constructor(
@@ -113,7 +162,9 @@ export class MediaStore {
       new Set(accounts.map((a) => a.profile)).size !== accounts.length
     )
       throw new Error('Duplicate media profile')
-    return { accounts, deliveries: file.value.deliveries.map(recover) }
+    const rows = file.value.deliveries.map(recover)
+    this.archive = rows.filter((row) => 'videoHash' in row)
+    return { accounts, deliveries: rows.filter((row) => 'articleId' in row) }
   }
 
   // Check and commit under one queue, including requests from other windows. Expose only durable state.
@@ -123,7 +174,11 @@ export class MediaStore {
       const next = write ? structuredClone(current) : current
       const answer = await task(next)
       if (write) {
-        await writeFileAtomic(this.path, JSON.stringify(next), 0o600)
+        await writeFileAtomic(
+          this.path,
+          JSON.stringify({ ...next, deliveries: [...next.deliveries, ...this.archive] }),
+          0o600,
+        )
         this.state = next
         this.changed()
       }

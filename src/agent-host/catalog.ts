@@ -12,7 +12,7 @@ import type {
   ModelApiReason,
   UnusedProgramReason,
 } from '@shared/agent-host'
-import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
+import { BUNDLED_CLAUDE, EMBEDDED_CLAUDE_CLI } from '@shared/bundled-claude'
 import type { NodeRuntime } from '@shared/host-control'
 import type { Platform } from '@shared/platform'
 import type { HostSettings } from '@shared/settings'
@@ -467,6 +467,8 @@ export function buildCatalog(fakeAgentPath: string | null): AgentDefinition[] {
       },
     }
     delete claude.installs
+    // With no embedded executable, install the SDK with its own platform binary on first use.
+    if (!EMBEDDED_CLAUDE_CLI) delete claude.cli
     return [claude, CODEX]
   }
   const catalog = [
@@ -941,7 +943,11 @@ async function packageInstalls(
   const installed = await (
     ctx.installed ?? ((id, name) => listInstalled(ctx.adaptersDir, id, name))
   )(def.id, launch.package)
-  const { runs, below } = orderInstalls(installed, choice)
+  const compatible =
+    BUNDLED_CLAUDE && def.id === 'claude-code' && !def.cli
+      ? installed.filter((install) => !install.withoutCli)
+      : installed
+  const { runs, below } = orderInstalls(compatible, choice)
   return { atPin: runs, other: below }
 }
 

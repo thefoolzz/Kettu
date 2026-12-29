@@ -1,9 +1,13 @@
 import type { CatalogEntry } from './settings-catalog'
 
-// The local desktop build selects the same runtime in main, the agent host and the renderer.
-declare const __KETTU_BUNDLED_CLAUDE__: boolean
+// All desktop builds share one catalog. Only the test package carries a separate CLI.
+declare const __KETTU_CREATOR_DESKTOP__: boolean
 export const BUNDLED_CLAUDE =
-  typeof __KETTU_BUNDLED_CLAUDE__ !== 'undefined' && __KETTU_BUNDLED_CLAUDE__
+  typeof __KETTU_CREATOR_DESKTOP__ !== 'undefined' && __KETTU_CREATOR_DESKTOP__
+
+declare const __KETTU_EMBEDDED_CLAUDE_CLI__: boolean
+export const EMBEDDED_CLAUDE_CLI =
+  typeof __KETTU_EMBEDDED_CLAUDE_CLI__ !== 'undefined' && __KETTU_EMBEDDED_CLAUDE_CLI__
 
 const hiddenSections = new Set(['agents', 'harnesses', 'providers'])
 

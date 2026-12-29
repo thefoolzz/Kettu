@@ -235,6 +235,7 @@ const api: KettuApi = {
     onProposal: subscribe('publishing:proposal'),
     accounts: () => invoke('publishing:accounts'),
     login: (request) => invoke('publishing:login', request),
+    setFavorite: (id, favorite) => invoke('publishing:set-favorite', id, favorite),
     remove: (id) => invoke('publishing:remove', id),
     openAccount: (id) => invoke('publishing:open-account', id),
     review: (selection) => invoke('publishing:review', selection),
@@ -399,6 +400,7 @@ const api: KettuApi = {
     onChanged: onAccountChanged,
   },
   sharing: {
+    works: (request) => invoke('sharing:works', request),
     status: () => invoke('sharing:status'),
     refresh: () => invoke('sharing:refresh'),
     connect: (token, accountId) => invoke('sharing:connect', token, accountId),

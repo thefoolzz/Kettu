@@ -7,7 +7,6 @@ import {
   PaintBoardIcon,
   Presentation01Icon,
 } from '@hugeicons/core-free-icons'
-import { ARTICLE_CHANNELS } from '@shared/article'
 import type { ArtifactSummary } from '@shared/artifacts'
 import { i18n } from '@renderer/lib/i18n'
 import type { MenuItem } from '@renderer/components/affect/app-shell'
@@ -30,9 +29,10 @@ export function articleLabel(summary?: ArtifactSummary | null, detail = false): 
   const title = i18n.t('artifacts:page.kinds.article')
   const channels = summary.articleChannels
   if (!channels) return title
-  const previews = detail
-    ? channels.map((name) => i18n.t(`artifacts:article.${name}`)).join(' · ') ||
-      i18n.t('artifacts:article.none')
-    : i18n.t('artifacts:article.count', { ready: channels.length, total: ARTICLE_CHANNELS.length })
+  if (!channels.length) return title
+  const previews =
+    detail || channels.length === 1
+      ? channels.map((name) => i18n.t(`artifacts:article.${name}`)).join(' · ')
+      : i18n.t('artifacts:article.count', { ready: channels.length })
   return `${title} · ${previews}`
 }

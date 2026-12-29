@@ -1645,6 +1645,7 @@ export function registerIpcHandlers({
   })
   handle('account:sign-out', 0, () => account.signOut())
 
+  handle('sharing:works', 1, (_, request) => sharing.works(request))
   handle('sharing:status', 0, () => sharing.status())
   handle('sharing:refresh', 0, () => sharing.refresh())
   handle('sharing:connect', 2, (_, token, accountId) => sharing.connect(token, accountId))

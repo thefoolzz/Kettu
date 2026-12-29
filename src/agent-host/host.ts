@@ -3258,7 +3258,7 @@ export class AgentHost {
       store: usageStore,
       readers: options.usageReaders ?? LOG_READERS,
       addedAgents: options.settings.addedAgents.map((agent) => agent.id),
-      fromComputer: options.settings.usage.fromComputer,
+      fromComputer: !BUNDLED_CLAUDE && options.settings.usage.fromComputer,
       disabledLogAgents: options.settings.usage.disabledLogAgents ?? [],
       customLogPaths: options.settings.usage.customLogPaths ?? {},
       agentOrder: () => this.settings.agentOrder,
@@ -6100,7 +6100,7 @@ export class AgentHost {
     if (!CREATOR_DESKTOP && previous.git.backgroundFetch !== next.git.backgroundFetch) {
       this.git?.setBackgroundFetch(next.git.backgroundFetch)
     }
-    this.usage.setFromComputer(next.usage.fromComputer)
+    this.usage.setFromComputer(!BUNDLED_CLAUDE && next.usage.fromComputer)
     void this.usage.setLogOptions(
       next.usage.disabledLogAgents ?? [],
       next.usage.customLogPaths ?? {},

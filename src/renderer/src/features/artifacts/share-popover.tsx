@@ -8,6 +8,8 @@ import type { ShareAccess } from '@shared/sharing'
 import { Icon, Popover } from '@renderer/components/affect/app-shell'
 import { Button } from '@renderer/components/affect/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
+import { artifactSharing } from './artifact-host'
+import { WorkShareButton } from './work-button'
 import { ArtifactHostScope } from './artifact-host-scope'
 import { SharePanel } from './share-panel'
 import { useShare, type ShareProps } from './use-share'
@@ -30,6 +32,18 @@ export type SharedWith = Exclude<ShareAccess, 'private'> | null
 
 /** Publishing happens on the artifact's host, with that host's accounts. */
 export function ShareButton(props: ShareButtonProps) {
+  const sharing = artifactSharing(props.id)
+  const account = sharing.useSharingStore((s) =>
+    s.status?.kettu.works && !s.status.published.some((entry) => entry.id === props.id)
+      ? s.status.kettu.account?.email
+      : null,
+  )
+  if (account)
+    return (
+      <ArtifactHostScope id={props.id}>
+        <WorkShareButton key={JSON.stringify([props.id, account])} {...props} sharing={sharing} />
+      </ArtifactHostScope>
+    )
   return (
     <ArtifactHostScope id={props.id}>
       {/* Another artifact in the same viewer starts afresh: nothing typed or said carries over. */}

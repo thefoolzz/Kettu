@@ -228,6 +228,12 @@ function Bar(props: BarProps) {
   const yieldedVerWRef = useRef(36)
   const canYieldVersion =
     !wide && entries.length > 0 && version !== null && version.of === null && !barSave
+  const versionFolded = yieldVersion && canYieldVersion
+  const activeSave = version?.of === null ? barSave : null
+  const historyInMenu =
+    versionFolded ||
+    activeSave?.save.state === 'failed' ||
+    (!version && menu?.target.deletedAt === null)
 
   const presenceTier = wide ? 'wide' : narrow ? 'narrow' : 'middle'
   const presenceFit = useMemo(
@@ -315,12 +321,13 @@ function Bar(props: BarProps) {
   const extra: MenuItem[] = [
     ...(cover && tight ? [cover] : []),
     ...(article?.items ?? []),
-    ...(yieldVersion && version
+    ...(historyInMenu
       ? [
           {
-            label: t('viewer.history'),
+            label: t('menu.versionHistory'),
             icon: Clock01Icon,
             value: versionShort ?? undefined,
+            checked: historyOpen,
             onSelect: onVersion,
           },
         ]
@@ -486,7 +493,7 @@ function Bar(props: BarProps) {
         <div
           className="avs-bar__left"
           data-bar="left"
-          data-tight-ver={yieldVersion && canYieldVersion ? '' : undefined}
+          data-tight-ver={versionFolded ? '' : undefined}
         >
           {onBack && fit.back && (
             <BarButton icon={ArrowLeft01Icon} label={backLabel} onClick={onBack} />
@@ -495,7 +502,6 @@ function Bar(props: BarProps) {
           {version &&
             versionWords &&
             (() => {
-              const activeSave = version.of === null ? barSave : null
               if (activeSave?.save.state === 'failed') {
                 const failed = activeSave.save
                 return (
@@ -626,6 +632,7 @@ function Bar(props: BarProps) {
         <ArticlePublishing
           key={publish.id + version.number}
           id={publish.id}
+          channels={publish.channels}
           title={title}
           version={version.number}
           open={publishing === publish.id}

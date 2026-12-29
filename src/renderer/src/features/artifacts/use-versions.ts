@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { CANVAS_SPLIT_NOTE } from '@shared/artifact-canvas'
 import type { VersionSummary } from '@shared/artifacts'
-import { artifactHost, errorMessage, host } from '@renderer/lib/host'
+import { artifactHost, artifactRefOf, errorMessage, host } from '@renderer/lib/host'
 import { usePluginNames } from '@renderer/stores/plugin-names'
 import { useSessionsStore } from '@renderer/stores/sessions'
 
-/** Every version, newest first, read again whenever the latest changes. */
+/** Every version, newest first. Opening History also checks for missed writes. */
 export function useVersions(
   id: string,
   head: number | null,
+  historyOpen: boolean,
 ): {
   versions: VersionSummary[] | null
   error: string | null
@@ -19,17 +20,26 @@ export function useVersions(
     versions: null,
     error: null,
   })
-  const hostId = artifactHost(id)
+  const ref = artifactRefOf(id)
+  const loaded = useRef<{ ref: string; version: number } | null>(null)
   useEffect(() => {
+    const last = loaded.current
+    if (!historyOpen && last?.ref === ref && last.version === head) return
+    loaded.current = null
+    if (head === null) return
     let live = true
     host('artifacts.versions', { id }).then(
-      (versions) => live && setRead({ versions, error: null }),
+      (versions) => {
+        if (!live) return
+        loaded.current = { ref, version: versions[0]?.version ?? 0 }
+        setRead({ versions, error: null })
+      },
       (error: unknown) => live && setRead((r) => ({ ...r, error: errorMessage(error) })),
     )
     return () => {
       live = false
     }
-  }, [id, head, hostId])
+  }, [id, ref, head, historyOpen])
   return read
 }
 

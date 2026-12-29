@@ -296,6 +296,7 @@ export interface AdminRemote {
 
 /** Publishing artifacts, whose methods check their own arguments. */
 export interface AdminSharing {
+  works?(request: unknown): Promise<import('@shared/cloud-works').WorkResult>
   status(): SharingStatus
   refresh(): Promise<SharingStatus>
   connect(token: unknown, accountId: unknown): Promise<SharingConnectResult>
@@ -1130,6 +1131,8 @@ export class HostAdmin {
         this.deps.restart(target)
         return null
       }
+      case 'sharing.works':
+        return this.sharing().works?.(params) ?? { error: 'unavailable' }
       case 'sharing.status':
         return this.sharing().status()
       case 'sharing.refresh':

@@ -2,10 +2,7 @@ import { visibleSettingsSection } from './bundled-claude'
 import type { CatalogEntry } from './settings-catalog'
 import { sectionOfPart, type SettingsPart, type SettingsSection } from './settings-places'
 
-// The daemon also imports SettingsStore. Only the Electron build runs the local workbench.
-declare const __KETTU_CREATOR_DESKTOP__: boolean
-export const CREATOR_DESKTOP =
-  typeof __KETTU_CREATOR_DESKTOP__ !== 'undefined' && __KETTU_CREATOR_DESKTOP__
+export { BUNDLED_CLAUDE as CREATOR_DESKTOP } from './bundled-claude'
 
 export const CREATOR_GROUPS = [
   ['general', 'appearance', 'conversation', 'media-accounts', 'account', 'hosts'],

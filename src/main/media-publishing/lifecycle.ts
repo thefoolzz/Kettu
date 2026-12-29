@@ -25,7 +25,8 @@ export function interrupted(action: MediaAction, stage: MediaStage): MediaOutcom
 }
 
 export function closedEditor(action: MediaAction) {
-  return action === 'save_draft' ? 'unknown' : 'editor_closed'
+  // Closing a manual draft or submission cannot prove that the user has not sent it.
+  return action === 'fill_editor' ? 'editor_closed' : 'unknown'
 }
 
 export function canReconcile(row: MediaDelivery) {

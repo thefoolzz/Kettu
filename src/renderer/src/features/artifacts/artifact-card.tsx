@@ -764,7 +764,7 @@ function CardContextMenu({
   onShare: () => void
   onClose: () => void
 }) {
-  const shares = useArtifactShares(target.id)
+  const shares = useArtifactShares(target.id, target.kind)
   const anchor = useMemo(
     () => ({
       getBoundingClientRect: () => ({
@@ -872,7 +872,7 @@ function CardMorePopover({
   onClose: () => void
   onRefocus: () => void
 }) {
-  const shares = useArtifactShares(target.id)
+  const shares = useArtifactShares(target.id, target.kind)
   const items = useArtifactMenu(target, {
     ...menu,
     onShare: shares && canShare ? onShare : undefined,

@@ -451,5 +451,17 @@
   },
   "computer": {
     "cannotIdentifyApp": "无法读取“{{name}}”的应用标识，没有加入禁止名单。请改用手动输入标识。"
+  },
+  "mediaAccounts": {
+    "wechat": "公众号",
+    "xiaohongshu": "小红书",
+    "douyin": "抖音",
+    "bilibili": "哔哩哔哩",
+    "kuaishou": "快手",
+    "wechat_channels": "微信视频号",
+    "add": "添加账号",
+    "reconnect": "重新登录",
+    "cancel": "取消",
+    "confirm": "确认连接此{{platform}}账号？"
   }
 }

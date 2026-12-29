@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { Add01Icon, ArrowDown01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import type { ArticleChannelName } from '@shared/article'
-import type { MediaAccount } from '@shared/media-publishing'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { Button } from '@renderer/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@renderer/components/ui/popover'
 import { rowGlide } from '@renderer/lib/row-glide'
 import { AccountMark } from './identity'
+import type { ListedAccount } from './use-media'
 
 const glide = rowGlide('button', '[aria-pressed=true]')
 
@@ -21,12 +21,12 @@ export function AccountPicker({
   onPick,
 }: {
   platform: ArticleChannelName
-  accounts: MediaAccount[]
-  picked: MediaAccount[]
+  accounts: ListedAccount[]
+  picked: ListedAccount[]
   busy: boolean
   locked: (accountId: string) => boolean
   onAdd: () => void
-  onPick: (account: MediaAccount) => void
+  onPick: (account: ListedAccount) => void
 }) {
   const { t } = useTranslation('artifacts', { keyPrefix: 'publishing' })
   const [open, setOpen] = useState(false)
@@ -47,7 +47,7 @@ export function AccountPicker({
     )
   }
   const label =
-    picked.length > 1 ? t('selected', { amount: picked.length }) : (picked[0]?.name ?? t('select'))
+    picked.length > 1 ? t('selected', { amount: picked.length }) : (picked[0]?.label ?? t('select'))
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -55,7 +55,7 @@ export function AccountPicker({
         className="k-pub-target"
         data-picked={picked.length || undefined}
         disabled={busy}
-        title={picked.map((account) => account.name).join(', ') || undefined}
+        title={picked.map((account) => account.label).join(', ') || undefined}
         aria-label={t('target', { platform: t(platform) }) + ' · ' + label}
       >
         {!!picked.length && (
@@ -87,8 +87,8 @@ export function AccountPicker({
                 }}
               >
                 <AccountMark account={account} />
-                <span className="min-w-0 flex-1 truncate font-medium" title={account.name}>
-                  {account.name}
+                <span className="min-w-0 flex-1 truncate font-medium" title={account.label}>
+                  {account.label}
                 </span>
                 {blocked ? (
                   <span className="text-hint text-muted-foreground">{t('historyLocked')}</span>

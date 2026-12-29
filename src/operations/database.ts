@@ -120,6 +120,14 @@ export class Database {
       return this.active.run(sql, apply)
     })
   }
+  // Serialize changes for a single library without holding the wallet's global write lock.
+  async library<T>(owner: string, apply: () => Promise<T>): Promise<T> {
+    check(!this.active.getStore())
+    return this.pool.begin(async (sql) => {
+      await sql.unsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 1))', [owner])
+      return this.active.run(sql, apply)
+    })
+  }
   async audit(actor: string, action: string, target: string, detail = '') {
     await this.run(
       'INSERT INTO audit VALUES (?,?,?,?,?,?)',

@@ -18,6 +18,7 @@ export interface SharingStore {
 
 /** A host's sharing: what it has, and the calls that change it. */
 export interface Sharing {
+  works: KettuApi['sharing']['works']
   useSharingStore: UseBoundStore<StoreApi<SharingStore>>
   connect(token: string, accountId: string | null): Promise<SharingConnectResult>
   remove(): Promise<SharingResult>
@@ -73,6 +74,10 @@ export function createSharing(api: () => KettuApi['sharing']): Sharing {
   }
   return {
     useSharingStore,
+    works: (request) =>
+      api()
+        .works(request)
+        .catch(() => ({ error: 'unavailable' })),
     connect: async (token, accountId) => {
       try {
         const result = await api().connect(token, accountId)

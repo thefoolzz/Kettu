@@ -200,7 +200,7 @@ function publishingGuide(flags: GuideFlags): string {
   const steps = [
     on('get_media_capabilities') && 'Check supported actions with get_media_capabilities.',
     on('list_media_accounts') &&
-      'Use list_media_accounts for local account IDs. Ask the user to choose if the destination is ambiguous.',
+      'Use list_media_accounts for local account IDs. Only platforms listed by get_media_capabilities accept an article. Ask the user to choose if the destination is ambiguous.',
     on('prepare_media_publish') &&
       'Check the current articleId, version and targets with prepare_media_publish.',
     on('request_media_publish') &&
@@ -234,7 +234,7 @@ Artifacts are not for the project's own files: write those in the project as usu
 - An explicit set of generated images: use available image tools, then \`create_artifact\` with \`pictures\` in order. See ${ref('canvas')}. For edits, return candidates to the chat for review and keep the original frames unchanged.
 - Several pages side by side, such as design options or the screens of a flow: a canvas, in ${ref('canvas')}.
 - A document, a slide deck or a spreadsheet (a sheet: numbers and lists with formulas, which the user can sort, edit and take to Excel), which Kettu shows in a viewer of its own and exports to Word, PowerPoint or Excel: \`list_artifact_types\`, \`read_artifact_type\` for the type's format, then \`create_artifact_from_type\`; a plugin's template is listed with them and starts from its own files.
-- An article for WeChat, Xiaohongshu or Douyin: read the \`article\` type and its channels reference, then use \`create_artifact_from_type\` with article.json and local pictures. Keep credentials and publishing state out of the article.${publishingGuide(flags)}
+- An article: read the \`article\` type, then use \`create_artifact_from_type\` with article.json and any local pictures. Start with just the original unless the user asks for platform versions. Read the channels reference for those versions. Keep credentials and publishing state out of the article.${publishingGuide(flags)}
 - A flow, swimlanes, a system and its parts or another picture of boxes and arrows the user will keep, comment on or change: the \`diagram\` type, made the same way from Mermaid text or JSON. Kettu places the nodes, and a change moves only what is new. A diagram of the same project can also be placed live inside a document (\`![Title](kettu://artifact/<id>)\` or \`/page/<pageId>\`) or a slide deck (read the \`diagrams\` reference of \`document\` or \`slides\`). For designed screens or free drawing use a canvas; for a small picture inside a reply, a Mermaid code block is enough.
 - A page that keeps data, reads the project's files or asks the user's agent a question: declare \`capabilities\` and use \`kettu.use\` with \`db\`, \`files\` or \`sample\`, in ${ref('runtime')}.
 

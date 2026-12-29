@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseArticle } from './article'
+import { articleBlocks, parseArticle, projectArticle } from './article'
 import { compareArticles, compareVersions } from './artifact-changes'
 import { artifactLink, parseArtifactLink, resolvePlace } from './artifact-links'
 import { parseArtifactPosition } from './artifact-positions'
@@ -27,6 +27,53 @@ const withChannel = (patch = {}) => ({
 })
 
 describe('stored article content', () => {
+  it('reads an original without platform placeholders and keeps only requested adaptations', () => {
+    const original = JSON.stringify({ schemaVersion: 1, blocks: [paragraph] })
+    const parsed = parseArticle(original)
+    if ('problems' in parsed) throw new Error(parsed.problems[0])
+    expect(parsed.article.metadata).toEqual({ title: '', summary: '' })
+    expect(parsed.article.channels).toEqual({})
+    expect(projectArticle(parsed.article, null)[0]?.block).toEqual(paragraph)
+    expect(projectArticle(parsed.article, 'wechat')).toEqual([])
+    const version = JSON.stringify({
+      schemaVersion: 1,
+      blocks: [paragraph],
+      channels: {
+        bilibili: { blocks: [ref] },
+        wechat_channels: { blocks: [derived] },
+        kuaishou: { blocks: [ref] },
+      },
+    })
+    const next = parseArticle(version)
+    if ('problems' in next) throw new Error(next.problems[0])
+    expect(articleBlocks(next.article)).toEqual([paragraph, derived.block])
+    expect(projectArticle(next.article, 'bilibili')[0]?.block).toEqual(paragraph)
+    expect(compareArticles(original, version)).toContainEqual(
+      expect.objectContaining({ change: 'added', channel: 'wechat_channels', id: 'vertical' }),
+    )
+    expect(compareArticles(version, original)).toContainEqual(
+      expect.objectContaining({ change: 'removed', channel: 'bilibili', id: 'intro' }),
+    )
+  })
+
+  it('flags an unchanged adaptation when its source text changes', () => {
+    const before = json(withChannel({ blocks: [derived] }))
+    const after = json({
+      ...withChannel({ blocks: [derived] }),
+      blocks: [{ ...paragraph, text: 'After' }, picture],
+    })
+    expect(compareArticles(before, after)).toContainEqual(
+      expect.objectContaining({ channel: 'douyin', id: 'vertical', sourceChanged: true }),
+    )
+    const hidden = withChannel({ blocks: [{ ...derived, hidden: true }] })
+    const updated = json({ ...hidden, blocks: [{ ...paragraph, text: 'After' }, picture] })
+    expect(compareArticles(json(hidden), updated).map((change) => change.id)).toEqual(['intro'])
+    expect(compareArticles(before, updated)).toContainEqual(
+      expect.objectContaining({ id: 'vertical', change: 'changed', channel: 'douyin' }),
+    )
+    expect(compareArticles(before, updated).some((change) => change.sourceChanged)).toBe(false)
+  })
+
   it('accepts references and derived cards and keeps their sources', () => {
     const input = json(withChannel({ blocks: [ref, derived] }))
     expect(parseArticle(input)).toEqual({ article: JSON.parse(input) })
@@ -63,6 +110,9 @@ describe('stored article content', () => {
       'block.assetId',
     ],
     [{ publishing: { token: 'invalid' } }, 'publishing'],
+    [{ channels: { unknown: channel } }, 'channels.unknown'],
+    [{ channels: { bilibili: { blocks: [{ ...ref, blockId: 'missing' }] } } }, 'blockId'],
+    [{ channels: { wechat: { summary: null, blocks: [] } } }, 'summary'],
   ])('refuses bad content at %s', (patch, path) => {
     expect(parseArticle(json(patch))).toMatchObject({
       problems: expect.arrayContaining([expect.stringContaining(path)]),

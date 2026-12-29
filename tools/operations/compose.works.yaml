@@ -1,0 +1,62 @@
+# Optional overlay for a single storage writer and a separate, read-only file mount.
+services:
+  db:
+    secrets:
+      - works_reader
+  app:
+    environment:
+      KETTU_OPS_SITE_ORIGIN: ${KETTU_OPS_SITE_ORIGIN:?Set the HTTPS account origin}
+      KETTU_WORKS_DIR: /works
+      KETTU_WORKS_ORIGIN: ${KETTU_WORKS_ORIGIN:?Set the wildcard reader base origin}
+      KETTU_WORKS_MEMBERS: ${KETTU_WORKS_MEMBERS:-}
+      KETTU_WORKS_SHARING: ${KETTU_WORKS_SHARING:-0}
+      KETTU_WORKS_BYTES: ${KETTU_WORKS_BYTES:-1073741824}
+      KETTU_WORKS_PAUSE_UPLOADS: ${KETTU_WORKS_PAUSE_UPLOADS:-0}
+    volumes:
+      - ./works:/works
+  reader:
+    image: node:24.11.1-bookworm-slim
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    user: '1000:1000'
+    working_dir: /app
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    secrets:
+      - works_reader
+    environment:
+      PGHOST: db
+      PGPORT: '5432'
+      PGDATABASE: kettu_operations
+      PGUSER: kettu_reader
+      KETTU_OPS_DATA: /tmp
+      KETTU_OPS_PASSWORD_FILE: /run/secrets/works_reader
+      KETTU_WORKS_BIND: 0.0.0.0
+      KETTU_WORKS_DIR: /works
+      KETTU_WORKS_ORIGIN: ${KETTU_WORKS_ORIGIN:?Set the wildcard reader base origin}
+      KETTU_WORKS_MEMBERS: ${KETTU_WORKS_MEMBERS:-}
+      KETTU_WORKS_SHARING: ${KETTU_WORKS_SHARING:-0}
+    ports:
+      - '127.0.0.1:4394:4394'
+    volumes:
+      - ./app:/app:ro
+      - ./works:/works:ro
+      - ./runtime:/runtime:ro
+    command: ['/runtime/bun', 'service.mjs', 'reader']
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:4394/health").then(r=>process.exit(r.ok?0:1))',
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+secrets:
+  works_reader:
+    file: ./secrets/works_reader

@@ -94,6 +94,7 @@ export interface ViewerFile {
 export interface KettuAccess {
   /** The sharing API's base, the account service's: `<base>/api/v1/shares`. */
   base: string
+  workOrigin?(): string | null | undefined
   /** The signed-in account; null when signed out. */
   account(): { id: string; email: string } | null
   /**
@@ -239,6 +240,7 @@ export class Sharing {
   private reconciling: Promise<void> | null = null
   private storage: Storage | null = null
   /** The Kettu account the status was last made for, to notice another one signing in. */
+  private workOriginSeen: string | null | undefined
   private kettuSeen: string | null = null
   /** Incremented whenever the signed-in Kettu account changes, invalidating in-flight listings. */
   private kettuEpoch = 0
@@ -284,6 +286,23 @@ export class Sharing {
     this.kettuSeen = deps.kettu.account()?.id ?? null
     for (const sent of store.unanswered()) this.lostAt.set(sent.publishId, this.now())
     this.autoState()
+  }
+
+  async works(request: unknown): Promise<import('@shared/cloud-works').WorkResult> {
+    const { workRequest } = await import('./work-client')
+    const result = await workRequest(this.deps, request)
+    if ('library' in result) {
+      const accountId = this.deps.kettu.account()?.id
+      if (accountId) {
+        this.storage = {
+          accountId,
+          used: result.library.usage.bytes,
+          limit: result.library.usage.limit,
+        }
+        this.deps.changed?.(this.status())
+      }
+    }
+    return result
   }
 
   static async load(deps: SharingDeps): Promise<Sharing> {
@@ -343,6 +362,7 @@ export class Sharing {
     }))
     return {
       kettu: {
+        ...(kettu && this.deps.kettu.workOrigin?.() ? { works: true } : {}),
         account: kettu ? { email: kettu.email } : null,
         storage: storage ? { used: storage.used, limit: storage.limit } : null,
         ...(kettu && this.kettuUnreached ? { unreached: true as const } : {}),
@@ -387,7 +407,9 @@ export class Sharing {
    */
   kettuChanged(): void {
     const id = this.deps.kettu.account()?.id ?? null
-    if (id === this.kettuSeen) return
+    const origin = this.deps.kettu.workOrigin?.()
+    if (id === this.kettuSeen && origin === this.workOriginSeen) return
+    this.workOriginSeen = origin
     this.kettuSeen = id
     this.kettuEpoch++
     this.kettuListAppliedSeq = ++this.kettuListSeq
@@ -523,6 +545,8 @@ export class Sharing {
     rawAccess: unknown,
     rawCode?: unknown,
   ): Promise<SharingResult> {
+    if (rawTarget === 'kettu' && this.deps.kettu.workOrigin?.() !== undefined)
+      return failed('unavailable', null)
     const wanted = target(rawId, rawVersion)
     if (!wanted) return failed('failed', 'Not an artifact id and version.')
     if (!isTarget(rawTarget)) return failed('failed', 'Not a place to publish to.')
@@ -758,6 +782,8 @@ export class Sharing {
    */
   private autoState(): AutoState {
     const existing = this.store.auto()
+    if (existing?.enabled && this.deps.kettu.workOrigin?.() !== undefined)
+      return { ...existing, enabled: false }
     if (existing && (!existing.enabled || existing.confirmed || existing.chosen)) return existing
     const owner = this.deps.kettu.account()
     const started: AutoState = existing
@@ -1596,6 +1622,7 @@ export class Sharing {
    * with `settling` a change to it failed instead, so its page may be gone.
    */
   private async listKettu(activeArtifactId?: string, settling = false): Promise<boolean> {
+    if (this.deps.kettu.workOrigin?.() !== undefined) return false
     const owner = this.owner('kettu')
     if (!owner) return false
     const epoch = this.kettuEpoch
@@ -1843,6 +1870,8 @@ export class Sharing {
   }
 
   private kettuShare(token: string): KettuShare {
+    if (this.deps.kettu.workOrigin?.() !== undefined)
+      throw new SharingError('unavailable', 'This service requires a private snapshot.')
     const { fetch, create } = this.deps
     return new KettuShare({ base: this.deps.kettu.base, token, fetch, create })
   }

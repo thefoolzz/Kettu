@@ -1,14 +1,9 @@
 import { useMemo, type ReactNode } from 'react'
-import {
-  ArrowExpand01Icon,
-  BookOpen01Icon,
-  ImageAdd02Icon,
-  TiktokIcon,
-  WechatIcon,
-} from '@hugeicons/core-free-icons'
+import { ArrowExpand01Icon, ImageAdd02Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '@renderer/components/affect/app-shell'
+import { PlatformIcon } from '@renderer/features/media-publishing/identity'
 import { useTranslation } from 'react-i18next'
-import { ARTICLE_CHANNELS, isArticleChannel, type ArticleChannelName } from '@shared/article'
+import { isArticleChannel, isPhotoChannel, type ArticleChannelName } from '@shared/article'
 import { CANVAS_FORMAT, PAGE_GAP } from '@shared/canvas-doc'
 import { CONTENT_ENTRIES } from '@shared/artifact-types'
 import { RUNTIME_VERSION } from '@shared/artifact-runtime/page-messages'
@@ -25,10 +20,10 @@ import './article-canvas.css'
 export const PHONE_WIDTH = 390
 // Leave room for the platform's navigation and reply strip around a 9:16 photo.
 const PHONE_HEIGHT = 800
-const icons = { wechat: WechatIcon, xiaohongshu: BookOpen01Icon, douyin: TiktokIcon }
 
 export function ArticleCanvas({
   id,
+  channels,
   panel,
   controls,
   url,
@@ -43,6 +38,7 @@ export function ArticleCanvas({
   render,
 }: {
   id: string
+  channels: ArticleChannelName[]
   panel: string
   controls: CanvasControls
   url: string
@@ -63,7 +59,7 @@ export function ArticleCanvas({
         format: CANVAS_FORMAT,
         canvases: [{ id: 'article', name: title }],
         notes: [],
-        pages: ARTICLE_CHANNELS.map((name, i) => ({
+        pages: channels.map((name, i) => ({
           id: name,
           name: t(`article.${name}`),
           canvas: 'article',
@@ -75,7 +71,7 @@ export function ArticleCanvas({
           locked: true,
         })),
       }),
-    [t, title],
+    [channels, t, title],
   )
   return (
     <CanvasEditor
@@ -115,16 +111,10 @@ export function ArticleCanvas({
                 title={t('frame.open')}
                 onClick={open}
               >
-                <Icon icon={icons[id]} size={16} stroke={1.9} />
+                <PlatformIcon platform={id} />
                 <span className="k-ce-label__name">{name}</span>
-                {!covers && (
-                  <span className="k-ce-label__size">
-                    {id === 'wechat'
-                      ? t('article.longForm')
-                      : id === 'xiaohongshu'
-                        ? '3:4'
-                        : '9:16'}
-                  </span>
+                {!covers && id === 'wechat' && (
+                  <span className="k-ce-label__size">{t('article.longForm')}</span>
                 )}
                 {!onEditCover && <Icon icon={ArrowExpand01Icon} size={15} stroke={1.9} />}
               </button>
@@ -137,7 +127,9 @@ export function ArticleCanvas({
                   onClick={() => onEditCover(id)}
                 >
                   <Icon icon={ImageAdd02Icon} size={15} stroke={1.9} />
-                  <span>{t(id === 'wechat' ? 'article.changeCover' : 'article.changeFirst')}</span>
+                  <span>
+                    {t(isPhotoChannel(id) ? 'article.changeFirst' : 'article.changeCover')}
+                  </span>
                 </button>
               )}
             </>

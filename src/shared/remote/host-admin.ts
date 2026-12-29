@@ -1185,6 +1185,10 @@ export interface HostAdminContract {
   'host.info': { params: undefined; result: HostInfo }
   'host.restart': { params: { process: 'agent' | 'terminal' }; result: null }
   'sharing.status': { params: undefined; result: SharingStatus }
+  'sharing.works': {
+    params: import('../cloud-works').WorkRequest
+    result: import('../cloud-works').WorkResult
+  }
   'sharing.refresh': { params: undefined; result: SharingStatus }
   'sharing.connect': {
     params: { token: string; accountId: string | null }
@@ -1445,6 +1449,7 @@ const METHODS: Record<HostAdminMethod, true> = {
   'host.info': true,
   'host.restart': true,
   'sharing.status': true,
+  'sharing.works': true,
   'sharing.refresh': true,
   'sharing.connect': true,
   'sharing.remove': true,

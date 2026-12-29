@@ -1,9 +1,10 @@
 import { join } from 'node:path'
-import { BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, dialog, nativeImage, type IpcMainInvokeEvent } from 'electron'
 import type { MediaInvokes } from '@shared/media-publishing'
 import type { Artifacts } from '../artifacts'
 import { artifactUrl } from '../artifacts/origins'
 import { broadcast, sendEvent } from '../events'
+import { t } from '../i18n'
 import { liveContents } from '../live-contents'
 import { LocalMediaProvider } from './local'
 import { MediaProposals } from './proposals'
@@ -37,7 +38,30 @@ export function registerPublishingIpc(handle: Register, artifacts: Artifacts, da
     proposals.decide(BrowserWindow.fromWebContents(event.sender)?.id ?? -1, sessionId, id, accept),
   )
   handle('publishing:accounts', 0, () => service.accounts())
-  handle('publishing:login', 1, (_, request) => service.login(loginRequest(request)))
+  handle('publishing:login', 1, ({ event }, value) => {
+    const request = loginRequest(value)
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    if (!parent) throw new Error('Media window unavailable')
+    return service.login(request, async ({ name, avatar }, platform) => {
+      if (parent.isDestroyed() || event.sender.isDestroyed()) return false
+      const answer = await dialog.showMessageBox(parent, {
+        message: t('mediaAccounts.confirm', { platform: t(`mediaAccounts.${platform}`) }),
+        detail: name,
+        ...(avatar && { icon: nativeImage.createFromDataURL(avatar) }),
+        buttons: [
+          t(request.kind === 'add' ? 'mediaAccounts.add' : 'mediaAccounts.reconnect'),
+          t('mediaAccounts.cancel'),
+        ],
+        cancelId: 1,
+        defaultId: 0,
+      })
+      return answer.response === 0 && !parent.isDestroyed() && !event.sender.isDestroyed()
+    })
+  })
+  handle('publishing:set-favorite', 2, (_, id, favorite) => {
+    if (typeof favorite !== 'boolean') throw new Error('Invalid favorite')
+    return service.setFavorite(mediaId(id), favorite)
+  })
   handle('publishing:remove', 1, (_, id) => service.remove(mediaId(id)))
   handle('publishing:open-account', 1, (_, id) => service.openAccount(mediaId(id)))
   handle('publishing:review', 1, ({ event }, request) => {

@@ -1,5 +1,7 @@
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { privateCopies, saveCopies, stageCopies } from './sharing/backup'
+import type { ObjectStore } from './sharing/storage'
 import { upgradeWallet } from './wallet-migration'
 import { Database, check, object } from './database'
 
@@ -56,7 +58,7 @@ const tables = [
   'config',
 ]
 
-export async function snapshot(db: Database, directory: string) {
+export async function snapshot(db: Database, directory: string, store?: ObjectStore) {
   const saved = await db.transaction(async () => {
     const rows: Record<string, unknown[]> = {}
     for (const table of tables) {
@@ -70,11 +72,17 @@ export async function snapshot(db: Database, directory: string) {
         'SELECT * FROM ' + table + filter + (order ? ' ORDER BY rowid' : ''),
       )
     }
+    rows.privateCopies = await privateCopies(db)
     return { rows, report: await reconcile(db) }
   })
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const dest = await mkdtemp(join(directory, 'snapshot-'))
   const file = join(dest, 'operations.json')
+  await saveCopies(
+    saved.rows.privateCopies as Awaited<ReturnType<typeof privateCopies>>,
+    dest,
+    store,
+  )
   await writeFile(file, JSON.stringify(saved.rows), { mode: 0o600, flag: 'wx' })
   return { file, report: saved.report }
 }
@@ -90,43 +98,50 @@ export async function migrateWallet(db: Database) {
   })
 }
 
-export async function restore(db: Database, file: string) {
+export async function restore(db: Database, file: string, store?: ObjectStore) {
   const rows = object(JSON.parse(await readFile(file, 'utf8')))
-  return db.transaction(async () => {
-    check(
-      !(await db.one(
-        'SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema()',
-      )),
-      'notEmpty',
-    )
-    await db.initialize(false)
-    for (const table of tables) {
-      check(Array.isArray(rows[table]))
-      const { columns } = await db.get<{ columns: string }>(
-        "SELECT string_agg(quote_ident(column_name),',' ORDER BY ordinal_position) AS columns FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=? AND is_identity='NO'",
-        table,
+  const copies = await stageCopies(rows.privateCopies, file, store)
+  try {
+    return await db.transaction(async () => {
+      check(
+        !(await db.one(
+          'SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema()',
+        )),
+        'notEmpty',
       )
-      await db.run(
-        'INSERT INTO ' +
-          table +
-          '(' +
-          columns +
-          ') SELECT ' +
-          columns +
-          ' FROM jsonb_populate_recordset(NULL::' +
-          table +
-          ',?::text::jsonb)',
-        JSON.stringify(
-          table === 'rates'
-            ? rows[table].map((rate) => ({ multiplier: 1, ...object(rate) }))
-            : rows[table],
-        ),
-      )
-    }
-    await db.run("DELETE FROM config WHERE name LIKE 'parent:%' OR name LIKE 'live:%'")
-    await upgradeWallet(db)
-    const report = await reconcile(db)
-    check(!report.differences, 'invalid')
-    return { report }
-  })
+      await db.initialize(false)
+      for (const table of tables) {
+        check(Array.isArray(rows[table]))
+        const { columns } = await db.get<{ columns: string }>(
+          "SELECT string_agg(quote_ident(column_name),',' ORDER BY ordinal_position) AS columns FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=? AND is_identity='NO'",
+          table,
+        )
+        await db.run(
+          'INSERT INTO ' +
+            table +
+            '(' +
+            columns +
+            ') SELECT ' +
+            columns +
+            ' FROM jsonb_populate_recordset(NULL::' +
+            table +
+            ',?::text::jsonb)',
+          JSON.stringify(
+            table === 'rates'
+              ? rows[table].map((rate) => ({ multiplier: 1, ...object(rate) }))
+              : rows[table],
+          ),
+        )
+      }
+      await copies.insert(db)
+      await db.run("DELETE FROM config WHERE name LIKE 'parent:%' OR name LIKE 'live:%'")
+      await upgradeWallet(db)
+      const report = await reconcile(db)
+      check(!report.differences, 'invalid')
+      return { report }
+    })
+  } catch (error) {
+    await copies.cleanup()
+    throw error
+  }
 }

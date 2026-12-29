@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ViewerConfig, ViewerView } from '@shared/artifact-types'
 import {
-  ARTICLE_CHANNELS,
+  articleChannels,
   articleBlockText,
   isArticleChannel,
   isArticleId,
+  isPhotoChannel,
   parseArticle,
   projectArticle,
   type ArticleAsset,
@@ -14,6 +15,7 @@ import {
   type ArticleDocument,
   type ArticleItem,
 } from '@shared/article'
+import { postIntro, postTags } from '@shared/article-post'
 import { Empty, EmptyDescription, EmptyHeader } from '@renderer/components/ui/empty'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import { markReady, remembered } from '../common/boot'
@@ -62,7 +64,33 @@ export function ArticleViewer({ config, view }: { config: ViewerConfig; view: Vi
     )
   if ('problems' in parsed)
     return <Message>{t('load.invalid', { reason: parsed.problems[0] })}</Message>
-  if (view === 'thumbnail') return <Thumbnail article={parsed.article} />
+  if (view === 'thumbnail') {
+    const card = params.get('card')
+    if (card && isPhotoChannel(startChannel)) {
+      const item = projectArticle(parsed.article, startChannel).find(
+        ({ hidden, block }) => !hidden && block.type === 'card' && block.id === card,
+      )
+      if (!item) return null
+      return (
+        <main
+          className="article article-card-shot"
+          data-phone=""
+          data-visual=""
+          data-preview={startChannel}
+          data-theme-id={parsed.article.theme.id}
+        >
+          <div className="post-slide" data-card={card}>
+            <div className="article-row" data-type="card" data-style={item.style}>
+              <div className="article-block">
+                <Block item={item} assets={new Map()} picture={() => null} />
+              </div>
+            </div>
+          </div>
+        </main>
+      )
+    }
+    return <Thumbnail article={parsed.article} />
+  }
   return <Reader article={parsed.article} content={content} print={view === 'print'} />
 }
 
@@ -106,12 +134,14 @@ function Reader({
   const [local, setLocal] = useState<ArticleChannelName | null>(
     isArticleChannel(startChannel) ? startChannel : null,
   )
-  const preview = drive ? drive.preview : local
+  const requestedChannel = drive ? drive.preview : local
+  const preview =
+    requestedChannel && article.channels[requestedChannel]?.blocks.length ? requestedChannel : null
   const current = preview ? article.channels[preview] : null
-  const preset = preview && preview !== 'wechat' ? presets[preview] : null
-  const title = current?.title ?? article.metadata.title
+  const preset = isPhotoChannel(preview) ? presets[preview] : null
+  const title = current?.title.trim() || article.metadata.title.trim()
   const summary = current?.summary ?? article.metadata.summary
-  const tags = current?.tags ?? article.metadata.tags ?? []
+  const tags = postTags(current?.tags ?? article.metadata.tags ?? [])
   const cover = current?.coverAssetId ?? article.metadata.coverAssetId
   const rows = useMemo(() => projectArticle(article, preview), [article, preview])
   const assets = useMemo(() => new Map(article.assets.map((a) => [a.id, a])), [article])
@@ -134,6 +164,7 @@ function Reader({
     return map
   }, [drive?.pins])
   const changed = useMemo(() => new Set(drive?.changed), [drive?.changed])
+  const sourceChanged = useMemo(() => new Set(drive?.sourceChanged), [drive?.sourceChanged])
   const target = drive?.target
   const seen = useRef<number | null>(null)
   const initialized = useRef(false)
@@ -211,9 +242,8 @@ function Reader({
     )
   }
   const visible = rows.filter((row) => !row.hidden)
-  const headline = title || article.metadata.title || t('article.untitled')
-  const lead = visible.find(({ block }) => block.type === 'paragraph')?.block
-  const intro = reading && lead && summary.trim() === articleBlockText(lead).trim() ? '' : summary
+  const headline = title || t('article.untitled')
+  const intro = reading ? postIntro(visible, summary) : summary
   const wechat = reading && preview === 'wechat'
   // The push and share pictures are not part of the WeChat text. Only explicit image blocks are.
   const headerCover =
@@ -226,16 +256,14 @@ function Reader({
   const topics = tags.length > 0 && (
     <footer>
       {tags.map((tag, i) => (
-        <span key={i}>#{tag.replace(/^#/, '')}</span>
+        <span key={i}>{tag}</span>
       ))}
     </footer>
   )
   const outline = visible.filter(({ block }) => block.type === 'heading')
   const issues: { text: string; id: string | null }[] = []
   const issue = (text: string, id: string | null = null) => issues.push({ text, id })
-  if (!title.trim()) issue(t('article.noTitle'))
-  if (!summary.trim()) issue(t('article.noSummary'))
-  if (preview && !tags.some((tag) => tag.trim())) issue(t('article.noTags'))
+  if (preview && !title) issue(t('article.noTitle'))
   if (
     preset &&
     !cover &&
@@ -285,7 +313,11 @@ function Reader({
               />
             )}
             <div className="article-pins">
-              {changed.has(id) && <small>{t('article.changed')}</small>}
+              {changed.has(id) && (
+                <small>
+                  {t(sourceChanged.has(id) ? 'article.sourceChanged' : 'article.changed')}
+                </small>
+              )}
               {drive?.writing === id && <small>{t('article.writing')}</small>}
               {pins.get(id)?.map((n) => (
                 <button
@@ -334,7 +366,7 @@ function Reader({
           {!embedded && (
             <nav aria-label={t('article.preview')}>
               <Glide>
-                {[null, ...ARTICLE_CHANNELS].map((name) => (
+                {[null, ...articleChannels(article)].map((name) => (
                   <button
                     type="button"
                     key={name ?? 'base'}

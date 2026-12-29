@@ -359,7 +359,7 @@ export function writePlace(
     const where = jsonPathAt(text, at)
     const entry =
       where[0] === 'channels' && isArticleChannel(where[1]) && where[2] === 'blocks'
-        ? parsed.article.channels[where[1]].blocks[Number(where[3])]
+        ? parsed.article.channels[where[1]]?.blocks[Number(where[3])]
         : undefined
     const id = entry
       ? 'block' in entry

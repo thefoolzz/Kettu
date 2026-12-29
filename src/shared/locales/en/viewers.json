@@ -168,6 +168,9 @@
     "wechat": "WeChat",
     "xiaohongshu": "Xiaohongshu",
     "douyin": "Douyin",
+    "bilibili": "Bilibili",
+    "kuaishou": "Kuaishou",
+    "wechat_channels": "WeChat Channels",
     "base": "Article",
     "preview": "Preview",
     "outline": "Contents",
@@ -187,7 +190,10 @@
     "coverFor": {
       "wechat": "WeChat cover",
       "xiaohongshu": "Xiaohongshu first slide",
-      "douyin": "Douyin first slide"
+      "douyin": "Douyin first slide",
+      "bilibili": "Bilibili cover",
+      "kuaishou": "Kuaishou cover",
+      "wechat_channels": "WeChat Channels cover"
     },
     "push": "Subscription feed",
     "shareCard": "Shared in chat",
@@ -221,6 +227,7 @@
     "pin": "Comment {{number}}",
     "comment": "Comment on {{name}}",
     "changed": "Changed",
+    "sourceChanged": "Original changed",
     "writing": "Agent is editing this block",
     "saving": "Saving a new version…",
     "readonly": "This version is read-only.",

@@ -168,6 +168,9 @@
     "wechat": "公众号",
     "xiaohongshu": "小红书",
     "douyin": "抖音图文",
+    "bilibili": "哔哩哔哩",
+    "kuaishou": "快手",
+    "wechat_channels": "微信视频号",
     "base": "原文",
     "preview": "预览",
     "outline": "目录",
@@ -187,7 +190,10 @@
     "coverFor": {
       "wechat": "公众号封面",
       "xiaohongshu": "小红书首图",
-      "douyin": "抖音首图"
+      "douyin": "抖音首图",
+      "bilibili": "哔哩哔哩封面",
+      "kuaishou": "快手封面",
+      "wechat_channels": "微信视频号封面"
     },
     "push": "公众号推送",
     "shareCard": "转发给朋友",
@@ -221,6 +227,7 @@
     "pin": "评论 {{number}}",
     "comment": "评论“{{name}}”",
     "changed": "有修改",
+    "sourceChanged": "原文已改动",
     "writing": "智能体正在修改此区块",
     "saving": "正在保存新版本…",
     "readonly": "此版本只读。",

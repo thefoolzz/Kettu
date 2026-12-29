@@ -5,6 +5,10 @@ import { resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { migrateWallet, restore, snapshot } from './reconcile'
 import { Database, int, str } from './database'
+import { worksEndpoint } from './sharing/api'
+import { configuredStore, trustedOrigin } from './sharing/storage'
+import { readerServer } from './sharing/reader'
+import { Works } from './sharing/works'
 import { operationsServer } from './server'
 import { managedRoutes } from './managed'
 import { channelsFromEnvironment } from './gateway'
@@ -28,13 +32,23 @@ if (command === 'backup' || command === 'restore' || command === 'migrate-wallet
       command === 'migrate-wallet'
         ? await migrateWallet(db)
         : command === 'backup'
-          ? await snapshot(db, join(data, 'backups'))
-          : await restore(db, str(process.argv[3], 4096))
+          ? await snapshot(db, join(data, 'backups'), await configuredStore(env))
+          : await restore(db, str(process.argv[3], 4096), await configuredStore(env))
     console.log(JSON.stringify(result, null, 2))
     process.exitCode = result.report.differences ? 1 : 0
   } finally {
     await db.close()
   }
+} else if (command === 'reader') {
+  const works = await worksEndpoint(db, env)
+  if (!(works instanceof Works)) throw new Error('Configure a private store and reader origin')
+  const reader = readerServer(works)
+  const port = int(Number(env.KETTU_WORKS_PORT ?? 4394), 1, 65535)
+  reader.listen(port, env.KETTU_WORKS_BIND || '127.0.0.1')
+  await once(reader, 'listening')
+  console.log('Work reader ready on port ' + port)
+  for (const signal of ['SIGINT', 'SIGTERM'] as const)
+    process.once(signal, () => reader.close(() => db.close()))
 } else {
   await db.initialize()
   await start()
@@ -60,6 +74,10 @@ async function start() {
   })
   const { server } = await operationsServer(db, site, {
     channels,
+    works: await worksEndpoint(db, env),
+    siteOrigin: env.KETTU_OPS_SITE_ORIGIN
+      ? trustedOrigin(env.KETTU_OPS_SITE_ORIGIN).origin
+      : undefined,
     providerKey,
     managed: await managedRoutes(env),
     gatewayOrigin:

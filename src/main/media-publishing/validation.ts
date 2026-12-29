@@ -1,12 +1,16 @@
-import { isArticleChannel } from '@shared/article'
-import type { MediaAction, MediaLogin, MediaReceipt } from '@shared/media-publishing'
+import {
+  isMediaPlatform,
+  type MediaAction,
+  type MediaLogin,
+  type MediaReceipt,
+} from '@shared/media-publishing'
 import { mediaId, record } from '@shared/media-requests'
 
 export { localArticle, mediaId, record, selection, target } from '@shared/media-requests'
 
 export function loginRequest(value: unknown): MediaLogin {
   if (record(value) && Object.keys(value).length === 2) {
-    if (value.kind === 'add' && isArticleChannel(value.platform))
+    if (value.kind === 'add' && isMediaPlatform(value.platform))
       return { kind: 'add', platform: value.platform }
     if (value.kind === 'reconnect')
       return { kind: 'reconnect', accountId: mediaId(value.accountId) }
@@ -16,6 +20,7 @@ export function loginRequest(value: unknown): MediaLogin {
 
 export interface CreatorSite {
   home: string
+  loginUrl?: string
   loginHosts: readonly string[]
   avatarDomains: readonly string[]
   allowPath?(path: string): boolean
@@ -40,6 +45,12 @@ export function creatorUrl(site: CreatorSite, url: string, login = false): boole
     return false
   if (parsed.origin === new URL(site.home).origin) return site.allowPath?.(parsed.pathname) ?? true
   return login && site.loginHosts.includes(parsed.hostname)
+}
+
+export function isLoginPage(site: CreatorSite, url: string): boolean {
+  if (!site.loginUrl || !creatorUrl(site, url, true)) return false
+  const { origin, pathname } = new URL(url)
+  return origin + pathname === site.loginUrl
 }
 
 export function isDraftId(id: unknown): id is string {

@@ -1,6 +1,7 @@
 // The host an artifact is kept on, for the parts that show it: its sharing, what it offers and
 // whether it is reached. An artifact of this computer's takes the window's own.
 
+import { CLOUD_TYPES } from '@shared/cloud-works'
 import type { ArtifactRecord } from '@shared/remote/host-admin'
 import { hostDisplayName } from '@shared/remote/hosts'
 import { artifactHost } from '@renderer/lib/host'
@@ -16,12 +17,14 @@ export function artifactSharing(id: string): Sharing {
   return hostId === null ? localSharing : hostScope(hostId).sharing
 }
 
-/** The desktop keeps existing links manageable but publishes new articles through media accounts. */
-export function useArtifactShares(id: string): boolean {
+/** The host advertises the private library only after checking the signed-in account. */
+export function useArtifactShares(id: string, kind?: string | null): boolean {
   const hostId = artifactHost(id)
   const scope = hostId === null ? LOCAL_SCOPE : hostScope(hostId)
   const known = scope.useInfoStore((s) => (s.info ? s.info.sharing : null))
   const published = useArtifactPublished(id)
+  const works = scope.sharing.useSharingStore((s) => s.status?.kettu.works)
+  if (works && !published) return CLOUD_TYPES.some((type) => type === kind)
   return isWeb ? known === true : published === true
 }
 

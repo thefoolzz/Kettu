@@ -105,6 +105,7 @@ import { DeckSheet } from './deck-sheet'
 import { useDiagramPlace } from './diagram-place'
 import { DiagramPresent } from './diagram-present'
 import { ArticleSheet } from './article-sheet'
+import { useArticle } from './use-article'
 import { DiagramSheet } from './diagram-sheet'
 import type { ContentsRow } from './contents-parts'
 import { contentsTitle } from './contents-title'
@@ -147,11 +148,11 @@ import { useDiagram } from './use-diagram'
 import { useEditedDiagram } from './use-edited-diagram'
 import { staticCanvas, useCanvasDoc } from './use-canvas-doc'
 import { clampSize, useDocActions } from './use-doc-actions'
-import { useDocByline } from './use-doc-byline'
 import { isPictureBoard } from './picture-board'
+import { useDocByline } from './use-doc-byline'
 import { useOpenArtifactLink, useOpenDiagram } from './use-open-diagram'
 import { noteAuthor } from './use-present-agents'
-import { useAuthor, useVersions } from './use-versions'
+import { useAuthor } from './use-versions'
 import { pageChipCount } from './page-names'
 import { useViewerTools, type ToolContent } from './viewer-tools'
 import { ViewerBar, type BarPlace, type BarProps } from './viewer-bar'
@@ -225,13 +226,11 @@ export default function ArtifactViewer(place: ViewerPlace) {
   const frame = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement>(null)
   const [since] = useState(() => performance.now())
-  const artifact = useArtifact(id, reviewBeforeVersion ?? picked)
+  const artifact = useArtifact(id, reviewBeforeVersion ?? picked, state.right === 'history')
   const listsRead = useListsRead(id)
   const controls = useMemo(() => new CanvasControls(), [])
   const canvasState = useCanvasState(controls)
-  const { summary, shown, url } = artifact
-  const head = summary?.version ?? null
-  const { versions, error: versionsError } = useVersions(id, head)
+  const { summary, shown, url, head, versions, versionsError } = artifact
   const states = useArtifactStates(artifact, listsRead)
   // Offline: the computer the artifact is kept on, another host or this one's agent host.
   const offline = !useArtifactHostConnected(id)
@@ -243,6 +242,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
   // A web page: one page of its own, neither a canvas nor a typed document or deck.
   const webPage = !!shown && !shown.canvas && !summary?.type
   const isArticle = !!shown && summary?.type === 'article'
+  const article = useArticle(id, isArticle && shown ? shown.version : null, artifact.reloads)
   const isDocument = !!shown && summary?.type === 'document'
   const isDeck = !!shown && summary?.type === 'slides'
   const isBook = !!shown && summary?.type === 'sheet'
@@ -316,7 +316,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
     }
   }, [id, compareView.resettingComparedSlide, state.compare, head, picked])
   // Publishing takes the account the host keeps, which the daemon has none of.
-  const shares = useArtifactShares(id)
+  const shares = useArtifactShares(id, summary?.type)
   // Only a desktop host renders a page apart from the window.
   const renders = useHostHas('thumbnails') === true
   const editor = useMemo(() => (url ? new ArtifactEditor(url.slice(0, -1)) : null), [url])
@@ -1885,6 +1885,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
           <ArticleSheet
             key={id}
             id={id}
+            content={article}
             panel={viewerPanel}
             controls={controls}
             url={url}
@@ -2226,9 +2227,10 @@ export default function ArtifactViewer(place: ViewerPlace) {
     mode,
     onMode: pictureBoard ? null : setMode,
     article:
-      isArticle && showing
+      article && showing
         ? {
             id,
+            channels: article.channels,
             state,
             latest,
             rewrite:
@@ -2294,7 +2296,7 @@ export default function ArtifactViewer(place: ViewerPlace) {
             title,
             version: shown?.version ?? summary.version,
             latest: earlier === null,
-            versions: summary.version,
+            versions: head ?? summary.version,
             files: shown?.files ?? summary.files,
             sessionId: summary.sessionId,
             kind: artifactKind(summary),
@@ -2309,8 +2311,6 @@ export default function ArtifactViewer(place: ViewerPlace) {
           options: {
             onReference,
             onReload: artifact.reload,
-            historyOpen: rightKey === 'history',
-            onVersionHistory: toggleHistory,
             onDeleted: place.where === 'main' ? handleMainBack : undefined,
             onDownloadPng: renders && shown && !shown.canvas ? () => downloadPng(null) : undefined,
           },

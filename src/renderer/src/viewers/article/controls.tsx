@@ -6,6 +6,7 @@ import {
   ARTICLE_BLOCK_VARIANTS,
   ARTICLE_THEMES,
   articleBlockText,
+  isPhotoChannel,
   type ArticleItem,
   type ArticleChannelName,
   type ArticleDocument,
@@ -47,7 +48,7 @@ export function CoverPicker({
   update,
 }: EditProps & { preview: ArticleChannelName | null }) {
   const { t } = useTranslation('viewers')
-  const selected = (preview ? article.channels[preview] : article.metadata).coverAssetId
+  const selected = (preview ? article.channels[preview] : article.metadata)?.coverAssetId
   const fallback = article.metadata.coverAssetId
   const current = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -63,13 +64,14 @@ export function CoverPicker({
     ? t('article.noCover')
     : fallback
       ? t('article.inherit')
-      : preview === 'wechat'
+      : !isPhotoChannel(preview)
         ? t('article.noCover')
         : t('article.albumOrder')
   const select = (id?: string) => {
     if (id === selected) return
     update((copy) => {
       const next = preview ? copy.channels[preview] : copy.metadata
+      if (!next) return
       if (id) next.coverAssetId = id
       else delete next.coverAssetId
     })
@@ -165,11 +167,11 @@ export function EntryControls({
   busy: boolean
 }) {
   const { t } = useTranslation('viewers')
-  const order = article.channels[preview].blocks
+  const order = article.channels[preview]!.blocks
   const entry = order[index]!
   const move = (to: number) =>
     update((copy) => {
-      const blocks = copy.channels[preview].blocks
+      const blocks = copy.channels[preview]!.blocks
       blocks.splice(to, 0, blocks.splice(index, 1)[0]!)
     })
   const name = articleBlockText(item.block).slice(0, 40) || item.block.id
@@ -181,7 +183,7 @@ export function EntryControls({
         type="button"
         onClick={() =>
           update((copy) => {
-            copy.channels[preview].blocks[index]!.hidden = !entry.hidden
+            copy.channels[preview]!.blocks[index]!.hidden = !entry.hidden
           })
         }
       >
@@ -198,7 +200,7 @@ export function EntryControls({
         value={entry.style ?? ''}
         onChange={(event) =>
           update((copy) => {
-            const next = copy.channels[preview].blocks[index]!
+            const next = copy.channels[preview]!.blocks[index]!
             if (event.target.value) next.style = event.target.value
             else delete next.style
           })

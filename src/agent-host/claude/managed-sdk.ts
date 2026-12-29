@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { BUNDLED_CLAUDE } from '@shared/bundled-claude'
+import { EMBEDDED_CLAUDE_CLI } from '@shared/bundled-claude'
 import type { Env } from '../find-command'
 import { hostFetch } from '../network'
 
@@ -13,7 +13,7 @@ const integrity =
   'WLrQu0V0WxareDXVlzk352Cv7Vmuri4GGyUIf1doTs9PfdIuk4zhbN6XzVbrNMJ0KIVIx6te/Fk0QcmPkCx0AQ=='
 export function directSdk(name: string, wanted: string) {
   return (
-    BUNDLED_CLAUDE &&
+    EMBEDDED_CLAUDE_CLI &&
     process.platform === 'darwin' &&
     name === '@anthropic-ai/claude-agent-sdk' &&
     wanted === version

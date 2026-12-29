@@ -150,8 +150,8 @@ function Album({ slides, reel }: { slides: Slide[]; reel: boolean }) {
         ref={strip}
         onScroll={({ currentTarget: el }) => setIndex(Math.round(el.scrollLeft / el.clientWidth))}
       >
-        {slides.map(({ content }, i) => (
-          <div className="post-slide" key={i}>
+        {slides.map(({ content, card }, i) => (
+          <div className="post-slide" key={i} data-theme={card ? 'light' : undefined}>
             {content}
           </div>
         ))}

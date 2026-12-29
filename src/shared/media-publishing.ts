@@ -1,4 +1,11 @@
-import type { ArticleChannelName } from './article'
+import { ARTICLE_CHANNELS, type ArticleChannelName } from './article'
+
+export const MEDIA_ACCOUNT_PLATFORMS = ARTICLE_CHANNELS
+export type MediaPlatform = (typeof MEDIA_ACCOUNT_PLATFORMS)[number]
+
+export function isMediaPlatform(value: unknown): value is MediaPlatform {
+  return MEDIA_ACCOUNT_PLATFORMS.some((platform) => platform === value)
+}
 
 export type MediaExecutor = 'local' | 'cloud'
 export type MediaAction = 'save_draft' | 'fill_editor' | 'publish'
@@ -12,9 +19,15 @@ export const MEDIA_PLATFORMS = {
   wechat: { format: 'article', actions: ['save_draft'] },
   xiaohongshu: { format: 'image_text', actions: ['fill_editor', 'publish'] },
   douyin: { format: 'image_text', actions: ['fill_editor'] },
-} as const satisfies Record<ArticleChannelName, MediaPlatformCapabilities>
+} as const satisfies Partial<Record<ArticleChannelName, MediaPlatformCapabilities>>
 
-export function mediaActions(platform: ArticleChannelName): MediaPlatformCapabilities['actions'] {
+export type PublishingPlatform = keyof typeof MEDIA_PLATFORMS
+
+export function isPublishingPlatform(value: unknown): value is PublishingPlatform {
+  return typeof value === 'string' && Object.hasOwn(MEDIA_PLATFORMS, value)
+}
+
+export function mediaActions(platform: PublishingPlatform): MediaPlatformCapabilities['actions'] {
   return MEDIA_PLATFORMS[platform].actions
 }
 
@@ -27,7 +40,8 @@ export type MediaFailure = {
 
 export interface MediaAccount {
   id: string
-  platform: ArticleChannelName
+  platform: MediaPlatform
+  favorite?: boolean
   name: string
   /** A local PNG thumbnail. Remote URLs stay in the creator window. */
   avatar: string | null
@@ -35,13 +49,13 @@ export interface MediaAccount {
 }
 
 export type MediaLogin =
-  { kind: 'add'; platform: ArticleChannelName } | { kind: 'reconnect'; accountId: string }
+  { kind: 'add'; platform: MediaPlatform } | { kind: 'reconnect'; accountId: string }
 export type MediaLoginResult =
   | { state: 'connected' | 'existing'; account: MediaAccount }
   | { state: 'cancelled' | 'identity_mismatch' | 'unavailable' | 'busy' }
 
 export interface MediaTarget {
-  platform: ArticleChannelName
+  platform: PublishingPlatform
   accountId: string
   action: MediaAction
 }
@@ -81,13 +95,30 @@ export function blocksDelivery(result: MediaResult): boolean {
   ].includes(result)
 }
 
-export type MediaReview = { state: 'ready'; id: string } | { state: 'changed' | 'blocked' | 'busy' }
+export type MediaContentIssue =
+  'missing_title' | 'empty_post' | 'missing_image' | 'invalid_image' | 'invalid_card' | 'too_large'
+
+export type MediaReview =
+  | ({ state: 'ready' } & MediaProposal)
+  | { state: 'changed' | 'blocked' | 'busy' }
+  | {
+      state: 'invalid_content'
+      platform: PublishingPlatform
+      issues: Partial<Record<PublishingPlatform, MediaContentIssue>>
+    }
 
 export interface MediaPreview extends MediaTarget {
   name: string
   title: string
   imageCount: number
   cover: 'selected' | 'first_image' | 'manual'
+  sourceChanged?: boolean
+  checkPrevious?: boolean
+}
+
+export interface MediaCopy {
+  summary: string
+  parts: (string | number)[]
 }
 
 export interface MediaProposal {
@@ -95,6 +126,8 @@ export interface MediaProposal {
   articleId: string
   version: number
   targets: MediaPreview[]
+  /** Desktop-only, once per platform even when a batch has many accounts. */
+  copy: Partial<Record<PublishingPlatform, MediaCopy>>
 }
 
 export type MediaDecision = MediaInvokes['publishing:confirm']['result'] | 'declined'
@@ -107,6 +140,7 @@ export interface MediaInvokes {
   }
   'publishing:accounts': { args: []; result: MediaAccount[] }
   'publishing:login': { args: [request: MediaLogin]; result: MediaLoginResult }
+  'publishing:set-favorite': { args: [id: string, favorite: boolean]; result: void }
   'publishing:remove': { args: [id: string]; result: void }
   'publishing:open-account': { args: [id: string]; result: void }
   'publishing:review': { args: [selection: MediaSelection]; result: MediaReview }
@@ -125,6 +159,7 @@ export interface MediaPublishingApi {
   onProposal(listener: (sessionId: string) => void): () => void
   accounts(): Promise<MediaAccount[]>
   login(request: MediaLogin): Promise<MediaLoginResult>
+  setFavorite(id: string, favorite: boolean): Promise<void>
   remove(id: string): Promise<void>
   openAccount(id: string): Promise<void>
   review(selection: MediaSelection): Promise<MediaReview>

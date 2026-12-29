@@ -83,7 +83,7 @@ const home = join(root, 'home')
 const data = join(root, 'data')
 mkdirSync(home, { recursive: true })
 mkdirSync(data, { recursive: true })
-// The first run's walk needs onboarding on, and a fixed language and sidebar make each run
+// A fixed language and sidebar make each run
 // deterministic whatever the machine's own settings are. Updates are off: a build older than the
 // latest release would otherwise download it and, on quit, have Squirrel.Mac replace the app under
 // test through a launchd job that this HOME does not contain and that outlives the run. Every other
@@ -95,7 +95,7 @@ writeFileSync(
     general: { language: locale },
     appearance: { sidebarStyle: sidebar, theme: sidebar === 'activity' ? 'dark' : 'light' },
     onboarding: { done: false, step: 'welcome' },
-    ...(bundledClaude && sidebar === 'activity'
+    ...(sidebar === 'activity'
       ? {
           cloud: { enabled: false },
           disabledAgents: ['claude-code'],
@@ -183,45 +183,44 @@ page.on('console', (message) => {
 })
 
 try {
-  if (bundledClaude) {
-    const expected = resolve(values.app, '../../Resources/claude-code/claude')
-    await step('first screen: bundled Claude', async () => {
-      await page.locator('[data-kettu-region="composer"]').first().waitFor({ timeout: 60_000 })
-      const agents = await page.evaluate(() =>
-        /** @type {any} */ (window).kettu.agents.request('agents.list'),
-      )
-      const [claude, codex] = agents
-      const cli = claude?.cli?.installed
-      if (
-        agents.length !== 2 ||
-        codex.id !== 'codex' ||
-        !codex.registered ||
-        claude.id !== 'claude-code' ||
-        !claude.registered ||
-        cli?.problem ||
-        cli?.path !== expected
-      )
-        throw new Error('Expected bundled Claude Code and the Codex entry')
-      if (await page.locator('[data-onboarding-step]').count())
-        throw new Error('Unexpected onboarding')
-      const settings = await page.evaluate(() => /** @type {any} */ (window).kettu.settings.get())
-      if (settings.cloud.enabled !== (sidebar !== 'activity'))
-        throw new Error('Expected the saved cloud preference or sign-in enabled by default')
-      if (settings.general.defaultAgent !== 'claude-code')
-        throw new Error('Expected Claude Code as the default')
-    })
-    await step('local profile menu', async () => {
-      await page.locator('[data-ab-item="account"], button.ui-as-user').first().click()
-      await page.locator('.kettu-account').waitFor()
-      await page.keyboard.press('Escape')
-      await page.locator('.kettu-account').waitFor({ state: 'hidden' })
-    })
-  } else {
-    // The sidebar renders beneath the welcome step before it loads.
-    await page.locator('[data-onboarding-step="welcome"]').waitFor({ timeout: 60_000 })
-    await check('first screen')
-    await walkOnboarding()
-  }
+  const expected = resolve(values.app, '../../Resources/claude-code/claude')
+  await step('first screen: built-in models and Codex', async () => {
+    await page.locator('[data-kettu-region="composer"]').first().waitFor({ timeout: 60_000 })
+    const agents = await page.evaluate(() =>
+      /** @type {any} */ (window).kettu.agents.request('agents.list'),
+    )
+    const [claude, codex] = agents
+    const cli = claude?.cli?.installed
+    if (
+      agents.length !== 2 ||
+      codex.id !== 'codex' ||
+      !codex.registered ||
+      claude.id !== 'claude-code' ||
+      !claude.registered ||
+      cli?.problem ||
+      (bundledClaude ? cli?.path !== expected : cli != null)
+    )
+      throw new Error('Expected only the managed assistant and external Codex')
+    const config = await page.evaluate(() =>
+      /** @type {any} */ (window).kettu.agents.request('agentProviders.listAll'),
+    )
+    const managed = config['claude-code']
+    if (!managed?.officialDisabled || managed.bindings.length)
+      throw new Error('Signed-out assistant must not offer local providers')
+    if (await page.locator('[data-onboarding-step]').count())
+      throw new Error('Unexpected onboarding')
+    const settings = await page.evaluate(() => /** @type {any} */ (window).kettu.settings.get())
+    if (settings.cloud.enabled !== (sidebar !== 'activity'))
+      throw new Error('Expected the saved cloud preference or sign-in enabled by default')
+    if (settings.general.defaultAgent !== 'claude-code')
+      throw new Error('Expected Claude Code as the default')
+  })
+  await step('local profile menu', async () => {
+    await page.locator('[data-ab-item="account"], button.ui-as-user').first().click()
+    await page.locator('.kettu-account').waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('.kettu-account').waitFor({ state: 'hidden' })
+  })
   await walkPages()
   await walkMarketplace()
   await walkBotSettings()
@@ -239,31 +238,6 @@ try {
 await finish()
 
 // ---- The walks
-
-async function walkOnboarding() {
-  await step('onboarding: welcome', async () => {
-    await page.locator('[data-onboarding-step="welcome"]').waitFor()
-  })
-  await step('onboarding: agents', async () => {
-    await page.getByTestId('onboarding-start').click()
-    await page.locator('[data-onboarding-step="agents"]').waitFor()
-    // The agents step looks for harnesses first; it can be started or skipped once that is done.
-    const start = page.getByTestId('onboarding-finish')
-    const skip = page.getByTestId('onboarding-skip')
-    const until = Date.now() + 30_000
-    while (Date.now() < until) {
-      if (await start.isEnabled().catch(() => false)) break
-      if (await skip.isVisible().catch(() => false)) break
-      await page.waitForTimeout(250)
-    }
-    await sleep(settleMs)
-    await check('onboarding: agents (settled)')
-    if (await start.isEnabled().catch(() => false)) await start.click()
-    else await skip.click()
-    await page.locator('[data-onboarding-step]').first().waitFor({ state: 'detached' })
-    await page.locator('[data-kettu-region="sidebar"]').waitFor()
-  })
-}
 
 async function walkPages() {
   if (sidebar === 'activity') {

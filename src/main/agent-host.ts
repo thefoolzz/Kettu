@@ -629,7 +629,7 @@ export class AgentHost {
   private readonly pluginSystem: PluginSystem | undefined
 
   constructor(private readonly deps: AgentHostDeps) {
-    if ((BUNDLED_CLAUDE || process.env.KETTU_PLATFORM_MODELS === '1') && deps.platformModels) {
+    if (BUNDLED_CLAUDE && deps.platformModels) {
       this.platformModels = new PlatformModels(deps.platformModels, (catalog) => {
         this.host.post({ type: 'host:platform-models', catalog })
       })

@@ -1,20 +1,38 @@
 import { describe, expect, it } from 'vitest'
 import { wechatEditor } from './platforms/wechat'
-import { adapters } from './platforms'
-import { avatarUrl, creatorUrl, selection } from './validation'
+import { accountAdapters as adapters } from './platforms'
+import { avatarUrl, creatorUrl, isLoginPage, loginRequest, selection } from './validation'
 
 describe('media platform boundaries', () => {
+  it('allows dashboard sign-ins without accepting article deliveries to them', () => {
+    for (const platform of ['kuaishou', 'bilibili', 'wechat_channels']) {
+      const request = { kind: 'add', platform }
+      expect(loginRequest(request)).toEqual(request)
+      expect(() => loginRequest({ ...request, home: 'https://example.com' })).toThrow()
+      for (const action of ['fill_editor', 'save_draft', 'publish']) {
+        expect(() =>
+          selection({
+            articleId: 'art_00000000000000000000000000',
+            version: 1,
+            targets: [{ platform, action, accountId: '00000000-0000-4000-8000-000000000001' }],
+          }),
+        ).toThrow('Invalid platform')
+      }
+    }
+    expect(() => loginRequest({ kind: 'add', platform: 'unknown' })).toThrow()
+  })
+
   it('accepts avatar images only from the matching platform CDN', () => {
-    for (const [adapter, host] of [
-      [adapters.wechat, 'wx.qlogo.cn'],
-      [adapters.xiaohongshu, 'sns-avatar.xhscdn.com'],
-      [adapters.douyin, 'p3.douyinpic.com'],
+    for (const [allowed, host] of [
+      [[adapters.wechat, adapters.wechat_channels], 'wx.qlogo.cn'],
+      [[adapters.xiaohongshu], 'sns-avatar.xhscdn.com'],
+      [[adapters.douyin], 'p3.douyinpic.com'],
+      [[adapters.kuaishou], 'p1.yximgs.com'],
+      [[adapters.bilibili], 'i0.hdslb.com'],
     ] as const) {
       const url = `https://${host}/photo`
-      expect(avatarUrl(adapter, url)).toBe(url)
-      for (const other of Object.values(adapters)) {
-        if (other !== adapter) expect(avatarUrl(other, url)).toBeNull()
-      }
+      for (const adapter of Object.values(adapters))
+        expect(avatarUrl(adapter, url)).toBe(allowed.includes(adapter) ? url : null)
       for (const invalid of [
         undefined,
         'data:image/svg+xml,invalid',
@@ -24,13 +42,30 @@ describe('media platform boundaries', () => {
         `https://${host}:444/photo`,
         `https://${host}.example.org/photo`,
       ])
-        expect(avatarUrl(adapter, invalid)).toBeNull()
+        for (const adapter of allowed) expect(avatarUrl(adapter, invalid)).toBeNull()
+    }
+  })
+
+  it('recognizes a signed-out dashboard only at the declared sign-in destination', () => {
+    for (const [site, login] of [
+      [adapters.bilibili, 'https://passport.bilibili.com/login'],
+      [adapters.kuaishou, 'https://passport.kuaishou.com/pc/account/login/'],
+      [adapters.wechat_channels, 'https://channels.weixin.qq.com/login.html'],
+    ] as const) {
+      expect(isLoginPage(site, login + '?return=home#code')).toBe(true)
+      expect(isLoginPage(site, site.home)).toBe(false)
+      expect(isLoginPage(site, login + '/done')).toBe(false)
+      expect(isLoginPage(site, login.replace('https:', 'http:'))).toBe(false)
+      expect(isLoginPage(site, login.replace('://', '://user@'))).toBe(false)
+      for (const other of Object.values(adapters))
+        if (other !== site) expect(isLoginPage(other, login)).toBe(false)
     }
   })
 
   it('keeps the login origins separate from destinations that receive an article', () => {
     for (const adapter of Object.values(adapters)) {
       expect(creatorUrl(adapter, adapter.home)).toBe(true)
+      if (adapter.loginUrl) expect(creatorUrl(adapter, adapter.loginUrl, true)).toBe(true)
       for (const host of adapter.loginHosts) {
         expect(creatorUrl(adapter, `https://${host}/`, true)).toBe(true)
         expect(creatorUrl(adapter, `https://${host}/`)).toBe(false)

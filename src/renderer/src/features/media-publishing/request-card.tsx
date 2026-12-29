@@ -7,6 +7,8 @@ import { toast } from '@renderer/components/ui/toast'
 import { setViewerState } from '@renderer/stores/artifact-viewer'
 import { hasSessionSidePanel, openArtifact, openArtifactTab } from '@renderer/stores/view'
 import { PlatformIcon } from './identity'
+import { PostDetails } from './post-details'
+import { accountLabels } from './use-media'
 
 export function MediaRequestCard({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation('artifacts', { keyPrefix: 'publishing' })
@@ -24,7 +26,17 @@ export function MediaRequestCard({ sessionId }: { sessionId: string }) {
       try {
         const next = await api.pending(sessionId)
         if (current !== sequence) return
-        setProposal(next)
+        if (next) {
+          const label = accountLabels(await api.accounts())
+          if (current !== sequence) return
+          setProposal({
+            ...next,
+            targets: next.targets.map((target) => ({
+              ...target,
+              name: label(target.accountId, target.name),
+            })),
+          })
+        } else setProposal(null)
         setFailed(false)
       } catch {
         if (current === sequence) setFailed(true)
@@ -93,25 +105,21 @@ export function MediaRequestCard({ sessionId }: { sessionId: string }) {
         </Button>
       </div>
       <ul className="max-h-48 min-h-0 divide-y overflow-auto overscroll-contain">
-        {targets.map(({ accountId, platform, name, title, imageCount, action, cover }) => (
-          <li key={accountId} className="flex items-start gap-2 py-2">
-            <PlatformIcon platform={platform} />
+        {targets.map((target) => (
+          <li key={target.accountId} className="flex items-start gap-2 py-2">
+            <PlatformIcon platform={target.platform} />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                 <span className="min-w-0 font-medium wrap-anywhere">
-                  {t(platform)} · <bdi>{name}</bdi>
+                  {t(target.platform)} · <bdi>{target.name}</bdi>
                 </span>
-                <strong className={action === 'publish' ? 'text-destructive' : 'font-medium'}>
-                  {t(`action.${action}`)}
+                <strong
+                  className={target.action === 'publish' ? 'text-destructive' : 'font-medium'}
+                >
+                  {t(`action.${target.action}`)}
                 </strong>
               </div>
-              <bdi className="truncate" title={title}>
-                {title}
-              </bdi>
-              <span className="text-small text-muted-foreground">
-                {imageCount === 1 ? t('singleImage') : t('imageCount', { amount: imageCount })} ·{' '}
-                {t(`cover.${cover}`)}
-              </span>
+              <PostDetails target={target} copy={proposal.copy[target.platform]} />
             </div>
           </li>
         ))}

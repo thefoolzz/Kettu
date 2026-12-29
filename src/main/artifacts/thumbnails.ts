@@ -61,6 +61,12 @@ export const KEPT_THUMBNAILS = 1500
 const PRUNE_HIGH_WATER = KEPT_THUMBNAILS + 100
 /** Thumbnails rendering at once, each in its own offscreen window. */
 const THUMBNAILS_AT_ONCE = 3
+// A phone-sized layout at double resolution. Both aspect ratios have integral heights.
+const CARD_WIDTH = 396
+interface ArticleCard {
+  channel: 'xiaohongshu' | 'douyin'
+  block: string
+}
 
 const HASH = /^[0-9a-f]{64}$/
 /** A frame's thumbnail shows its top, at most this many times as tall as it is wide. */
@@ -131,6 +137,7 @@ export function thumbnailDocument(
   layout: ThumbnailPage[] | null,
   view: 'thumbnail' | null = null,
   part: ViewerPart = {},
+  card?: ArticleCard,
 ): string {
   // A type's viewer draws its content alone for a thumbnail, without its controls.
   const root = origin.replace(/\/$/, '')
@@ -141,13 +148,19 @@ export function thumbnailDocument(
   if (part.sheet !== undefined) query.set('sheet', String(part.sheet))
   if (part.section !== undefined) query.set('section', part.section)
   if (part.page !== undefined) query.set('page', part.page)
+  if (card) {
+    query.set('channel', card.channel)
+    query.set('card', card.block)
+  }
   const search = query.size > 0 ? `?${query.toString().replace(/&/g, '&amp;')}` : ''
   const page = `${root}${versionUrlPath(version)}${search}`
   // A page file's path is escaped segment by segment, so it cannot leave the attribute.
   const frame = (src: string, style: string): string =>
     `<iframe src="${src}" ${FRAME_ATTRIBUTES} style="${style}"></iframe>`
   let frames: string
-  if (!layout) {
+  if (card) {
+    frames = frame(page, 'width:50%;height:50%;transform:scale(2)')
+  } else if (!layout) {
     frames = frame(page, `width:${THUMBNAIL_WIDTH}px;height:${THUMBNAIL_HEIGHT}px`)
   } else {
     const fit = fitThumbnail(layout)
@@ -438,6 +451,44 @@ export class Thumbnails {
     })
     this.exports = run.catch(() => {})
     return run
+  }
+
+  /** The checked article viewer draws just the card, without controls or account information. */
+  articleCard(id: string, version: number, card: ArticleCard): Promise<Buffer | null> {
+    return this.slot(async () => {
+      const document = thumbnailDocument(
+        this.deps.serve(id),
+        version,
+        null,
+        'thumbnail',
+        { theme: 'light' },
+        card,
+      )
+      const width = CARD_WIDTH * 2
+      const height = width * (card.channel === 'douyin' ? 16 / 9 : 4 / 3)
+      return this.withOffscreenWindow(
+        document,
+        { width, height },
+        false,
+        1,
+        true,
+        async (contents) => {
+          const frame = contents.mainFrame.frames[0]
+          if (!frame) return null
+          // Never ship a loading state, an error, or a card that needs scrolling.
+          const shown: unknown = await frame.executeJavaScript(`(() => {
+          const block = document.querySelector('[data-card] .article-block')
+          if (!block || document.documentElement.dataset.ready !== 'true' ||
+              !block.clientHeight || !block.innerText.trim() ||
+              block.scrollHeight > block.clientHeight || block.scrollWidth > block.clientWidth) return null
+          return block.closest('[data-card]').dataset.card
+        })()`)
+          if (shown !== card.block) return null
+          const image = await contents.capturePage()
+          return image.isEmpty() ? null : encodeNativeImageToPng(image)
+        },
+      )
+    })
   }
 
   private async make(

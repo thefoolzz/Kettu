@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { ArticleAsset, ArticleItem } from '@shared/article'
+import { articleAlbum } from '@shared/article-post'
 import type { Picture } from './blocks'
 
 export type Slide = { asset?: string; card?: ArticleItem; content: ReactNode; caption?: string }
@@ -12,27 +13,17 @@ export function projectPost(
   picture: Picture,
   row: (item: ArticleItem, index: number, media?: ReactNode, anchor?: boolean) => ReactNode,
 ) {
-  const slides: Slide[] = []
-  const text: ReactNode[] = []
-  for (const [index, item] of rows.entries()) {
-    const { block } = item
-    if (block.type === 'card') slides.push({ card: item, content: row(item, index) })
-    else if (block.type === 'image' || block.type === 'gallery') {
-      const ids = block.type === 'image' ? [block.assetId] : block.assetIds
-      ids.forEach((id, i) => {
-        const media = picture(id, block.type === 'image' ? block.alt : undefined)
-        slides.push({
-          asset: id,
-          caption: block.caption ?? assets.get(id)?.caption,
-          content: row(item, index, media, i === 0),
-        })
-      })
-    } else text.push(row(item, index))
-  }
-  if (cover) {
-    const at = slides.findIndex((slide) => slide.asset === cover)
-    if (at < 0) slides.unshift({ asset: cover, content: picture(cover, undefined, true) })
-    else if (at > 0) slides.unshift(slides.splice(at, 1)[0]!)
-  }
+  const slides = articleAlbum(rows, cover, assets).map((slide): Slide => {
+    const { index } = slide
+    if ('card' in slide) return { card: slide.card, content: row(slide.card, index) }
+    const { asset, caption, first } = slide
+    const item = rows[index]
+    if (!item) return { asset, content: picture(asset, undefined, true) }
+    const media = picture(asset, item.block.type === 'image' ? item.block.alt : undefined)
+    return { asset, caption, content: row(item, index, media, first) }
+  })
+  const text = rows.flatMap((item, index) =>
+    ['image', 'gallery', 'card'].includes(item.block.type) ? [] : [row(item, index)],
+  )
   return { slides, text }
 }

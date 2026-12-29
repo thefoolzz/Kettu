@@ -28,16 +28,13 @@
   min-width: 0;
   overflow: hidden;
 }
-.k-article-label svg {
+.k-article-label :is(svg, img) {
   flex: none;
   width: calc(var(--spacing) * 4 * var(--unscale));
   height: calc(var(--spacing) * 4 * var(--unscale));
 }
-.k-article-label[data-channel='wechat'] svg:first-child {
-  color: var(--success);
-}
-.k-article-label[data-channel='xiaohongshu'] svg:first-child {
-  color: var(--brand-xiaohongshu);
+.k-article-label img {
+  border-radius: calc(var(--radius-sm) * var(--unscale));
 }
 .k-article-label svg:last-child {
   margin-inline-start: auto;

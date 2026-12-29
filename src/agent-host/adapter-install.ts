@@ -570,13 +570,18 @@ export async function installAdapter(options: InstallOptions): Promise<Installed
       } catch (error) {
         // Another instance finished the same version first; an incomplete one is replaced.
         const existing = await readInstall(target, options.package)
-        if (existing?.version === options.version) {
+        if (existing?.version === options.version && existing.withoutCli && !options.withoutCli) {
+          // Keep the narrower install for any other running client using it.
+          target = path.join(agentDir, `${options.version}~${record.installedAt}`)
+          await renameWithRetry(partial, target, platform)
+        } else if (existing?.version === options.version) {
           await removeTree(partial)
           return existing
+        } else {
+          if (!(await stat(target).catch(() => null))) throw error
+          await removeTree(target)
+          await renameWithRetry(partial, target, platform)
         }
-        if (!(await stat(target).catch(() => null))) throw error
-        await removeTree(target)
-        await renameWithRetry(partial, target, platform)
       }
     }
     const installed = await readInstall(target, options.package)

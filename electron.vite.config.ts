@@ -18,7 +18,7 @@ import { thirdPartyNotices } from './tools/build/third-party-notices'
 const sharedAlias = { '@shared': resolve('src/shared') }
 const desktopEdition = {
   __KETTU_CREATOR_DESKTOP__: true,
-  __KETTU_BUNDLED_CLAUDE__: process.env.KETTU_BUNDLED_CLAUDE === '1',
+  __KETTU_EMBEDDED_CLAUDE_CLI__: process.env.KETTU_BUNDLED_CLAUDE === '1',
 }
 const notices = thirdPartyNotices(resolve('.'))
 const runtime = (): ReturnType<typeof pageRuntime> =>

@@ -1,11 +1,14 @@
 // The structured article format shared by the artifact host, viewers and clients.
 
+import { VIDEO_PLATFORMS } from './video-publishing'
+
 export const ARTICLE_SCHEMA_VERSION = 1
 
 export const ARTICLE_THEMES = ['editorial', 'minimal', 'visual'] as const
 export type ArticleThemeId = (typeof ARTICLE_THEMES)[number]
 
-export const ARTICLE_CHANNELS = ['wechat', 'xiaohongshu', 'douyin'] as const
+// A writing destination need not have a delivery driver or a connected account.
+export const ARTICLE_CHANNELS = ['wechat', 'xiaohongshu', 'douyin', ...VIDEO_PLATFORMS] as const
 export type ArticleChannelName = (typeof ARTICLE_CHANNELS)[number]
 
 export const ARTICLE_BLOCK_TYPES = [
@@ -165,7 +168,7 @@ export interface ArticleDocument {
   blocks: ArticleBlock[]
   assets: ArticleAsset[]
   theme: ArticleTheme
-  channels: Record<ArticleChannelName, ArticleChannel>
+  channels: Partial<Record<ArticleChannelName, ArticleChannel>>
   publishing?: Record<string, never>
 }
 
@@ -177,6 +180,17 @@ export function isArticleId(value: unknown): value is string {
 
 export function isArticleChannel(value: unknown): value is ArticleChannelName {
   return ARTICLE_CHANNELS.some((name) => name === value)
+}
+
+/** Old drafts used empty arrays for unwritten channels. Keep hidden rows editable. */
+export function articleChannels(article: ArticleDocument): ArticleChannelName[] {
+  return Object.keys(article.channels)
+    .filter(isArticleChannel)
+    .filter((name) => article.channels[name]!.blocks.length > 0)
+}
+
+export function isPhotoChannel(name: unknown): name is 'xiaohongshu' | 'douyin' {
+  return name === 'xiaohongshu' || name === 'douyin'
 }
 
 const TEXT_LIMIT = 200_000
@@ -256,6 +270,11 @@ function validate(value: unknown): asserts value is ArticleDocument {
     fail('schemaVersion', `must be ${ARTICLE_SCHEMA_VERSION}`)
   if (root.publishing !== undefined) fields(root.publishing, 'publishing', [])
 
+  // Normalize omitted draft fields on read. Explicit invalid values still fail validation.
+  if (root.theme === undefined) root.theme = { id: 'editorial' }
+  if (root.metadata === undefined) root.metadata = {}
+  if (root.assets === undefined) root.assets = []
+  if (root.channels === undefined) root.channels = {}
   const theme = fields(root.theme, 'theme', ['id', 'blockStyles'])
   option(theme.id, 'theme.id', ARTICLE_THEMES)
   if (theme.blockStyles !== undefined) {
@@ -287,6 +306,8 @@ function validate(value: unknown): asserts value is ArticleDocument {
     if (!assets.has(key)) fail(path, `references missing asset ${key}`)
   }
   const metadata = (data: Record<string, unknown>, path: string) => {
+    if (data.title === undefined) data.title = ''
+    if (data.summary === undefined) data.summary = ''
     text(data.title, `${path}.title`)
     text(data.summary, `${path}.summary`)
     if (data.tags !== undefined) strings(data.tags, `${path}.tags`)
@@ -336,9 +357,11 @@ function validate(value: unknown): asserts value is ArticleDocument {
   list(root.blocks, 'blocks').forEach((item, i) => block(item, `blocks[${i}]`, true))
   const channels = fields(root.channels, 'channels', ARTICLE_CHANNELS)
   for (const name of ARTICLE_CHANNELS) {
+    if (!Object.hasOwn(channels, name)) continue
     const path = `channels.${name}`
     const channel = fields(channels[name], path, [...common, 'blocks'])
     metadata(channel, path)
+    if (channel.blocks === undefined) channel.blocks = []
     const order = new Set<string>()
     const refs = new Set<string>()
     list(channel.blocks, `${path}.blocks`).forEach((raw, i) => {
@@ -402,8 +425,8 @@ export function articleBlockText(block: ArticleBlock): string {
 export function articleBlocks(article: ArticleDocument): ArticleBlock[] {
   return [
     ...article.blocks,
-    ...ARTICLE_CHANNELS.flatMap((name) =>
-      article.channels[name].blocks.flatMap((item) => ('block' in item ? [item.block] : [])),
+    ...Object.values(article.channels).flatMap((channel) =>
+      channel.blocks.flatMap((item) => ('block' in item ? [item.block] : [])),
     ),
   ]
 }
@@ -431,8 +454,10 @@ export function projectArticle(
     ...(entry && 'sourceBlockId' in entry && { sourceBlockId: entry.sourceBlockId }),
   })
   if (!channel) return article.blocks.map((block) => item(block))
+  const projection = article.channels[channel]
+  if (!projection) return []
   const base = new Map(article.blocks.map((block) => [block.id, block]))
-  return article.channels[channel].blocks.map((entry) =>
+  return projection.blocks.map((entry) =>
     item('block' in entry ? entry.block : base.get(entry.blockId)!, entry),
   )
 }

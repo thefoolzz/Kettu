@@ -168,6 +168,7 @@ export interface SharingStorage {
 
 /** Publishing to Kettu: the Kettu account the host is signed in to, and its storage. */
 export interface KettuSharing {
+  works?: boolean
   /** Null when the host is signed out. */
   account: { email: string } | null
   /** Null until the service answered for the account signed in. */

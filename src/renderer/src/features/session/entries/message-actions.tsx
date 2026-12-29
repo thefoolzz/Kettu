@@ -4,6 +4,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { splitLeadingThinking } from '@shared/leading-thinking'
+import { isPlatformProvider } from '@shared/providers'
 import { userEditPlacement } from '@shared/rewind'
 import type { FromDevice, StopReason, UserContent } from '@shared/thread'
 import { withoutReplyCards } from '@shared/reply-cards'
@@ -233,6 +234,10 @@ export const ReplyFooter = memo(
               projectPath: view.projectPath,
               origin: view.origin,
               blocked: forkBlocked(view.status),
+              managedModel:
+                view.provider && isPlatformProvider(view.provider.providerId)
+                  ? view.provider.model
+                  : null,
             }
           : null
       }),
@@ -298,7 +303,15 @@ export const ReplyFooter = memo(
     // A side chat's row is short of room, and its head says when it was asked.
     const shownAt = inSide && completedDuration ? undefined : at
     const hasMeta = shownAt !== undefined || completedDuration !== null
-    const turnUsage = end?.usage && end.usage.models.length > 0 && !inSide ? end.usage : null
+    const usage = end?.usage && end.usage.models.length > 0 && !inSide ? end.usage : null
+    // Legacy turns lack request IDs. Do not present an API estimate as a wallet debit.
+    const turnUsage =
+      usage &&
+      usage.receipts === undefined &&
+      session?.managedModel &&
+      usage.models.some(({ model }) => model === session.managedModel)
+        ? { ...usage, receipts: null }
+        : usage
     const hostId = session ? hostOfSession(session) : null
     const metaNode = hasMeta ? (
       <span className="ks-reply-foot__meta tabular">

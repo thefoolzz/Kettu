@@ -1,5 +1,4 @@
-import type { ArticleChannelName } from '@shared/article'
-import type { MEDIA_PLATFORMS, MediaReceipt } from '@shared/media-publishing'
+import type { MEDIA_PLATFORMS, MediaReceipt, PublishingPlatform } from '@shared/media-publishing'
 import type { MediaPost } from '../source'
 import type { CreatorSite } from '../validation'
 
@@ -21,9 +20,12 @@ interface Draft extends Submission<Extract<MediaReceipt, { result: 'draft_saved'
   observeManualSave(page: EditorPage): Promise<boolean>
 }
 
-export interface MediaPlatformAdapter extends CreatorSite {
+export interface AccountAdapter extends CreatorSite {
   history?: string
   getIdentity: string
+}
+
+export interface MediaPlatformAdapter extends AccountAdapter {
   editor: string
   isEditor(url: string): boolean
   prepare(page: EditorPage): Promise<void>
@@ -32,10 +34,10 @@ export interface MediaPlatformAdapter extends CreatorSite {
   publish?: Submission<Extract<MediaReceipt, { result: 'submitted' }>>
 }
 
-type Actions<P extends ArticleChannelName> = (typeof MEDIA_PLATFORMS)[P]['actions'][number]
+type Actions<P extends PublishingPlatform> = (typeof MEDIA_PLATFORMS)[P]['actions'][number]
 
 // Adding a public action to the catalog requires a matching implementation, and vice versa.
-export type AdapterFor<P extends ArticleChannelName> = MediaPlatformAdapter & {
+export type AdapterFor<P extends PublishingPlatform> = MediaPlatformAdapter & {
   platform: P
 } & ('save_draft' extends Actions<P> ? { saveDraft: Draft } : { saveDraft?: never }) &
   ('publish' extends Actions<P>

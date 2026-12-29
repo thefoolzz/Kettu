@@ -138,6 +138,7 @@ export interface TokenSet {
 }
 
 export interface Me {
+  workOrigin?: string | null
   account: { id: string; email: string; name: string | null; avatarUrl: string | null }
   subscription: string
   /** Null from a service that does not report them. */
@@ -506,7 +507,11 @@ export class AccountApi {
     const wallet = record(body?.wallet)
     const relayGroups =
       parseAccountRelayGroups(body?.relayGroups) ?? parseAccountRelayGroups(body?.relay_groups)
+    const works = record(body?.works)
     return {
+      ...(body?.works !== undefined
+        ? { workOrigin: works?.protocol === 2 && isText(works.origin) ? works.origin : null }
+        : {}),
       account: {
         id: account.id,
         email: account.email,

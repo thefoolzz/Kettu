@@ -3,6 +3,7 @@ import { pipeline } from 'node:stream/promises'
 import { readFile } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import { once } from 'node:events'
+import { WORK_ROUTE, worksRequest, profileWithStorage, type WorksEndpoint } from './sharing/api'
 import { Access } from './access'
 import { DesktopAccount } from './desktop-account'
 import { ProviderConnections, type ProviderTransport } from './provider-connections'
@@ -105,6 +106,8 @@ export async function operationsServer(
     providerTransport?: ProviderTransport
     channels?: Channels
     managed?: ManagedRoutes
+    works?: WorksEndpoint
+    siteOrigin?: string
     gatewayOrigin?: string
     transport?: typeof fetch
     publicHost?: string
@@ -143,9 +146,9 @@ export async function operationsServer(
       req.url === '/health' &&
       req.method === 'GET' &&
       req.headers.host === '127.0.0.1:' + req.socket.localPort
-    const origin = 'http://' + host
+    const origin = probe ? 'http://' + host : (options.siteOrigin ?? 'http://' + host)
     check(
-      (req.headers.host === host || probe) &&
+      (req.headers.host === new URL(origin).host || probe) &&
         (!req.headers.origin || req.headers.origin === origin),
       'forbidden',
       403,
@@ -251,9 +254,23 @@ export async function operationsServer(
       await desktop.revoke(form)
       return json(res, { ok: true })
     }
+    if (WORK_ROUTE.test(path)) {
+      const actor = await access.actor(bearer, 'member', 'invalid_token')
+      limit('works:' + actor.user, 600)
+      return json(res, await worksRequest(options.works, actor, bearer, path, req, bytesOf, signal))
+    }
     if (path === '/api/v1/me' || path.startsWith('/api/v1/me/')) {
       const actor = await access.actor(bearer, 'member', 'invalid_token')
-      if (get && path === '/api/v1/me') return json(res, await desktop.profile(actor.user))
+      if (get && path === '/api/v1/me')
+        return json(
+          res,
+          await profileWithStorage(
+            await desktop.profile(actor.user),
+            options.works,
+            actor.user,
+            bearer,
+          ),
+        )
       if (get && path === '/api/v1/me/clients')
         return json(res, { clients: await desktop.clients(actor) })
       if (req.method === 'PATCH' && path === '/api/v1/me/clients/current') {
@@ -585,6 +602,7 @@ export async function operationsServer(
   const timer = setInterval(async () => {
     try {
       await ledger.maintain()
+      if (options.works && !(options.works instanceof URL)) await options.works.clean()
     } catch {
       console.error('Operations reconciliation failed')
     }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import type { ArticleChannelName } from '@shared/article'
 import {
   blocksDelivery,
+  isPublishingPlatform,
   mediaActions,
   type MediaAccount,
   type MediaDelivery,
@@ -9,17 +9,20 @@ import {
   type MediaJob,
   type MediaLogin,
   type MediaLoginResult,
-  type MediaOutcome,
+  type MediaPlatform,
   type MediaReceipt,
   type MediaReview,
   type MediaPreview,
+  type MediaProposal,
   type MediaSelection,
   type MediaStage,
+  type PublishingPlatform,
 } from '@shared/media-publishing'
+import type { DeliveryDriver } from './driver'
 import { cachedAvatar } from './avatar'
 import { canReconcile, checkedOutcome, closedEditor, stages } from './lifecycle'
-import { snapshot, type ArticleSource, type MediaPost } from './source'
-import { MediaStore, type Binding } from './store'
+import { snapshot, type ArticleSource, type MediaPost, type PostImage } from './source'
+import { MediaStore, type Binding, type ArticleDelivery } from './store'
 import { receiptFor } from './validation'
 
 export const REVIEW_TTL = 10 * 60_000
@@ -35,60 +38,71 @@ export interface DeliveryEvents {
 
 export interface MediaProvider<E extends MediaExecutor> {
   readonly executor: E
-  login(
-    platform: ArticleChannelName,
-    profile: string,
-  ): Promise<Identity | 'cancelled' | 'unavailable'>
+  login(platform: MediaPlatform, profile: string): Promise<Identity | 'cancelled' | 'unavailable'>
   forget(profile: string): Promise<void>
-  open(account: Binding, delivery?: MediaDelivery): Promise<Identity | undefined>
-  execute(
-    account: Binding,
-    job: MediaJob,
-    post: MediaPost,
-    events: DeliveryEvents,
-  ): Promise<MediaOutcome>
-  reconcile(account: Binding, job: MediaJob): Promise<MediaReceipt | null>
-  openEditor(deliveryId: string): boolean
+  open(account: Binding, delivery?: MediaDelivery): Promise<Identity | 'expired' | undefined>
+  readonly drivers: readonly DeliveryDriver[]
 }
 
-function accountInfo({ id, platform, name, avatar, status }: Binding): MediaAccount {
-  return { id, platform, name, avatar, status }
+function accountInfo({ id, platform, name, avatar, status, favorite }: Binding): MediaAccount {
+  return { id, platform, name, avatar, status, ...(favorite && { favorite }) }
 }
 
 interface Review {
   id: string
   sourceKey: string
   selection: MediaSelection
-  accounts: Binding[]
+  destinations: Destination[]
+  hashes: Map<PublishingPlatform, string>
+  cards: ReadonlyMap<string, PostImage>
+  timer?: ReturnType<typeof setTimeout>
   expires: number
 }
 
 type Source = (id: string, version: number) => Promise<ArticleSource | null>
 
-function check(selection: MediaSelection, accounts: Binding[], deliveries: MediaDelivery[]) {
-  const matched: Binding[] = []
+interface Destination {
+  account: Binding
+  driver: DeliveryDriver
+}
+
+function check(
+  selection: MediaSelection,
+  accounts: Binding[],
+  deliveries: ArticleDelivery[],
+  drivers: readonly DeliveryDriver[],
+  hashes?: Map<PublishingPlatform, string>,
+) {
+  const matched: Destination[] = []
   for (const target of selection.targets) {
-    if (!mediaActions(target.platform).includes(target.action)) return 'blocked'
+    if (
+      !isPublishingPlatform(target.platform) ||
+      !mediaActions(target.platform).includes(target.action)
+    )
+      return 'blocked'
     const account = accounts.find((a) => a.id === target.accountId)
     if (!account || account.platform !== target.platform || account.status !== 'connected')
       return 'changed'
     for (const row of deliveries) {
       if (row.accountId !== account.id) continue
       if (
-        row.articleId === selection.articleId &&
-        row.version === selection.version &&
+        ((row.articleId === selection.articleId && row.version === selection.version) ||
+          (row.postHash && row.postHash === hashes?.get(target.platform))) &&
         blocksDelivery(row.result)
       )
         return 'blocked'
       if (row.result === 'running' || row.result === 'editor_ready') return 'busy'
     }
-    matched.push(account)
+    const driver = drivers.find((candidate) => candidate.supports(account, target))
+    if (!driver) return 'blocked'
+    matched.push({ account, driver })
   }
   return matched
 }
 
 export class PublishingService {
   private readonly reviews = new Map<number | symbol, Review>()
+  private readonly checking = new Map<number, symbol>()
   private signingIn = false
 
   constructor(
@@ -101,7 +115,22 @@ export class PublishingService {
     return this.store.run((state) => state.accounts.map(accountInfo))
   }
 
-  async login(request: MediaLogin): Promise<MediaLoginResult> {
+  setFavorite(id: string, favorite: boolean) {
+    return this.store.run(({ accounts }) => {
+      const account = accounts.find((a) => a.id === id)
+      if (!account) throw new Error('Account unavailable')
+      if (favorite) account.favorite = true
+      else delete account.favorite
+    }, true)
+  }
+
+  async login(
+    request: MediaLogin,
+    confirm?: (
+      identity: Pick<Identity, 'name' | 'avatar'>,
+      platform: MediaPlatform,
+    ) => Promise<boolean>,
+  ): Promise<MediaLoginResult> {
     if (this.signingIn) return { state: 'busy' }
     this.signingIn = true
     const profile = randomUUID()
@@ -116,6 +145,11 @@ export class PublishingService {
       const signedIn = await this.provider.login(platform, profile)
       if (typeof signedIn === 'string') return { state: signedIn }
       if (original && original.identity !== signedIn.identity) return { state: 'identity_mismatch' }
+      if (
+        confirm &&
+        !(await confirm({ name: signedIn.name, avatar: cachedAvatar(signedIn.avatar) }, platform))
+      )
+        return { state: 'cancelled' }
       let replaced: string | undefined
       const outcome = await this.store.run<MediaLoginResult>((state) => {
         const existing = state.accounts.find(
@@ -133,6 +167,7 @@ export class PublishingService {
           return { state: 'busy' }
         const account: Binding = {
           id: existing?.id ?? randomUUID(),
+          ...(existing?.favorite && { favorite: true }),
           profile,
           platform,
           identity: signedIn.identity,
@@ -181,6 +216,13 @@ export class PublishingService {
       return { account, dashboard: this.provider.open(account) }
     })
     const user = await dashboard
+    if (user === 'expired') {
+      await this.store.run(({ accounts }) => {
+        const current = accounts.find((a) => a.id === id && a.profile === account.profile)
+        if (current) current.status = 'expired'
+      }, true)
+      return
+    }
     if (!user || user.identity !== account.identity) return
     const avatar = cachedAvatar(user.avatar)
     if (!avatar || avatar === account.avatar) return
@@ -190,47 +232,76 @@ export class PublishingService {
     }, true)
   }
 
-  review(owner: number, selection: MediaSelection): Promise<MediaReview> {
-    return this.store.run(async (state) => {
-      this.reviews.delete(owner)
-      const accounts = check(selection, state.accounts, state.deliveries)
-      if (!Array.isArray(accounts)) return { state: accounts }
-      const source = await this.source(selection.articleId, selection.version)
-      if (!source) return { state: 'changed' }
-      const id = randomUUID()
-      this.reviews.set(owner, {
-        id,
-        accounts,
-        sourceKey: source.key,
-        selection,
-        expires: Date.now() + REVIEW_TTL,
-      })
-      return { state: 'ready', id }
-    })
+  async review(owner: number, selection: MediaSelection): Promise<MediaReview> {
+    this.discard(owner)
+    const request = Symbol()
+    this.checking.set(owner, request)
+    try {
+      const result = await this.inspect(selection, request)
+      if (this.checking.get(owner) !== request) return { state: 'changed' }
+      if (result.state !== 'ready') return result
+      const review = this.reviews.get(request)!
+      this.reviews.delete(request)
+      this.reviews.set(owner, review)
+      review.timer = setTimeout(() => this.discard(owner), REVIEW_TTL)
+      review.timer.unref()
+      return { state: 'ready', ...result.proposal }
+    } finally {
+      this.discard(request)
+      if (this.checking.get(owner) === request) this.checking.delete(owner)
+    }
   }
 
   // A symbol cannot be supplied by a renderer's numeric window id. Only the desktop
   // proposal that owns it may consume this review, even if an agent knows its id.
   async inspect(selection: MediaSelection, owner?: symbol) {
-    return this.store.run(async (state) => {
-      const accounts = check(selection, state.accounts, state.deliveries)
-      if (!Array.isArray(accounts)) return { state: accounts } as const
-      const { articleId, version, targets } = selection
-      const source = await this.source(articleId, version)
-      if (!source) return { state: 'changed' } as const
-      const posts = await snapshot(source, new Set(targets.map((target) => target.platform)))
+    const initial = await this.store.run((state) =>
+      check(selection, state.accounts, state.deliveries, this.provider.drivers),
+    )
+    if (!Array.isArray(initial)) return { state: initial } as const
+    const { articleId, version, targets } = selection
+    const source = await this.source(articleId, version)
+    if (!source) return { state: 'changed' } as const
+    // Rendering a card should not hold the account queue or delay persisting a receipt.
+    const { posts, hashes, issues, stale, cards } = await snapshot(
+      source,
+      new Set(targets.map((target) => target.platform)),
+    )
+    const invalid = targets.find((target) => issues[target.platform])
+    if (invalid) return { state: 'invalid_content', platform: invalid.platform, issues } as const
+    return this.store.run((state) => {
+      const destinations = check(
+        selection,
+        state.accounts,
+        state.deliveries,
+        this.provider.drivers,
+        hashes,
+      )
+      if (!Array.isArray(destinations)) return { state: destinations } as const
       const previews: MediaPreview[] = []
+      const copy: MediaProposal['copy'] = {}
       for (const [index, target] of targets.entries()) {
-        const post = posts.get(target.platform)
-        if (!post) return { state: 'invalid_content', platform: target.platform } as const
+        const post = posts.get(target.platform)!
+        copy[target.platform] ??= {
+          summary: post.summary,
+          parts: post.parts.map((part) => ('text' in part ? part.text : part.image + 1)),
+        }
         const manual =
           target.platform === 'wechat' &&
           !post.parts.some((part) => 'image' in part && part.image === post.cover)
         previews.push({
           ...target,
-          name: accounts[index]!.name,
+          name: destinations[index]!.account.name,
           title: post.title,
           imageCount: post.images.length,
+          ...(stale.includes(target.platform) && { sourceChanged: true }),
+          ...(target.action === 'publish' &&
+            state.deliveries.some(
+              (row) =>
+                row.accountId === target.accountId &&
+                row.result === 'editor_closed' &&
+                row.postHash === hashes.get(target.platform),
+            ) && { checkPrevious: true }),
           cover: manual ? 'manual' : post.cover === null ? 'first_image' : 'selected',
         })
       }
@@ -238,16 +309,23 @@ export class PublishingService {
       if (owner)
         this.reviews.set(owner, {
           id,
-          accounts,
+          destinations,
+          hashes,
+          cards,
           selection,
           sourceKey: source.key,
           expires: Date.now() + REVIEW_TTL,
         })
-      return { state: 'ready', proposal: { id, articleId, version, targets: previews } } as const
+      return {
+        state: 'ready',
+        proposal: { id, articleId, version, targets: previews, copy },
+      } as const
     })
   }
 
-  discard(owner: symbol) {
+  discard(owner: number | symbol) {
+    clearTimeout(this.reviews.get(owner)?.timer)
+    if (typeof owner === 'number') this.checking.delete(owner)
     this.reviews.delete(owner)
   }
 
@@ -256,40 +334,63 @@ export class PublishingService {
       if (state.deliveries.some((d) => d.reviewId === id)) return 'accepted' as const
       const review = this.reviews.get(owner)
       if (!review || review.id !== id || review.expires < Date.now()) return 'changed' as const
-      this.reviews.delete(owner)
+      this.discard(owner)
       const { selection } = review
-      const accounts = check(selection, state.accounts, state.deliveries)
-      if (!Array.isArray(accounts)) return accounts
-      if (accounts.some((a, i) => a.profile !== review.accounts[i]!.profile))
+      const destinations = check(
+        selection,
+        state.accounts,
+        state.deliveries,
+        this.provider.drivers,
+        review.hashes,
+      )
+      if (!Array.isArray(destinations)) return destinations
+      if (
+        destinations.some(
+          ({ account, driver }, i) =>
+            account.profile !== review.destinations[i]!.account.profile ||
+            driver !== review.destinations[i]!.driver,
+        )
+      )
         return 'changed' as const
       const { articleId, version, targets } = selection
       const source = await this.source(articleId, version)
       if (!source || source.key !== review.sourceKey) return 'changed' as const
-      const posts = await snapshot(source, new Set(targets.map((t) => t.platform)))
-      if (typeof owner === 'symbol' && [...posts.values()].some((post) => !post))
+      const { posts, hashes } = await snapshot(
+        source,
+        new Set(targets.map((t) => t.platform)),
+        review.cards,
+      )
+      if (
+        targets.some(
+          ({ platform }) =>
+            !posts.has(platform) || hashes.get(platform) !== review.hashes.get(platform),
+        )
+      )
         return 'changed' as const
       if ((await this.source(articleId, version))?.key !== review.sourceKey)
         return 'changed' as const
-      const jobs = targets.map((target, i): MediaJob => ({
+      const jobs = targets.map((target, i) => ({
+        driver: destinations[i]!.driver.kind,
+        postHash: hashes.get(target.platform)!,
         ...target,
         id: randomUUID(),
         reviewId: id,
         articleId,
         version,
         createdAt: Date.now(),
-        name: accounts[i]!.name,
+        name: destinations[i]!.account.name,
       }))
-      const rows = jobs.map((job): MediaDelivery =>
-        posts.get(job.platform)
-          ? { ...job, result: 'running', stage: 'preparing' }
-          : { ...job, result: 'invalid_content' },
-      )
+      const rows = jobs.map((job): ArticleDelivery => ({
+        ...job,
+        result: 'running',
+        stage: 'preparing',
+      }))
       state.deliveries.unshift(...rows)
-      return { jobs, accounts, posts }
+      return { jobs, destinations, posts }
     }, true)
     if (typeof work === 'string') return work
     // All rows are durable before the first editor opens. One failed target cannot replay siblings.
-    void this.dispatch(work.jobs, work.accounts, work.posts)
+    void this.dispatch(work.jobs, work.destinations, work.posts)
     return 'accepted' as const
   }
 
@@ -312,15 +413,15 @@ export class PublishingService {
   }
 
   private async dispatch(
-    jobs: MediaJob[],
-    accounts: Binding[],
-    posts: Map<ArticleChannelName, MediaPost | null>,
+    jobs: (MediaJob & Pick<ArticleDelivery, 'driver'>)[],
+    destinations: Destination[],
+    posts: Map<PublishingPlatform, MediaPost>,
   ) {
     for (const [index, job] of jobs.entries()) {
       const post = posts.get(job.platform)
       if (!post) continue
-      const binding = accounts[index]!
-      const outcome = await this.provider
+      const { account: binding, driver } = destinations[index]!
+      const outcome = await driver
         .execute(binding, job, post, this.events(job, binding.profile))
         .catch(() => null)
       await this.store
@@ -340,7 +441,15 @@ export class PublishingService {
   }
 
   history(articleId: string) {
-    return this.store.run((state) => state.deliveries.filter((d) => d.articleId === articleId))
+    return this.store.run((state) =>
+      state.deliveries
+        .filter((d) => d.articleId === articleId)
+        .map(({ driver, postHash, ...row }) => {
+          void driver
+          void postHash
+          return row
+        }),
+    )
   }
 
   private async editorClosed(id: string) {
@@ -352,10 +461,10 @@ export class PublishingService {
 
   async openEditor(id: string) {
     const ready = await this.store.run((state) =>
-      state.deliveries.some((d) => d.id === id && d.result === 'editor_ready'),
+      state.deliveries.find((d) => d.id === id && d.result === 'editor_ready'),
     )
     if (!ready) return false
-    if (this.provider.openEditor(id)) return true
+    if (this.provider.drivers.find((d) => d.kind === ready.driver)?.openEditor?.(id)) return true
     await this.editorClosed(id)
     return false
   }
@@ -369,7 +478,9 @@ export class PublishingService {
     })
     if (!pending) return false
     const { account, row: job } = pending
-    const receipt = await this.provider.reconcile(account, job)
+    // Never reroute a write when the original driver or its receipt is missing.
+    const driver = this.provider.drivers.find((d) => d.kind === job.driver)
+    const receipt = await driver?.reconcile(account, job)
     return receipt ? this.recordReceipt(id, account.profile, receipt) : false
   }
 

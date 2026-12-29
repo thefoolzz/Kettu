@@ -1021,6 +1021,7 @@ function createScope(hostId: string): OtherScope {
   }
   const sharingApi: KettuApi['sharing'] = {
     status: () => admin('sharing.status'),
+    works: (request) => admin('sharing.works', request),
     refresh: () => admin('sharing.refresh'),
     connect: (token, accountId) => admin('sharing.connect', { token, accountId }),
     remove: () => admin('sharing.remove'),

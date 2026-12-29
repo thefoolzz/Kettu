@@ -118,6 +118,7 @@ import {
   useViewStore,
 } from '@renderer/stores/view'
 import { TurnDots } from '@renderer/features/session/turn-dots'
+import { WorkLibraryButton } from './work-button'
 import { artifactSharing, isArtifactPublishedNow } from './artifact-host'
 import { ArtifactCard, CardSkeleton, type SelectEvent } from './artifact-card'
 import type { OpenAt } from './artifact-tile'
@@ -1119,7 +1120,12 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
           className="ui-as-page k-arts"
           data-bulk-bar={showBulkBar || undefined}
         >
-          <h1 className={PAGE_TITLE}>{t('page.title')}</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className={PAGE_TITLE}>{t('page.title')}</h1>
+            {!deleted && (
+              <WorkLibraryButton hostId={windowHost.kind === 'all' ? null : windowHost.hostId} />
+            )}
+          </div>
           <p className="ui-as-page-sub">
             {!namesHosts
               ? t('page.description')

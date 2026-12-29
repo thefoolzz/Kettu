@@ -53,7 +53,7 @@ export class LocalDelivery {
 
   async execute(post: MediaPost, advance: Advance): Promise<MediaOutcome> {
     const { page, account, job } = this
-    const { adapter } = page
+    const adapter = page.editorAdapter
     if (
       account.id !== job.accountId ||
       account.platform !== job.platform ||
@@ -101,7 +101,7 @@ export class LocalDelivery {
 
   async reconcile(): Promise<MediaReceipt | null> {
     const { page, job } = this
-    const { adapter, url } = page
+    const { editorAdapter: adapter, url } = page
     const submission = job.action === 'save_draft' ? adapter.saveDraft : adapter.publish
     if (!this.awaitingReceipt || !submission || !creatorUrl(adapter, url)) return null
     const receipt = await submission.reconcile(page)
@@ -115,7 +115,7 @@ export class LocalDelivery {
 
   async waitForReceipt(manual = false): Promise<MediaReceipt | null> {
     if (manual) {
-      const draft = this.page.adapter.saveDraft
+      const draft = this.page.editorAdapter.saveDraft
       if (!draft || !(await draft.observeManualSave(this.page))) return null
       this.awaitingReceipt = true
     }
