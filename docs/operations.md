@@ -350,6 +350,11 @@ by session and start time. It sends only those IDs to `POST /v1/receipts`, which
 The turn total counts settled charges in `chargedMicroCny`. Each entry shows the hold in `reservedMicroCny` and the released amount separately.
 Unconfirmed charges stay unconfirmed when receipts are unavailable.
 
+If the gateway returns HTTP 502 after reserving funds, use its `X-Request-Id` to check the
+receipt before retrying. A `released` receipt returns the hold to the wallet. An `uncertain`
+receipt keeps funds on hold pending confirmation. The desktop refreshes the wallet in either case.
+Requests rejected before reservation have no new receipt.
+
 ### Image models
 
 The built-in `generate_image` tool lists ready live image models from `GET /v1/models`.
@@ -362,7 +367,7 @@ Editing also sends the selected image bytes and optional mask.
 For generation, `POST /v1/tools/image` returns image bytes and
 `POST /v1/images/generations` returns a JSON object with `created` and `data[0].b64_json`.
 Send `X-Model-Version` from the catalog and a unique `Idempotency-Key` for each intended generation or edit.
-Repeating a key across the image endpoints returns a conflict without a second charge. Responses include
+Repeating a key across the image endpoints returns a conflict without a second charge. Successful responses include
 `X-Request-Id` and `X-Charged-Micro-Cny`. The tool saves a new file in the working folder and
 returns the operation (`generate` or `edit`), path, dimensions, byte count, media type, model and receipt.
 

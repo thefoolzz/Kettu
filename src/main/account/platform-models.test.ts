@@ -2,6 +2,78 @@ import { expect, it } from 'vitest'
 import { PlatformModels } from './platform-models'
 import type { PlatformCatalog } from '@shared/host-control'
 
+it('tracks a failed tool request under its own receipt scope and refreshes the wallet', async () => {
+  const updates: PlatformCatalog[] = []
+  const checked = Promise.withResolvers<void>()
+  const id = 'R-' + 'b'.repeat(20)
+  const scope = 'a'.repeat(32)
+  const platform = new PlatformModels(
+    {
+      base: 'https://account.example',
+      account: () => ({
+        withAccessToken: (run) => run('member'),
+        check: async () => {
+          checked.resolve()
+          return { state: 'signed-out', reason: null, failure: null }
+        },
+      }),
+      fetch: async (url, init) => {
+        if (url.endsWith('/api/member/gateway'))
+          return Response.json({ token: 'grant', expires: Date.now() + 1800000 })
+        if (url.endsWith('/v1/models'))
+          return Response.json({
+            data: [
+              {
+                id: 'gpt-image-2.6-flare',
+                ready: true,
+                simulated: false,
+                protocol: 'image',
+                version: 2,
+              },
+            ],
+          })
+        if (url.endsWith('/v1/receipts')) {
+          expect(JSON.parse(String(init.body))).toEqual({ ids: [id] })
+          return Response.json({ calls: [{ id, state: 'uncertain' }] })
+        }
+        expect(url).toBe('https://account.example/v1/tools/image')
+        return Response.json(
+          { error: 'upstream' },
+          { status: 502, headers: { 'x-request-id': id } },
+        )
+      },
+    },
+    (value) => {
+      if (value) updates.push(value)
+    },
+  )
+  try {
+    await platform.connect('member')
+    const state = updates.at(-1)!
+    const post = (path: string, token: string, body: object) =>
+      fetch(state.origin + path, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + token,
+          'x-kettu-usage-scope': scope,
+        },
+        body: JSON.stringify(body),
+      })
+    const from = Date.now()
+    const result = await post('/v1/tools/image', state.image!.token, { prompt: 'test' })
+    expect(result.status).toBe(502)
+    expect(result.headers.get('x-request-id')).toBe(id)
+    const lookup = (scope: string) =>
+      post('/v1/receipts', state.receipts!, { scope, from, through: Date.now() })
+    expect((await lookup('b'.repeat(32))).status).toBe(204)
+    expect(await (await lookup(scope)).json()).toEqual({ calls: [{ id, state: 'uncertain' }] })
+    await checked.promise
+  } finally {
+    await platform.connect(null)
+  }
+})
+
 it('keeps account grants out of harnesses, renews once on refusal and revokes the local endpoint', async () => {
   const grants: string[] = []
   let catalogRequests = 0

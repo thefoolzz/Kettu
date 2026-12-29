@@ -17,7 +17,7 @@ import {
 import type { AccountFetch } from '@shared/account-api'
 import type { PlatformCatalog } from '@shared/host-control'
 import { textProtocols, type ModelPreview, type Protocol } from '@shared/operations'
-import { RECEIPT_HEADER, RECEIPTS_ROUTE } from '@shared/turn-receipts'
+import { RECEIPT_HEADER, RECEIPT_ID, RECEIPTS_ROUTE } from '@shared/turn-receipts'
 import { shortGreeting } from './short-greeting'
 import { TurnReceiptIndex } from './turn-receipts'
 import type { Account } from './index'
@@ -462,11 +462,12 @@ class ModelSession {
       'content-type': response.headers.get('content-type') ?? 'application/json',
       'cache-control': 'no-store',
     })
-    if (!response.body) return res.end()
     try {
+      if (!response.body) return res.end()
       await pipeline(response.body, res, { signal })
     } finally {
-      if (response.ok && !this.controller.signal.aborted) {
+      const hasReceipt = RECEIPT_ID.test(response.headers.get('x-request-id') ?? '')
+      if ((response.ok || hasReceipt) && !this.controller.signal.aborted) {
         // A turn can include several tools and model requests in quick succession.
         clearTimeout(this.balanceTimer)
         this.balanceTimer = setTimeout(() => {

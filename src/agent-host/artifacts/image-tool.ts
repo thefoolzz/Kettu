@@ -214,6 +214,13 @@ export async function callImage(
   if (typeof files === 'string') return fail(files)
   const timeout = AbortSignal.timeout(190000)
   const cancel = signal ? AbortSignal.any([signal, timeout]) : timeout
+  let requestId: string | undefined
+  const failed = (reason: string) =>
+    fail(
+      reason +
+        (requestId ? ' Check the receipt for request ' + requestId + '.' : ' Check usage.') +
+        ' Do not retry automatically.',
+    )
   try {
     const response = await loopbackFetch(access.origin + (edit ? IMAGE_EDIT_ROUTE : IMAGE_ROUTE), {
       method: 'POST',
@@ -228,8 +235,11 @@ export async function callImage(
         'idempotency-key': randomUUID(),
       },
     })
+    const receipt = response.headers.get('x-request-id')
+    if (receipt && RECEIPT_ID.test(receipt)) requestId = receipt
     if (!response.ok || !response.body) {
       await response.body?.cancel()
+      if (requestId) return failed('The image request did not return an image.')
       if (response.status === 400)
         return fail(
           'The model rejected the image options or input. Check the image format and mask dimensions.',
@@ -241,15 +251,13 @@ export async function callImage(
         return fail(
           'Check the current model, account limits and previous request before trying again.',
         )
-      return fail(
-        'Image request failed (HTTP ' + response.status + '). Do not retry automatically.',
-      )
+      return failed('Image request failed (HTTP ' + response.status + ').')
     }
     const chunks: Uint8Array[] = []
     let length = 0
     for await (const chunk of response.body) {
       length += chunk.length
-      if (length > IMAGE_LIMIT) return fail('Image exceeds 32 MiB.')
+      if (length > IMAGE_LIMIT) return failed('Image exceeds 32 MiB.')
       chunks.push(chunk)
     }
     const data = Buffer.concat(chunks)
@@ -260,9 +268,8 @@ export async function callImage(
       (options.size !== 'auto' && options.size !== info.width + 'x' + info.height) ||
       info.mime !== 'image/' + options.output_format
     )
-      return fail('Invalid image response.')
+      return failed('Invalid image response.')
     const file = await saveMedia(folder, 'image', info.ext, data, cancel)
-    const requestId = response.headers.get('x-request-id')
     const charged = response.headers.get('x-charged-micro-cny')
     const result = {
       operation: edit ? 'edit' : 'generate',
@@ -272,7 +279,7 @@ export async function callImage(
       height: info.height,
       mimeType: info.mime,
       bytes: data.length,
-      ...(requestId && RECEIPT_ID.test(requestId) && { requestId }),
+      ...(requestId && { requestId }),
       ...(charged && /^\d+$/.test(charged) && { chargedCny: Number(charged) / MICRO_CNY_PER_YUAN }),
     }
     return {
@@ -280,10 +287,7 @@ export async function callImage(
       structuredContent: result,
     }
   } catch {
-    if (cancel.aborted)
-      return fail('Image request cancelled or timed out. Check usage before retrying.')
-    return fail(
-      'Unable to complete the image request. Check usage and the working folder. Do not retry automatically.',
-    )
+    if (cancel.aborted) return failed('Image request cancelled or timed out.')
+    return failed('Unable to complete the image request. Check the working folder.')
   }
 }

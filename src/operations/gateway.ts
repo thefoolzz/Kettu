@@ -12,6 +12,16 @@ import { plan } from './catalog'
 import { check, Fault, int, key, object, uid } from './database'
 import { latestRates, Ledger, type Meter } from './ledger'
 
+// The client can look up the hold even when no stream event reached it.
+export class RequestFault extends Fault {
+  constructor(
+    code: string,
+    readonly requestId: string,
+  ) {
+    super(code, 502)
+  }
+}
+
 export interface Provider {
   endpoint: string
   secret: string
@@ -425,7 +435,7 @@ export class Gateway {
       if (dispatched && !(error instanceof Fault && error.message === 'providerAddress'))
         await this.ledger.uncertain(id, reason)
       else await this.ledger.settle(id, null, reason)
-      throw new Fault(reason, 502)
+      throw new RequestFault(reason, id)
     }
     // Tool clients can disconnect or immediately start the next request on this event.
     if (terminal && send) await send(terminal, id)

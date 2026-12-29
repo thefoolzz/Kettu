@@ -22,7 +22,7 @@ import {
 import { responseText } from './responses'
 import { check, Database, Fault, int, key, object, str, uid } from './database'
 import type { ManagedRoutes } from './managed'
-import { Gateway, type Channels } from './gateway'
+import { Gateway, RequestFault, type Channels } from './gateway'
 import { RECEIPT_ID, RECEIPTS_ROUTE, RECEIPT_LIMIT } from '@shared/turn-receipts'
 import { Ledger, latestRates } from './ledger'
 import { dailyReport } from './reports'
@@ -574,6 +574,7 @@ export async function operationsServer(
         return
       }
       const fault = error instanceof Fault ? error : new Fault('internal', 500)
+      if (fault instanceof RequestFault) res.setHeader('X-Request-Id', fault.requestId)
       if (fault.status === 500)
         console.error('Operations request failed', error instanceof Error ? error.name : 'Error')
       json(res, { error: fault.message }, fault.status)

@@ -2,7 +2,7 @@ import { synthesis, recognition } from './speech'
 import { DEFAULT_IMAGE_CAPABILITIES } from '@shared/generated-image'
 import { imageJob, openAIImages } from './image'
 import { check, Fault, int, key, object, uid } from './database'
-import type { Gateway } from './gateway'
+import { RequestFault, type Gateway } from './gateway'
 import { latestRates } from './ledger'
 import type { Rate } from '@shared/operations'
 
@@ -102,6 +102,6 @@ export async function mediaTool(
     if (dispatched && !(error instanceof Fault && error.message === 'providerAddress'))
       await ledger.uncertain(id, 'upstream')
     else await ledger.settle(id, null, 'upstream')
-    throw new Fault('upstream', 502)
+    throw new RequestFault('upstream', id)
   }
 }

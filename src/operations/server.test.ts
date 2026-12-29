@@ -330,7 +330,15 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
         'provider:studio',
         JSON.stringify({ ...stored, baseUrl: 'https://other.example.com/v1' }),
       )
-      expect((await send('second')).status).toBe(502)
+      const failed = await send('second')
+      expect(failed.status).toBe(502)
+      const id = failed.headers.get('x-request-id')
+      expect(id).toMatch(/^R-[a-f0-9]{20}$/)
+      expect(await get('/v1/receipts', token, { ids: [id] })).toEqual({
+        calls: [
+          { id, model: 'still', state: 'released', reservedMicroCny: 40000, chargedMicroCny: 0 },
+        ],
+      })
       expect(calls).toBe(1)
       expect(await ledger.member(a.id)).toMatchObject({ available: 50000, held: 0 })
       expect(await db.all('SELECT state,charged,cost FROM requests ORDER BY rowid')).toEqual([
@@ -697,7 +705,15 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
         created: expect.any(Number),
         data: [{ b64_json: png }],
       })
-      expect((await send('invalid-result')).status).toBe(502)
+      const failed = await send('invalid-result')
+      expect(failed.status).toBe(502)
+      const id = failed.headers.get('x-request-id')
+      expect(id).toMatch(/^R-[a-f0-9]{20}$/)
+      expect(failed.headers.has('x-charged-micro-cny')).toBe(false)
+      expect(await get(receiptPath, token, { ids: [id] })).toEqual({
+        calls: [{ id, model, state: 'uncertain', reservedMicroCny: 40000, chargedMicroCny: 0 }],
+      })
+      expect(await get(receiptPath, other, { ids: [id] })).toEqual({ calls: [] })
       expect(sent).toBe(3)
       const snapshot = await get<UserSnapshot>('/api/member/me', a.token)
       expect(JSON.stringify(snapshot)).not.toMatch(/test-only|ai\.centos|hill/)
@@ -901,6 +917,7 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       transport: async (_, init) => {
         const payload = JSON.parse(String(init?.body))
         sent.push(payload.max_output_tokens)
+        if (payload.input === 'throttle') return new Response(null, { status: 429 })
         const usage = {
           input_tokens: 14000,
           input_tokens_details: { cached_tokens: 13800 },
@@ -926,7 +943,9 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       }
       const send = (id: string, args = body) =>
         call('/v1/responses', token, args, { 'idempotency-key': id })
-      expect((await send('disabled')).status).toBe(409)
+      const denied = await send('disabled')
+      expect(denied.status).toBe(409)
+      expect(denied.headers.has('x-request-id')).toBe(false)
       expect(sent).toEqual([])
       await ledger.issue(a.id, 'monthly', 'monthly', 3_320_967, null)
       expect((await send('one')).status).toBe(200)
@@ -935,6 +954,18 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       expect((await send('one')).status).toBe(409)
       expect((await send('two', { ...body, max_output_tokens: 100 })).status).toBe(200)
       expect(sent).toEqual([sent[0], 100])
+      const failed = await call('/v1/responses', token, {
+        model,
+        input: 'throttle',
+        stream: true,
+        max_output_tokens: 100,
+      })
+      expect(failed.status).toBe(502)
+      const id = failed.headers.get('x-request-id')
+      expect(id).toMatch(/^R-[a-f0-9]{20}$/)
+      expect(await get('/v1/receipts', token, { ids: [id] })).toMatchObject({
+        calls: [{ id, model, state: 'released', chargedMicroCny: 0 }],
+      })
       const charged = Math.ceil(200 * 57.6 + 13800 * 2.88 + 70 * 288)
       expect(await ledger.member(a.id)).toMatchObject({
         held: 0,

@@ -53,6 +53,40 @@ it('restricts image editing to numbered inputs of the current session and editin
   expect(reads).toBe(1)
 })
 
+it('keeps only valid receipt ids on failed image responses without replaying the request', async () => {
+  const id = 'R-' + 'a'.repeat(20)
+  let count = 0
+  const server = createServer((req, res) => {
+    req.resume()
+    count++
+    res.writeHead(count === 2 ? 200 : 502, {
+      'x-request-id': count === 3 ? 'private-header' : id,
+      'content-type': 'image/png',
+    })
+    res.end('private-body')
+  })
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const addr = server.address()
+    if (!addr || typeof addr === 'string') throw Error('No listener')
+    const endpoint = { ...access, origin: 'http://127.0.0.1:' + addr.port }
+    for (const valid of [true, true, false]) {
+      const result = await callImage(
+        endpoint,
+        { sessionId: 's1', project: tmpdir() },
+        { prompt: 'sky' },
+      )
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result)).not.toMatch(/private-|chargedCny/)
+      expect(JSON.stringify(result.content).includes(id)).toBe(valid)
+    }
+    expect(count).toBe(3)
+  } finally {
+    server.close()
+  }
+})
+
 it('transfers only the requested images, uses a separate mask and saves a fresh file', async () => {
   const project = await mkdtemp(join(tmpdir(), 'kettu-edit-'))
   const requests: unknown[] = []
