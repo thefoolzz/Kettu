@@ -348,7 +348,10 @@ The desktop uses the member's receipts in integer microyuan, including for amoun
 The profile returns `wallet.availableMicroCny` and `wallet.heldMicroCny`. The local listener records request IDs
 by session and start time. It sends only those IDs to `POST /v1/receipts`, which filters by account.
 The turn total counts settled charges in `chargedMicroCny`. Each entry shows the hold in `reservedMicroCny` and the released amount separately.
-Unconfirmed charges stay unconfirmed when receipts are unavailable.
+The desktop accepts a total only when every recorded ID appears exactly once and no other
+IDs appear. After a brief disconnect, a temporary gateway error or a valid but incomplete
+set of receipts, it checks the same IDs once more after 500 ms. This lookup never resends
+a model or tool request. If the set is still incomplete, the total stays unconfirmed.
 
 If the gateway returns HTTP 502 after reserving funds, use its `X-Request-Id` to check the
 receipt before retrying. A `released` receipt returns the hold to the wallet. An `uncertain`

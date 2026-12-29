@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { pipeline } from 'node:stream/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 import {
   DEFAULT_IMAGE_CAPABILITIES,
   defaultImageModel,
@@ -17,7 +18,8 @@ import {
 import type { AccountFetch } from '@shared/account-api'
 import type { PlatformCatalog } from '@shared/host-control'
 import { textProtocols, type ModelPreview, type Protocol } from '@shared/operations'
-import { RECEIPT_HEADER, RECEIPT_ID, RECEIPTS_ROUTE } from '@shared/turn-receipts'
+import { RECEIPT_HEADER, RECEIPT_ID, RECEIPTS_ROUTE, isTurnReceipts } from '@shared/turn-receipts'
+import { readBody } from '../read-body'
 import { shortGreeting } from './short-greeting'
 import { TurnReceiptIndex } from './turn-receipts'
 import type { Account } from './index'
@@ -402,13 +404,12 @@ class ModelSession {
       const ids = this.receipts.lookup(body)
       if (!ids) return res.writeHead(400).end()
       if (!ids.length) return res.writeHead(204).end()
-      const result = await this.gateway(path, signal, JSON.stringify({ ids }))
+      const result = await this.lookupReceipts(ids, signal)
       res.writeHead(result.status, {
         'content-type': 'application/json',
         'cache-control': 'no-store',
       })
-      if (!result.body) return res.end()
-      return pipeline(result.body, res, { signal })
+      return res.end(result.body)
     }
     if (image && catalog.image) {
       const models = catalog.image.models
@@ -451,6 +452,32 @@ class ModelSession {
       typeof id === 'string' ? id : undefined,
     )
     return relay(response)
+  }
+
+  private async lookupReceipts(ids: string[], signal: AbortSignal) {
+    // Pin the observed ids across the retry. Only this read can be repeated after a disconnect.
+    const request = JSON.stringify({ ids })
+    const expected = new Set(ids)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await delay(500, undefined, { signal })
+      try {
+        const response = await this.gateway(RECEIPTS_ROUTE, signal, request)
+        if (response.status !== 200) {
+          await response.body?.cancel()
+          if (!attempt && [408, 502, 503, 504].includes(response.status)) continue
+          return { status: response.status, body: null }
+        }
+        const body = await readBody(response, 128 * 1024)
+        if (!body) break
+        const result: unknown = JSON.parse(body.toString())
+        if (!isTurnReceipts(result) || result.calls.some((call) => !expected.has(call.id))) break
+        // A subtotal would be displayed as the charge for the entire turn.
+        if (result.calls.length === expected.size) return { status: 200, body }
+      } catch (error) {
+        if (signal.aborted || error instanceof Refused || error instanceof SyntaxError) throw error
+      }
+    }
+    return { status: 502, body: null }
   }
 
   private async relay(response: Response, res: ServerResponse, signal: AbortSignal) {

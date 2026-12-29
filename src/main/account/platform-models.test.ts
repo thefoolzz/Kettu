@@ -2,10 +2,20 @@ import { expect, it } from 'vitest'
 import { PlatformModels } from './platform-models'
 import type { PlatformCatalog } from '@shared/host-control'
 
-it('tracks a failed tool request under its own receipt scope and refreshes the wallet', async () => {
+it('recovers only complete receipts for failed tools without resending them or crossing scopes', async () => {
   const updates: PlatformCatalog[] = []
   const checked = Promise.withResolvers<void>()
-  const id = 'R-' + 'b'.repeat(20)
+  const ids = ['R-' + 'b'.repeat(20), 'R-' + 'c'.repeat(20)]
+  const calls = ids.map((id) => ({
+    id,
+    model: 'gpt-image-2.6-flare',
+    state: 'uncertain',
+    reservedMicroCny: 40000,
+    chargedMicroCny: 0,
+  }))
+  let sent = 0
+  const lookups: unknown[] = []
+  let reply = () => Response.json({ calls })
   const scope = 'a'.repeat(32)
   const platform = new PlatformModels(
     {
@@ -33,10 +43,11 @@ it('tracks a failed tool request under its own receipt scope and refreshes the w
             ],
           })
         if (url.endsWith('/v1/receipts')) {
-          expect(JSON.parse(String(init.body))).toEqual({ ids: [id] })
-          return Response.json({ calls: [{ id, state: 'uncertain' }] })
+          lookups.push(JSON.parse(String(init.body)))
+          return reply()
         }
         expect(url).toBe('https://account.example/v1/tools/image')
+        const id = ids[sent++]!
         return Response.json(
           { error: 'upstream' },
           { status: 502, headers: { 'x-request-id': id } },
@@ -61,13 +72,43 @@ it('tracks a failed tool request under its own receipt scope and refreshes the w
         body: JSON.stringify(body),
       })
     const from = Date.now()
-    const result = await post('/v1/tools/image', state.image!.token, { prompt: 'test' })
-    expect(result.status).toBe(502)
-    expect(result.headers.get('x-request-id')).toBe(id)
+    for (const id of ids) {
+      const result = await post('/v1/tools/image', state.image!.token, { prompt: 'test' })
+      expect(result.status).toBe(502)
+      expect(result.headers.get('x-request-id')).toBe(id)
+    }
+    const through = Date.now()
     const lookup = (scope: string) =>
-      post('/v1/receipts', state.receipts!, { scope, from, through: Date.now() })
+      post('/v1/receipts', state.receipts!, { scope, from, through })
     expect((await lookup('b'.repeat(32))).status).toBe(204)
-    expect(await (await lookup(scope)).json()).toEqual({ calls: [{ id, state: 'uncertain' }] })
+    expect(lookups).toHaveLength(0)
+    reply = () => {
+      if (lookups.length === 1) throw new TypeError('Disconnected')
+      return Response.json({ calls: [...calls].reverse() })
+    }
+    const recovered = await lookup(scope)
+    expect(recovered.status).toBe(200)
+    expect(await recovered.json()).toEqual({ calls: [...calls].reverse() })
+    expect(lookups).toEqual([{ ids }, { ids }])
+    lookups.length = 0
+    reply = () => Response.json({ calls: calls.slice(0, 1) })
+    expect((await lookup(scope)).status).toBe(502)
+    expect(lookups).toEqual([{ ids }, { ids }])
+
+    for (const invalid of [
+      [calls[0], { ...calls[1], id: 'R-' + 'f'.repeat(20) }],
+      [calls[0], calls[0]],
+    ]) {
+      lookups.length = 0
+      reply = () => Response.json({ calls: invalid })
+      expect((await lookup(scope)).status).toBe(502)
+      expect(lookups).toEqual([{ ids }])
+    }
+    lookups.length = 0
+    reply = () => new Response(null, { status: 403 })
+    expect((await lookup(scope)).status).toBe(403)
+    expect(lookups).toEqual([{ ids }])
+    expect(sent).toBe(2)
     await checked.promise
   } finally {
     await platform.connect(null)
