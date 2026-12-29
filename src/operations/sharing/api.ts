@@ -1,4 +1,6 @@
 import type { IncomingMessage } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { CLOUD_PROTOCOL, CLOUD_TYPES } from '@shared/cloud-works'
 import { DISK_FILE_BYTES } from '@shared/artifact-files'
 import type { Principal } from '../access'
@@ -7,13 +9,25 @@ import { configuredStore, trustedOrigin } from './storage'
 import { Works } from './works'
 import { id } from './validation'
 
-export type WorksEndpoint = Works | URL
+interface Writer {
+  origin: string
+  ca?: string
+}
+export type WorksEndpoint = Works | Writer
 export const WORK_ROUTE =
   /^\/api\/v1\/(works|uploads|shares)(?:\/([a-z0-9]{10,32}))?(?:\/(open|files\/(?:0|[1-9]\d{0,2})))?$/
-export async function worksEndpoint(db: Database, env: NodeJS.ProcessEnv) {
+export async function worksEndpoint(db: Database, env: NodeJS.ProcessEnv, data = '.') {
   if (env.KETTU_WORKS_UPSTREAM) {
-    check(env.KETTU_OPS_ENV === 'local' && !env.KETTU_WORKS_DIR && !env.KETTU_WORKS_BUCKET)
-    return trustedOrigin(env.KETTU_WORKS_UPSTREAM)
+    const writer = trustedOrigin(env.KETTU_WORKS_UPSTREAM)
+    check(!env.KETTU_WORKS_DIR && !env.KETTU_WORKS_BUCKET)
+    check(
+      env.KETTU_OPS_ENV === 'local' ||
+        (env.KETTU_OPS_ENV === 'test' && writer.protocol === 'https:'),
+    )
+    const ca = env.KETTU_WORKS_CA_FILE
+      ? await readFile(resolve(data, env.KETTU_WORKS_CA_FILE), 'utf8')
+      : undefined
+    return { origin: writer.origin, ca }
   }
   const store = await configuredStore(env)
   if (!store) return
@@ -37,7 +51,7 @@ export async function worksEndpoint(db: Database, env: NodeJS.ProcessEnv) {
 }
 
 async function forward(
-  upstream: URL,
+  upstream: Writer,
   bearer: string,
   path: string,
   method: string,
@@ -47,6 +61,8 @@ async function forward(
 ) {
   check(WORK_ROUTE.test(path))
   const response = await fetch(upstream.origin + path, {
+    // Bun scopes this private CA to the writer, including capability requests.
+    ...(upstream.ca && { tls: { ca: upstream.ca } }),
     method,
     redirect: 'error',
     signal: signal
@@ -84,9 +100,9 @@ export async function profileWithStorage<
   if (!endpoint) return { ...profile, works: null }
   try {
     const works =
-      endpoint instanceof URL
-        ? await forward(endpoint, bearer, '/api/v1/works/capabilities', 'GET')
-        : await capability(endpoint, user)
+      endpoint instanceof Works
+        ? await capability(endpoint, user)
+        : await forward(endpoint, bearer, '/api/v1/works/capabilities', 'GET')
     const usage = object(works.usage)
     const bytes = int(usage.bytes, 0, Number.MAX_SAFE_INTEGER)
     const limit = int(usage.limit, 1, Number.MAX_SAFE_INTEGER)
@@ -136,7 +152,8 @@ export async function worksRequest(
           file ? 'application/octet-stream' : 'application/json',
           file ? DISK_FILE_BYTES : 128 * 1024,
         )
-  if (endpoint instanceof URL) return forward(endpoint, bearer, path, method, key, payload, signal)
+  if (!(endpoint instanceof Works))
+    return forward(endpoint, bearer, path, method, key, payload, signal)
   let body: Record<string, unknown> = {}
   if (payload && !file && payload.length) {
     try {

@@ -8,7 +8,7 @@ import {
 } from './responses'
 import { installRoutes, type ManagedRoutes } from './managed'
 import type { ProviderConnections } from './provider-connections'
-import { plan } from './catalog'
+import { isChatDemo, plan } from './catalog'
 import { check, Fault, int, key, object, uid } from './database'
 import { latestRates, Ledger, type Meter } from './ledger'
 
@@ -301,12 +301,19 @@ export class Gateway {
   async initialize() {
     const { ledger, channels } = this
     const db = ledger.db
+    const managedChat = [...this.managed.values()].some(({ rate }) => isTextModel(rate.protocol))
     await db.transaction(async () => {
       await installRoutes(ledger, this.managed)
       for (const rate of await db.all<Rate>(latestRates)) {
         // A reviewed local model must never inherit the service's live protocol settings.
         if (!isTextModel(rate.protocol) || (await plan(db, rate))) continue
         const provider = channels[rate.protocol]
+        // Preserve later versions, including explicit reactivation by an operator.
+        if (managedChat && !provider && rate.version === 1 && rate.enabled && isChatDemo(rate)) {
+          await ledger.pause(rate.model)
+          await db.audit('gateway', 'pause', rate.model, 'Managed chat replaced the seeded demo')
+          continue
+        }
         const simulated = provider ? 0 : 1
         const route = provider ? routeId(provider) : ''
         const key = 'route:' + rate.model
@@ -321,6 +328,8 @@ export class Gateway {
           )
         }
       }
+      // Retire account and model grants persisted by older gateways.
+      await db.run("DELETE FROM config WHERE name LIKE 'live:%'")
     })
   }
   async run(args: GatewayInput) {
@@ -345,7 +354,6 @@ export class Gateway {
     if (provider) payload.model = provider.model
     let encoded = provider ? JSON.stringify(payload) : publicBody
     check(Buffer.byteLength(encoded) < 1_500_000, 'invalid', 413)
-    if (!r.simulated) check((await db.config('live:' + user)) === 'yes', 'liveDenied', 403)
     const { id, rate, outputLimit, dispatch } = await this.ledger.reserve(
       user,
       model,

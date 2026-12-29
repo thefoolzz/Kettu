@@ -94,6 +94,8 @@ export interface ViewerFile {
 export interface KettuAccess {
   /** The sharing API's base, the account service's: `<base>/api/v1/shares`. */
   base: string
+  /** Separate HTTPS writer for a test account service on the same host. */
+  workWriter?: { base: string; fetch: Fetch }
   workOrigin?(): string | null | undefined
   /** The signed-in account; null when signed out. */
   account(): { id: string; email: string } | null
@@ -284,6 +286,7 @@ export class Sharing {
     private readonly store: SharingStore,
   ) {
     this.kettuSeen = deps.kettu.account()?.id ?? null
+    this.workOriginSeen = deps.kettu.workOrigin?.()
     for (const sent of store.unanswered()) this.lostAt.set(sent.publishId, this.now())
     this.autoState()
   }

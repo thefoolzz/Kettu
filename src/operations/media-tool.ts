@@ -27,7 +27,6 @@ export async function mediaTool(
   if (edit) check(imageModel && route?.image?.capabilities.edits)
   if (imageModel) check(connected || (route?.image && route.rate.protocol === 'image'), 'invalid')
   check(rate && (connected || route), 'configuration', 503)
-  check((await db.config('live:' + user)) === 'yes', 'liveDenied', 403)
   check(!version || String(rate.version) === version, 'estimateChanged', 409)
   check((connected || rate.protocol === route?.rate.protocol) && !rate.simulated, 'protocol')
   const adapter = connected ? openAIImages(model, DEFAULT_IMAGE_CAPABILITIES) : route?.image

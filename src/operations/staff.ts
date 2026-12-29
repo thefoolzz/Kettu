@@ -75,8 +75,7 @@ export class Operations {
         Omit<UserSnapshot, 'models' | 'member' | 'testPayments' | 'asOf'>
       >(
         `WITH account AS (SELECT ?::text AS uid)
-         SELECT EXISTS(SELECT 1 FROM config WHERE name='live:'||uid AND value='yes') AS "liveAllowed",
-           COALESCE((SELECT value FROM config WHERE name='notice'),'') AS notice,
+         SELECT COALESCE((SELECT value FROM config WHERE name='notice'),'') AS notice,
            ARRAY(SELECT row_to_json(p) FROM (${latestProducts} AND enabled=1 ORDER BY sku) p
              WHERE NOT EXISTS(SELECT 1 FROM config WHERE name='paymentsPaused' AND value<>'')) products,
            ARRAY(SELECT row_to_json(o) FROM (SELECT ${orderCols} FROM orders

@@ -223,7 +223,9 @@ class Client {
     const data = body instanceof Buffer ? new Uint8Array(body) : JSON.stringify(body)
     const result = await this.deps.kettu.withToken(async (token) => {
       this.sameAccount()
-      const response = await this.deps.fetch(this.deps.kettu.base + '/api/v1/' + path, {
+      const writer = this.deps.kettu.workWriter
+      const send = writer?.fetch ?? this.deps.fetch
+      const response = await send((writer?.base ?? this.deps.kettu.base) + '/api/v1/' + path, {
         method,
         body: data,
         signal: AbortSignal.timeout(120000),
@@ -408,7 +410,18 @@ export async function workRequest(deps: SharingDeps, raw: unknown): Promise<Work
     const origin = deps.kettu.workOrigin?.()
     requireWork(account, 'signed_out')
     requireWork(origin, 'disabled')
-    trusted(deps.kettu.base)
+    const writer = deps.kettu.workWriter
+    if (writer) {
+      const target = trusted(writer.base)
+      const issuer = new URL(deps.kettu.base)
+      requireWork(
+        target.protocol === 'https:' &&
+          issuer.protocol === 'http:' &&
+          issuer.origin === deps.kettu.base &&
+          target.hostname === issuer.hostname,
+        'unavailable',
+      )
+    } else trusted(deps.kettu.base)
     trusted(origin, true)
     fields(raw)
     return await new Client(deps, account.id, origin).run(raw as WorkRequest)

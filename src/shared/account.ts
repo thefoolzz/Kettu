@@ -74,8 +74,9 @@ export type AccountStatus =
       account: AccountProfile
       /** The subscription's status as the service names it: `none` without one. */
       subscription: string
-      /** Null until read, or from a service that does not report them. */
+      /** Null until checked or when disabled; absent only on legacy account services. */
       workOrigin?: string | null
+      /** Null until read, or from a service that does not report them. */
       plan: AccountPlan | null
       usage: AccountUsage | null
       /** The points the account has to spend; null until read or from a service without them. */

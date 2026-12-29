@@ -19,6 +19,48 @@ async function start(server: Server) {
 }
 
 it.skipIf(!postgresTests)(
+  'limits a separate writer to work requests from existing member sessions',
+  async () => {
+    const db = await testDatabase()
+    const directory = await mkdtemp(join(tmpdir(), 'writer-'))
+    const rates = await db.number('SELECT count(*) FROM rates')
+    const { server, access } = await operationsServer(db, '.', {
+      worksOnly: true,
+      works: new Works(db, {
+        origin: 'https://works.example.test',
+        store: cloudStorage({ directory }),
+        limit: 4096,
+        sharing: true,
+      }),
+      saveInitialPassword: async () => {},
+    })
+    try {
+      const base = await start(server)
+      const token = await access.signIn(
+        'signUp',
+        'user@example.test',
+        'only-for-testing',
+        'desktop',
+      )
+      const headers = { authorization: 'Bearer ' + token, 'x-works-protocol': '2' }
+      const endpoint = base + '/api/v1/works/capabilities'
+      expect((await fetch(endpoint)).status).toBe(401)
+      expect((await fetch(endpoint, { headers })).status).toBe(200)
+      for (const path of ['/api/v1/me', '/api/models', '/api/staff/data']) {
+        expect((await fetch(base + path, { headers })).status).toBe(404)
+      }
+      expect((await fetch(base + '/api/member/login', { method: 'POST' })).status).toBe(404)
+      expect(await db.number('SELECT count(*) FROM staff')).toBe(0)
+      expect(await db.number('SELECT count(*) FROM rates')).toBe(rates)
+    } finally {
+      server.close()
+      await db.close()
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+)
+
+it.skipIf(!postgresTests)(
   'protects the entire snapshot and every asset across code changes, sign-out and revocation',
   async () => {
     const db = await testDatabase()

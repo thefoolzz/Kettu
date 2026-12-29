@@ -20,12 +20,16 @@ operating storage can read the contents. Protect originals, backups and credenti
 Use one writer per database. Two writers on different disks will return the same metadata
 but different files. A local Operations process can forward only the work routes to the writer.
 The relay has no storage role. A separate reader has a read-only filesystem mount, its own
-database role, no model credentials and no account API. No store or upstream is configured
-by default. An empty member list enables nobody.
+database role, no model credentials and no account API. The repository's local configuration
+points at the test writer. An empty member list enables nobody.
 
-For a LAN pilot, follow the [test deployment](operations.md#test-deployment) first. Keep the
-database, operator console, test payments and model gateway on the private network. Provision
-two trusted HTTPS origins, for example `https://accounts.example.test` and
+The [test deployment](operations.md#test-storage) runs the writer and reader from the same
+build as the test account service. Apply member and sharing policy changes in `pilot.env` and
+recreate both services with `docker compose -f compose.lan.yaml up -d --wait writer reader`.
+The database, operator console, test payments and model gateway stay on the private network.
+
+For an account service that also hosts the writer, provision two trusted HTTPS origins,
+for example `https://accounts.example.test` and
 `https://read.example.test`. Use separate sites with no shared cookies. Reserve wildcard DNS
 and a certificate for `*.read.example.test`. Do not point links directly at the volume or bucket.
 
@@ -43,6 +47,9 @@ and a certificate for `*.read.example.test`. Do not point links directly at the 
   network before rollout. Loopback HTTP with a `localhost` reader base is for isolated tests only.
 
 ## Provision a private volume
+
+The following Compose overlay runs the writer inside the account service. Set
+`KETTU_WORKS_UPSTREAM` to an empty value for this deployment.
 
 1. Back up the original database. Build with `pnpm build:operations` and copy the contents of
    `out/operations/` into the deployment's `app/`. Copy `compose.works.yaml`, `works-reader.sql`,
@@ -87,12 +94,17 @@ falls back to another store.
 
 ## Enable the desktop
 
-On the local Operations service only, set `KETTU_WORKS_UPSTREAM` to the trusted writer's HTTPS
-origin for the same account database. Leave both store options unset. Start the rebuilt proxy
-with `pnpm start:operations`. Use `pnpm desktop:local` with a rebuilt desktop. Alternatively,
-pass the HTTPS `KETTU_OPS_SITE_ORIGIN` to `pnpm desktop:test` to use the writer directly in an
-origin-specific profile. Do not install a second writer on the local desktop. Sign in again or
-refresh the account after policy changes.
+Use [the local or test launcher](operations.md#run-a-desktop-against-the-platform).
+Both account services resolve capabilities and usage through the same HTTPS
+`KETTU_WORKS_UPSTREAM`. Leave both store options unset on these proxies. The local
+desktop uses loopback. With the HTTP test console the launcher verifies the writer
+certificate against `writer.crt` and pins its public key for that run. The desktop
+sends work requests directly to the HTTPS writer on the account host. The reader
+origin in the member profile is only for validating links.
+
+For an account site serving the API and works together over trusted HTTPS, pass
+`KETTU_OPS_SITE_ORIGIN` to `pnpm desktop:test` to use its origin-specific profile.
+Leave the upstream unset on the writer. Refresh the account after policy changes.
 
 The desktop uses the member profile's `works` capability (protocol 2), and sends
 `X-Works-Protocol: 2` on work requests. The server rejects legacy directory uploads with 426.
@@ -182,6 +194,10 @@ stable source from the owner and the local work ID.
 Run the backup on the **writer**. Pause writes and deletions during the snapshot. Keep the
 entire snapshot directory, including `operations.json` and its sibling `works/` directory.
 Treat a failed backup or a directory missing its JSON file as incomplete.
+
+In the test storage subdirectory, run
+`docker compose -f compose.lan.yaml exec -T writer /runtime/bun service.mjs backup`.
+With the account service hosting the writer, use the command below.
 
 ```sh
 docker compose exec -T app /runtime/bun service.mjs backup

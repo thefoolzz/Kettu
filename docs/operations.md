@@ -1,7 +1,8 @@
 # Operations on the test LAN
 
-The local and test services share PostgreSQL 16, including staff accounts, sessions, model
-configuration and the credit ledger. Payments and refunds are simulated. A configured live model
+Local and test use the same desktop source, PostgreSQL 16, accounts, model gateway, credit
+ledger, relay and [private works service](private-works.md#enable-the-desktop).
+Payments and refunds are simulated. A configured live model
 can still incur real charges. Desktop projects and media account cookies stay on the desktop.
 
 ## Start locally
@@ -13,7 +14,11 @@ from the `192.168.1.0/24` LAN and the container network using SCRAM password aut
 To change the allowed subnet, update [pg_hba.conf](../tools/operations/pg_hba.conf) and reload PostgreSQL.
 
 Keep a private copy of the application database password from the server's `secrets/operator` in
-`~/.kettu-operations/pgpassword` (mode 0600), or set `KETTU_OPS_PASSWORD_FILE`. Start the service from the repository root.
+`~/.kettu-operations/pgpassword` (mode 0600), or set `KETTU_OPS_PASSWORD_FILE`. Put the test
+writer's public CA certificate in `~/.kettu-operations/writer.crt`. The service resolves a
+relative `KETTU_WORKS_CA_FILE` under `KETTU_OPS_DATA` (default `~/.kettu-operations`).
+Run `pnpm desktop:local` to start both the local service and desktop. To run the service
+independently from the repository root, use the following command.
 
 ```sh
 pnpm dev:operations
@@ -52,9 +57,33 @@ able to read the individual mounted files. The database initializes `kettu_opera
 `secrets/panshi`, `secrets/deepseek` and `secrets/centos` as read-only files for UID 1000. Preserve `postgres/` and
 `secrets/` on updates.
 
+Install directories under `app/` with mode 0755 and application files with mode 0644. A private
+build umask can otherwise leave the login page readable and its scripts inaccessible to UID 1000.
 From the deployment directory, run `docker compose up -d --wait`. After updating application files,
 run `docker compose up -d --force-recreate --no-deps app`. Verify [health](http://192.168.1.19:4391/health)
-and `docker compose ps`. The health check reads PostgreSQL. This HTTP deployment is for the private test LAN.
+and `docker compose ps`. Open the sign-in page and check that the referenced JavaScript and CSS
+load. The health check reads PostgreSQL. This HTTP deployment is for the private test LAN.
+
+### Test storage
+
+The account service, writer and reader mount the same `app/` directory read-only. The account
+service initializes the database and publishes model routes. The `writer` command accepts member
+work requests and cleans up expired uploads. The `reader` command serves individual links with
+the restricted database role and read-only volume described in [private works](private-works.md).
+
+- Put the writer's public CA in `data/writer.crt` readable by UID 1000. Set
+  `KETTU_WORKS_UPSTREAM=https://192.168.1.19:4395` and `KETTU_WORKS_CA_FILE=writer.crt` in the
+  deployment's Compose `.env`. Allow the Operations container network to GET only
+  `/api/v1/works/capabilities` at the HTTPS writer with the signed-in member's token.
+- In the storage subdirectory beside `app/`, install [compose.works-test.yaml](../tools/operations/compose.works-test.yaml)
+  as `compose.lan.yaml`. Keep the private `data/` directory there and configure the reader origin,
+  member IDs, sharing mode and upload pause in `pilot.env` for both processes. The test gateway
+  forwards HTTPS work requests on port 4395 to loopback port 14395 and reader subdomains on
+  port 4394 to loopback port 14394. Preserve the original Host and Origin on both routes.
+- After each account service update, run
+  `docker compose -f compose.lan.yaml up -d --force-recreate --wait writer reader` in that
+  subdirectory. Check `/health` for `"works":"proxy"` on 4391 and 4392 and `"works":"writer"` on 4395. Verify an authorized member's private space and a code-protected link. Roll back the
+  service bundle and Compose files together.
 
 ## Run a desktop against the platform
 
@@ -62,10 +91,18 @@ Development and packaged desktops offer the same two choices: built-in models an
 The account service controls the built-in list. A signed-out desktop shows a preview; it never
 substitutes providers from a local Claude installation. Codex uses its own CLI and account.
 
-Build the macOS arm64 test app with `pnpm package:claude`. The build needs Go for the protocol
-bridge. On first use Kettu installs the pinned Claude Agent SDK from npm after checking its digest.
-Use `pnpm desktop:test` for the LAN platform or start the local
-operations service and use `pnpm desktop:local`. Each launcher uses a separate profile under
+Both launchers run `pnpm dev` from the current checkout. Run `pnpm build:bridge` with Go
+when setting up the protocol bridge for the first time.
+
+| Command              | Account service                        | Private works                                               |
+| -------------------- | -------------------------------------- | ----------------------------------------------------------- |
+| `pnpm desktop:local` | Local Operations at `127.0.0.1:4392`   | The local service forwards to the test writer over HTTPS.   |
+| `pnpm desktop:test`  | Test Operations at `192.168.1.19:4391` | The desktop connects to the same HTTPS writer on port 4395. |
+
+The local launcher reuses a running local service with the works proxy enabled. If the
+port is free it builds and starts Operations, then closes that process on desktop exit.
+Restart a separately managed service with `pnpm dev:operations` after backend edits.
+Quit any older app using the same profile before launching. Each launcher uses a separate profile under
 `~/.kettu-operations/desktop-{test,local}` and sets the account, relay and push destinations together.
 On the first run the launcher enables account sign-in and leaves remote access off. Select **Sign in**
 from the account menu and sign in or register in the browser. Use **My account** to check the model balance and
@@ -76,7 +113,7 @@ and the [operator console](http://192.168.1.19:4391/admin) use separate identiti
   [desktop adapter](../src/operations/desktop-account.ts) accepts `kettu-desktop` with a loopback
   callback and S256 PKCE. A code is single use and lasts two minutes. A member session lasts 12 hours.
   Access tokens last up to 15 minutes. A refresh rotates both tokens, with a 120-second retry window.
-  Revoking the member session also ends its model grants. The desktop shows the CNY balance to six decimal places.
+  Revoking the member session also expires its gateway credentials. The desktop shows the CNY balance to six decimal places.
   The member page lists pending holds separately. Storage usage is zero until [private works](private-works.md) is enabled.
 - The account adapter uses the same Access, Ledger and PostgreSQL transactions as the member API.
   Catalog, orders and billing are available through that API. The operator console owns staff
@@ -84,13 +121,13 @@ and the [operator console](http://192.168.1.19:4391/admin) use separate identiti
   sign-in. Hosted Web OAuth, device-code sign-in and push need separate support.
   The optional [private works service](private-works.md) adds storage and a separate reader.
 - The packaged desktop offers Claude Code and Codex. Before sign-in, `GET /api/models` returns
-  published chat IDs, display names and context limits. Sign in to Kettu to use an authorized
+  published chat IDs, display names and context limits. Sign in to Kettu to use a published
   [platform model](../src/main/account/platform-models.ts) with Claude Code. The protocol bridge
   converts Messages requests to Responses for Astra, including WebSearch. Codex runs the user's
   CLI with its own account. The platform catalog refreshes every minute.
 - Main exchanges the account token for a renewable [gateway credential](#model-gateway). Harnesses
   connect to an authenticated loopback listener. Speech tools have a separate capability. Main
-  includes the current model version and can renew a refused grant once before dispatch. Signing
+  includes the current model version and can renew an expired credential once before dispatch. Signing
   out closes the listener and removes the account models.
 
 ## Maintain the relay
@@ -132,8 +169,8 @@ creates and drops a separate database. The desktop Vitest run skips these Bun-sp
 ## Check a transaction
 
 To populate a fresh database, use a test client with JSON requests to the local service.
-Send `POST /api/member/login` with `kind` set to `signUp`, a test email and a password of at least
-10 characters. Use the returned member token as a Bearer token for subsequent member API calls.
+Send `POST /api/member/login` with `kind` set to `signUp`, a test email and a password of 8 to 256
+characters. Use the returned member token as a Bearer token for subsequent member API calls.
 Read the current product versions from `GET /api/member/me`. Send `POST /api/member/action` with
 `kind` set to `order`, `sku` set to `monthly`, the product `version` and a unique `key`. Find the
 new order in `profile.orders`. Send a second action with `kind` set to `pay` and the order's `id`.
@@ -287,8 +324,8 @@ are disabled and existing file-managed routes remain available.
    response without submitting a generation. The provider may list models for other protocols.
    Confirm the protocol before using an ID. A provider without discovery can be mapped manually.
 4. Choose **Add model** next to an ID or select the channel in **Supplier cost**. Verify
-   the suggested prices and limits. Approval publishes the live mapping. Only members
-   already allowed to make live requests can use it. A model keeps its mode across edits.
+   the suggested prices and limits. Approval publishes the live mapping to the member catalog.
+   A model keeps its mode across edits.
    All routes on a model must use the same mode. File-managed mappings remain fixed.
 5. Responses suppliers must support streaming. The gateway assembles a JSON response for
    non-streaming callers. The image preset accepts one inline image per request with the
@@ -309,6 +346,13 @@ All three support JSON and SSE. Include the catalog `version` to reject a price 
 Responses takes the complete `input` each time with `store` disabled.
 Use a unique `Idempotency-Key` per request and a shared `X-Task-Id` for a multi-call job. A duplicate
 key is rejected. Without a key, each request is treated as new.
+
+Signed-in members can see available models even with a zero balance. The gateway checks the
+spendable balance when reserving a request for chat, images or speech. If funds fall short,
+it returns HTTP 402 before dispatch. Chat clients receive an `error.code` of `balance` and the
+message `Insufficient balance`. The desktop uses this message for its localized balance notice.
+The local service sends member generation requests to the same gateway with a temporary
+gateway credential. Both member APIs return the error code `balance`.
 
 The pilot also supports `POST /v1/media/jobs` with a JSON body like the following. Use the current
 model version from the list. Quantity must be an integer within the model's limit. Omit the prompt
@@ -479,7 +523,11 @@ Han characters count twice toward 10,000 characters. The `transcribe_audio` tool
 of WAV or Ogg Opus audio to `POST /v1/tools/asr`. The gateway reserves 120 seconds and settles
 against the returned duration rounded up to a second.
 
-The original built-in chat models also start simulated.
+On a fresh database, `standard`, `coder` and `writer` simulate chat for gateway tests.
+When the service publishes a managed chat route, it pauses these demos in the shared catalog
+if they still have their initial version and lack a configured provider. Later operator changes
+take precedence on restart. With Astra as the only managed chat route, the desktop lists
+GPT-6.3 Astra both before and after sign-in.
 Mapping a simulated built-in to catalog channels disconnects it from future environment changes.
 For an unmapped built-in, configure the matching three variables
 only for the service process. Use a complete HTTPS endpoint with no embedded credentials or query.
@@ -491,15 +539,14 @@ Never put keys in source, client configuration, logs or a shared shell history.
 | OpenAI Chat Completions | `KETTU_OPS_OPENAI_URL`    | `KETTU_OPS_OPENAI_KEY`    | `KETTU_OPS_OPENAI_MODEL`    |
 | OpenAI Responses        | `KETTU_OPS_RESPONSES_URL` | `KETTU_OPS_RESPONSES_KEY` | `KETTU_OPS_RESPONSES_MODEL` |
 
-The test server publishes route versions and the approved user list to PostgreSQL. The local service
+The test server publishes route versions to PostgreSQL. The local service
 uses `KETTU_OPS_GATEWAY_ORIGIN` to forward model and speech requests to the test service. It forwards
 image requests too unless the selected model has a local route. With a local Flare key it connects
 to CentOS ImageGen itself, using the same approved route, catalog and ledger. Only the service calls the
 CentOS endpoints `https://api.centos.hk/v1/images/generations` and `/v1/images/edits` with the credential from
 `KETTU_OPS_CENTOS_KEY_FILE`.
 
-Set `KETTU_OPS_LIVE_USERS` to a comma-separated list of approved member IDs on the service.
-Other users cannot use a live channel. First review the rate, output cap and UTC budget against the
+Before publishing a route, review the rate, output cap and UTC budget against the
 actual provider contract. The budget uses configured cost estimates. Set an independent cap at the
 provider. Only explicitly submitted content goes to that provider. Model failures never trigger an
 automatic retry or a switch to another provider.
@@ -521,7 +568,7 @@ Older snapshots are converted during restore into an empty schema.
 
 For a database with private works, follow the [writer backup and restore steps](private-works.md#backup-and-restore).
 For the default deployment, run `pnpm backup:operations`. The command prints the private JSON snapshot location and reconciliation
-counts. The snapshot contains password hashes and account data. It excludes sessions and live usage grants.
+counts. The snapshot contains password hashes and account data. It excludes sessions.
 Check the differences and pending deliveries before continuing.
 
 To rehearse recovery, configure the PostgreSQL variables and password file for a separate, empty schema

@@ -111,6 +111,9 @@ const demoModels: Record<string, { name: string; contextWindow: number }> = {
   writer: { name: 'GPT-4.1 mini', contextWindow: 1047576 },
   coder: { name: 'GPT-5-Codex', contextWindow: 400000 },
 }
+export function isChatDemo(rate: Rate) {
+  return rate.simulated === 1 && Object.hasOwn(demoModels, rate.model)
+}
 
 export async function catalogRates(
   db: Database,
@@ -122,7 +125,7 @@ export async function catalogRates(
   return rows.map(({ name, routes, ...rate }) => {
     const result: CatalogRate = { ...rate }
     if (name) result.name = name
-    else if (rate.simulated && Object.hasOwn(demoModels, rate.model)) {
+    else if (isChatDemo(rate)) {
       const demo = demoModels[rate.model]!
       result.name = demo.name
       result.contextWindow ??= demo.contextWindow

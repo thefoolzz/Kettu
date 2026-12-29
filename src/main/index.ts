@@ -2862,6 +2862,8 @@ async function start(): Promise<void> {
   // A session of its own, so publishing follows the proxy setting rather than the artifacts'
   // window proxy, and keeps no cookies or storage of its own.
   const sharingSession = session.fromPartition('kettu-sharing')
+  const writer = process.env.KETTU_DESKTOP_WORKS_URL
+  const pin = process.env.KETTU_DESKTOP_WORKS_PIN
   networkGate.guardSessions([sharingSession])
   await sharingSession.setProxy(sessionProxy(settings.get().proxy))
   const sharing = await Sharing.load({
@@ -2876,6 +2878,10 @@ async function start(): Promise<void> {
     rasterizeDiagram: (svg, width, height) => artifacts.rasterizeDiagram(svg, width, height),
     kettu: {
       base: accountBase,
+      workWriter:
+        writer && pin
+          ? { base: writer, fetch: guardKettuFetch(createPinnedRelayFetch(pin), cloudOn, [writer]) }
+          : undefined,
       workOrigin: () => {
         const status = account.status()
         return status.state === 'signed-in' ? status.workOrigin : undefined

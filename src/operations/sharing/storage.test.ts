@@ -5,8 +5,32 @@ import { join } from 'node:path'
 import { testDatabase, postgresTests } from '../test-database'
 import { snapshot, restore } from '../reconcile'
 import { hash } from '../access'
+import { worksEndpoint } from './api'
 import { cloudStorage, fingerprint } from './storage'
 import { Works } from './works'
+
+it.skipIf(!postgresTests)(
+  'restricts the test account service to a separate HTTPS writer',
+  async () => {
+    const db = await testDatabase()
+    try {
+      const env = { KETTU_OPS_ENV: 'test', KETTU_WORKS_UPSTREAM: 'https://writer.example.test' }
+      expect(await worksEndpoint(db, env)).toMatchObject({ origin: env.KETTU_WORKS_UPSTREAM })
+      for (const override of [
+        { KETTU_WORKS_UPSTREAM: 'http://writer.example.test' },
+        { KETTU_WORKS_UPSTREAM: 'http://127.0.0.1:4391' },
+        { KETTU_WORKS_UPSTREAM: 'https://writer.example.test/redirect' },
+        { KETTU_OPS_ENV: 'unknown' },
+        { KETTU_WORKS_DIR: '/works' },
+        { KETTU_WORKS_BUCKET: 'other' },
+      ]) {
+        await expect(worksEndpoint(db, { ...env, ...override })).rejects.toThrow()
+      }
+    } finally {
+      await db.close()
+    }
+  },
+)
 
 it.skipIf(!postgresTests)(
   'reserves private storage once, isolates owners, keeps the published revision and revokes it before cleanup',

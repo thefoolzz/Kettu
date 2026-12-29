@@ -30,7 +30,7 @@ import { type Draft, type Submission } from './draft'
 import { AdminViews, type Go, type Page, type Route } from './admin-views'
 import { Alert, Loading, Tag } from './display'
 import { useWords } from './words'
-import { api, DiscoverModels } from './client'
+import { api, DiscoverModels, memberPage, passwordMinimum } from './client'
 import './portal.css'
 
 const pages = {
@@ -53,7 +53,6 @@ function watchLink(read: () => void) {
   window.addEventListener('hashchange', read)
   return () => window.removeEventListener('hashchange', read)
 }
-const memberPage = /^\/(?:zh-CN\/)?(?:signin|account)\//.test(location.pathname)
 const language = memberPage
   ? location.pathname.startsWith('/zh-CN/')
     ? 'zh-CN'
@@ -64,7 +63,7 @@ void i18n.use(initReactI18next).init({
   fallbackLng: 'en',
   defaultNS: 'operations',
   resources: { 'zh-CN': { operations: zh }, en: { operations: en } },
-  interpolation: { escapeValue: false },
+  interpolation: { escapeValue: false, defaultVariables: { passwordMinimum } },
 })
 function Preferences() {
   const { t } = useWords()

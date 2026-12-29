@@ -3,6 +3,8 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { EyeIcon, ViewOffIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@renderer/components/ui/button'
 import { Input } from '@renderer/components/ui/input'
+import { passwordLimits } from '@shared/operations'
+import { memberPage, passwordMinimum } from './client'
 import { useWords } from './words'
 
 type PasswordLabel =
@@ -29,8 +31,8 @@ export function PasswordField({
           id={id}
           name={current ? 'password' : label === 'confirmPassword' ? label : 'newPassword'}
           type={visible ? 'text' : 'password'}
-          minLength={current ? undefined : 10}
-          maxLength={256}
+          minLength={current && !memberPage ? undefined : passwordMinimum}
+          maxLength={passwordLimits.max}
           placeholder={!current && label !== 'confirmPassword' ? t('passwordLength') : undefined}
           autoComplete={current ? 'current-password' : 'new-password'}
           required

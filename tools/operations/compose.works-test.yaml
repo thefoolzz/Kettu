@@ -1,0 +1,90 @@
+# Install in the test deployment's storage subdirectory. All three processes read ../app.
+name: kettu-private-works-lan
+x-process: &process
+  image: node:24.11.1-bookworm-slim
+  restart: unless-stopped
+  user: '1000:1000'
+  working_dir: /app
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  networks: [operations]
+  env_file: pilot.env
+x-environment: &environment
+  PGHOST: db
+  PGPORT: '5432'
+  PGDATABASE: kettu_operations
+  KETTU_OPS_ENV: test
+  KETTU_WORKS_DIR: /works
+x-health: &health
+  interval: 15s
+  timeout: 6s
+  start_interval: 2s
+  retries: 4
+services:
+  writer:
+    <<: *process
+    environment:
+      <<: *environment
+      PGUSER: kettu_ops
+      KETTU_OPS_DATA: /data
+      KETTU_OPS_HOST: 0.0.0.0
+      KETTU_OPS_PORT: '4391'
+      KETTU_OPS_SITE_ORIGIN: https://192.168.1.19:4395
+      KETTU_OPS_PASSWORD_FILE: /run/secrets/operator
+      KETTU_WORKS_BYTES: '1073741824'
+    secrets: [operator]
+    volumes:
+      - ../app:/app:ro
+      - ../runtime:/runtime:ro
+      - ./data:/data
+      - ../works:/works
+    ports:
+      - '127.0.0.1:14395:4391'
+    command: ['/runtime/bun', 'service.mjs', 'writer']
+    healthcheck:
+      <<: *health
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:4391/health").then(r=>process.exit(r.ok?0:1))',
+        ]
+  reader:
+    <<: *process
+    depends_on:
+      writer:
+        condition: service_healthy
+    environment:
+      <<: *environment
+      PGUSER: kettu_reader
+      KETTU_OPS_DATA: /tmp
+      KETTU_OPS_PASSWORD_FILE: /run/secrets/works_reader
+      KETTU_WORKS_BIND: 0.0.0.0
+    secrets: [works_reader]
+    volumes:
+      - ../app:/app:ro
+      - ../runtime:/runtime:ro
+      - ../works:/works:ro
+    ports:
+      - '127.0.0.1:14394:4394'
+    command: ['/runtime/bun', 'service.mjs', 'reader']
+    healthcheck:
+      <<: *health
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:4394/health").then(r=>process.exit(r.ok?0:1))',
+        ]
+networks:
+  operations:
+    external: true
+    name: kettu-operations-test_default
+secrets:
+  works_reader:
+    file: ../secrets/works_reader
+  operator:
+    file: ../secrets/operator

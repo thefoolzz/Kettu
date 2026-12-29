@@ -40,7 +40,7 @@ if (command === 'backup' || command === 'restore' || command === 'migrate-wallet
     await db.close()
   }
 } else if (command === 'reader') {
-  const works = await worksEndpoint(db, env)
+  const works = await worksEndpoint(db, env, data)
   if (!(works instanceof Works)) throw new Error('Configure a private store and reader origin')
   const reader = readerServer(works)
   const port = int(Number(env.KETTU_WORKS_PORT ?? 4394), 1, 65535)
@@ -50,42 +50,42 @@ if (command === 'backup' || command === 'restore' || command === 'migrate-wallet
   for (const signal of ['SIGINT', 'SIGTERM'] as const)
     process.once(signal, () => reader.close(() => db.close()))
 } else {
-  await db.initialize()
   await start()
 }
-async function start() {
-  const host = env.KETTU_OPS_HOST || '127.0.0.1'
-  const site = fileURLToPath(new URL('./site/', import.meta.url))
-  const port = int(Number(env.KETTU_OPS_PORT ?? 4391), 1, 65535)
+
+// The standalone writer uses the account service's schema and member sessions. Only
+// the platform process should seed accounts or publish model routes.
+async function platformOptions() {
+  await db.initialize()
   const channels = channelsFromEnvironment(env)
-  const publishRoutes = env.KETTU_OPS_ENV !== 'local'
-  if (publishRoutes && (env.KETTU_OPS_ENV === 'test' || env.KETTU_OPS_LIVE_USERS !== undefined)) {
-    await db.transaction(async () => {
-      await db.run("DELETE FROM config WHERE name LIKE 'live:%'")
-      for (const user of env.KETTU_OPS_LIVE_USERS?.split(',') ?? []) {
-        if (/^U-[a-f0-9]{20}$/.test(user.trim())) await db.set('live:' + user.trim(), 'yes')
-      }
-    })
-  }
   const providerKeyFile = env.KETTU_OPS_PROVIDER_KEY_FILE || join(data, 'provider-key')
   const providerKey = await readFile(providerKeyFile).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT' || env.KETTU_OPS_PROVIDER_KEY_FILE) throw error
     return undefined
   })
-  const { server } = await operationsServer(db, site, {
+  return {
     channels,
-    works: await worksEndpoint(db, env),
-    siteOrigin: env.KETTU_OPS_SITE_ORIGIN
-      ? trustedOrigin(env.KETTU_OPS_SITE_ORIGIN).origin
-      : undefined,
     providerKey,
     managed: await managedRoutes(env),
     gatewayOrigin:
       env.KETTU_OPS_ENV === 'local' && env.KETTU_OPS_GATEWAY_ORIGIN
         ? new URL(env.KETTU_OPS_GATEWAY_ORIGIN).origin
         : undefined,
+    publishRoutes: env.KETTU_OPS_ENV !== 'local',
+  }
+}
+
+async function start() {
+  const host = env.KETTU_OPS_HOST || '127.0.0.1'
+  const site = fileURLToPath(new URL('./site/', import.meta.url))
+  const port = int(Number(env.KETTU_OPS_PORT ?? 4391), 1, 65535)
+  const { server } = await operationsServer(db, site, {
+    ...(command === 'writer' ? { worksOnly: true } : await platformOptions()),
     publicHost: host,
-    publishRoutes,
+    works: await worksEndpoint(db, env, data),
+    siteOrigin: env.KETTU_OPS_SITE_ORIGIN
+      ? trustedOrigin(env.KETTU_OPS_SITE_ORIGIN).origin
+      : undefined,
     async saveInitialPassword(value) {
       const file = join(data, 'admin-initial-password')
       const temporary = file + '.' + crypto.randomUUID()
@@ -96,8 +96,8 @@ async function start() {
   })
   server.listen(port, host === '127.0.0.1' ? host : '0.0.0.0')
   await once(server, 'listening')
-  const origin = 'http://' + host + ':' + port
-  console.log('Kettu operations (test payments only) ' + origin + '/admin')
+  if (command === 'writer') console.log('Work writer ready on port ' + port)
+  else console.log('Kettu operations (test payments only) http://' + host + ':' + port + '/admin')
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => server.close(() => db.close()))
   }

@@ -113,6 +113,35 @@ describe('Account refresh locking, retry, persistence, and error handling', () =
     await rm(dir, { recursive: true, force: true })
   })
 
+  it('keeps legacy sharing off until the current account service omits works', async () => {
+    const profile = {
+      account: { id: 'acct-1', email: 'me@example.com', name: 'Me', avatarUrl: null },
+      subscription: { status: 'active' },
+    }
+    const origin = 'https://reader.example.test'
+    let capability: object = { works: { protocol: 2, origin } }
+    const account = await loadAccount(async (url) =>
+      new URL(url).pathname === '/api/oauth/token'
+        ? json({ access_token: 'access', refresh_token: 'next', expires_in: 3600 })
+        : json({ ...profile, ...capability }),
+    )
+    expect(account.status()).toMatchObject({ state: 'signed-in', workOrigin: null })
+    expect(await account.check()).toMatchObject({ workOrigin: origin })
+    capability = { works: null }
+    expect(await account.check()).toMatchObject({ workOrigin: null })
+    capability = {}
+    expect(await account.check()).not.toHaveProperty('workOrigin')
+    await writeAccount(file, {
+      profile: { ...profile.account, id: 'acct-2', email: 'other@example.com' },
+      subscription: 'active',
+      token: 'another',
+      encrypted: false,
+      plainText: true,
+    })
+    await account.reload()
+    expect(account.status()).toMatchObject({ state: 'signed-in', workOrigin: null })
+  })
+
   it('deduplicates concurrent refresh callers across check, relayToken, currentToken, clients, and withAccessToken', async () => {
     const refreshGate = deferred<Response>()
     const refreshTokensSent: string[] = []

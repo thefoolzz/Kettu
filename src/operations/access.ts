@@ -1,5 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
-import type { StaffRole } from '@shared/operations'
+import { passwordLimits, type StaffRole } from '@shared/operations'
 import { check, Database, int, key, object, str, uid } from './database'
 
 export type Principal = { id: string; user: string; role: StaffRole | 'member' | 'gateway' }
@@ -19,7 +19,9 @@ function staffName(value: unknown) {
 }
 function password(value: unknown) {
   check(
-    typeof value === 'string' && value.trim().length >= 10 && value.length <= 256,
+    typeof value === 'string' &&
+      value.trim().length >= passwordLimits.staffMin &&
+      value.length <= passwordLimits.max,
     'passwordLength',
   )
   return value
@@ -114,7 +116,7 @@ export class Access {
     return { token: await this.issue(id, 'staff', 'admin', 8 * 3_600_000) }
   }
   private async verify(id: string, raw: unknown) {
-    check(typeof raw === 'string' && raw.length <= 256, 'staffCredentials', 401)
+    check(typeof raw === 'string' && raw.length <= passwordLimits.max, 'staffCredentials', 401)
     const account = await this.db.one<Credential>(
       'SELECT id,digest,temporary FROM staff WHERE lower(id)=lower(?) AND enabled=1',
       id,
@@ -228,8 +230,8 @@ export class Access {
     check(
       /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(username) &&
         typeof raw === 'string' &&
-        raw.length >= 10 &&
-        raw.length <= 256,
+        raw.length >= passwordLimits.memberMin &&
+        raw.length <= passwordLimits.max,
       'credentials',
     )
     const db = this.db
@@ -311,6 +313,19 @@ export class Access {
   async gateway(actor: Principal) {
     check(actor.role === 'member', 'forbidden', 403)
     return this.issue(actor.user, 'gateway', 'gateway', 30 * 60_000, actor.id)
+  }
+  // A local member action only needs a gateway credential for this one call.
+  async withGateway<T>(actor: Principal, send: (token: string) => Promise<T>) {
+    const token = await this.gateway(actor)
+    try {
+      return await send(token)
+    } finally {
+      await this.db.run(
+        `WITH revoked AS (DELETE FROM sessions WHERE scope='gateway' AND hash=? RETURNING id)
+         DELETE FROM config WHERE name IN (SELECT 'parent:'||id FROM revoked)`,
+        hash(token),
+      )
+    }
   }
   async revoke(id: string, user: string, scope: 'member' | 'staff' = 'member') {
     const result = await this.db.run(

@@ -1,5 +1,8 @@
 import { createContext } from 'react'
-import type { ModelProtocol } from '@shared/operations'
+import { passwordLimits, type ModelProtocol } from '@shared/operations'
+
+export const memberPage = /^\/(?:zh-CN\/)?(?:signin|account)\//.test(location.pathname)
+export const passwordMinimum = memberPage ? passwordLimits.memberMin : passwordLimits.staffMin
 
 export const DiscoverModels = createContext<
   ((channel: string, protocol: ModelProtocol) => Promise<{ models: string[] }>) | null

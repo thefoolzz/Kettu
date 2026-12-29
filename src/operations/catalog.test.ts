@@ -399,7 +399,6 @@ describe.skipIf(!postgresTests)('model routing and stored settlement', () => {
     const { db, ledger, publish } = await setup()
     try {
       await publish('chat')
-      await db.set('live:u', 'yes')
       let calls = 0
       const gateway = new Gateway(
         ledger,

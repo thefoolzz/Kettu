@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import { once } from 'node:events'
 import { WORK_ROUTE, worksRequest, profileWithStorage, type WorksEndpoint } from './sharing/api'
-import { Access } from './access'
+import { Works } from './sharing/works'
+import { Access, type Principal } from './access'
 import { DesktopAccount } from './desktop-account'
 import { ProviderConnections, type ProviderTransport } from './provider-connections'
 import { memberCatalog, memberModels } from './catalog'
@@ -23,18 +24,25 @@ import {
 import { responseText } from './responses'
 import { check, Database, Fault, int, key, object, str, uid } from './database'
 import type { ManagedRoutes } from './managed'
-import { Gateway, RequestFault, type Channels } from './gateway'
+import { Gateway, RequestFault, type Channels, type GatewayInput } from './gateway'
 import { RECEIPT_ID, RECEIPTS_ROUTE, RECEIPT_LIMIT } from '@shared/turn-receipts'
 import { Ledger, latestRates } from './ledger'
 import { dailyReport } from './reports'
 import { Operations } from './staff'
-import { isTextModel, type ModelPreview, type Protocol, type Rate } from '@shared/operations'
+import {
+  isTextModel,
+  textProtocols,
+  type ModelPreview,
+  type Protocol,
+  type Rate,
+} from '@shared/operations'
 
-const protocols = new Map<string, Protocol>([
-  ['/v1/messages', 'messages'],
-  ['/v1/chat/completions', 'chat'],
-  ['/v1/responses', 'responses'],
-])
+const protocolPaths: Record<Protocol, string> = {
+  messages: '/v1/messages',
+  chat: '/v1/chat/completions',
+  responses: '/v1/responses',
+}
+const protocols = new Map<string, Protocol>(textProtocols.map((p) => [protocolPaths[p], p]))
 
 function json(res: ServerResponse, data: unknown, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -107,6 +115,7 @@ export async function operationsServer(
     channels?: Channels
     managed?: ManagedRoutes
     works?: WorksEndpoint
+    worksOnly?: boolean
     siteOrigin?: string
     gatewayOrigin?: string
     transport?: typeof fetch
@@ -119,6 +128,7 @@ export async function operationsServer(
     transport = fetch,
     publicHost = '127.0.0.1',
     publishRoutes = true,
+    worksOnly = false,
   } = options
   const ledger = new Ledger(db)
   const access = new Access(db)
@@ -126,9 +136,44 @@ export async function operationsServer(
   const providers = new ProviderConnections(db, options.providerKey, options.providerTransport)
   const admin = new Operations(ledger, access, publicHost === '127.0.0.1' ? providers : undefined)
   const gateway = new Gateway(ledger, channels, transport, options.managed, providers)
-  await access.initialize(options.saveInitialPassword)
-  if (publishRoutes) await gateway.initialize()
-  await ledger.maintain()
+  async function generate(actor: Principal, input: GatewayInput & { task: string }) {
+    if (!options.gatewayOrigin) return gateway.run(input)
+    const url = options.gatewayOrigin + protocolPaths[input.protocol]
+    const response = await access.withGateway(actor, (token) =>
+      transport(url, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + token,
+          'content-type': 'application/json',
+          'idempotency-key': input.requestKey,
+          'x-task-id': input.task,
+        },
+        body: JSON.stringify(input.body),
+        redirect: 'error',
+        signal: AbortSignal.any([input.signal, AbortSignal.timeout(185_000)]),
+      }),
+    )
+    const id = response.headers.get('x-request-id')
+    const result = await response
+      .json()
+      .then(object)
+      .catch(() => null)
+    if (!response.ok || !result) {
+      if (response.status === 402) throw new Fault('balance', 402)
+      const error = typeof result?.error === 'string' ? result.error : 'upstream'
+      if (id && RECEIPT_ID.test(id)) throw new RequestFault(error, id)
+      throw new Fault(error, response.ok ? 502 : response.status)
+    }
+    check(id && RECEIPT_ID.test(id), 'upstream', 502)
+    return { id, result }
+  }
+  if (worksOnly) {
+    check(options.works instanceof Works, 'writer_store_required')
+  } else {
+    await access.initialize(options.saveInitialPassword)
+    if (publishRoutes) await gateway.initialize()
+    await ledger.maintain()
+  }
   const limiter = new Map<string, number>()
   let windowStart = db.now()
   const limit = (bucket: string, max: number) => {
@@ -174,13 +219,22 @@ export async function operationsServer(
     })
     const signal = cancel.signal
     if (get && path === '/health') {
-      await db.get('SELECT 1')
+      if (worksOnly) await db.one('SELECT id FROM cloud_works LIMIT 1')
+      else await db.get('SELECT 1')
       return json(res, {
         ok: true,
         testPayments: ledger.checkout.test,
         environment: process.env.KETTU_OPS_ENV,
+        works: options.works instanceof Works ? 'writer' : options.works ? 'proxy' : null,
       })
     }
+    if (WORK_ROUTE.test(path)) {
+      const actor = await access.actor(bearer, 'member', 'invalid_token')
+      check(publicHost === '127.0.0.1' || origin.startsWith('https://'), 'https_required', 403)
+      limit('works:' + actor.user, 600)
+      return json(res, await worksRequest(options.works, actor, bearer, path, req, bytesOf, signal))
+    }
+    check(!worksOnly, 'missing', 404)
     if (get && path === '/api/models') {
       const models = await memberModels(db)
       const preview: ModelPreview[] = models
@@ -253,11 +307,6 @@ export async function operationsServer(
       if (path === '/api/oauth/token') return json(res, await desktop.token(form))
       await desktop.revoke(form)
       return json(res, { ok: true })
-    }
-    if (WORK_ROUTE.test(path)) {
-      const actor = await access.actor(bearer, 'member', 'invalid_token')
-      limit('works:' + actor.user, 600)
-      return json(res, await worksRequest(options.works, actor, bearer, path, req, bytesOf, signal))
     }
     if (path === '/api/v1/me' || path.startsWith('/api/v1/me/')) {
       const actor = await access.actor(bearer, 'member', 'invalid_token')
@@ -355,7 +404,7 @@ export async function operationsServer(
             check(rate.version === body.version, 'estimateChanged', 409)
             const prompt = str(body.prompt, 32000)
             const limit = int(body.maxOutput, 1, rate.maxOutput)
-            const run = await gateway.run({
+            const run = await generate(actor, {
               user,
               protocol: rate.protocol,
               signal,
@@ -488,12 +537,10 @@ export async function operationsServer(
       }
       const body = post ? await read(req) : {}
       if (get && path === '/v1/models') {
-        const [{ models, connected: custom }, member, permission] = await Promise.all([
+        const [{ models, connected: custom }, member] = await Promise.all([
           memberCatalog(db),
           ledger.member(user),
-          db.config('live:' + user),
         ])
-        const live = permission === 'yes'
         return json(res, {
           object: 'list',
           has_more: false,
@@ -514,11 +561,10 @@ export async function operationsServer(
                   !member.locked &&
                   (!m.premium || member.memberUntil > db.now()) &&
                   (!!m.simulated ||
-                    (live &&
-                      (connected ||
-                        (isTextModel(m.protocol)
-                          ? !!(await gateway.liveProvider(m.model, m.protocol))
-                          : gateway.managed.get(m.model)?.rate.protocol === m.protocol)))),
+                    connected ||
+                    (isTextModel(m.protocol)
+                      ? !!(await gateway.liveProvider(m.model, m.protocol))
+                      : gateway.managed.get(m.model)?.rate.protocol === m.protocol)),
                 max_output_tokens: m.maxOutput,
                 context_window: m.contextWindow ?? null,
                 simulated: !!m.simulated,
@@ -594,6 +640,20 @@ export async function operationsServer(
       if (fault instanceof RequestFault) res.setHeader('X-Request-Id', fault.requestId)
       if (fault.status === 500)
         console.error('Operations request failed', error instanceof Error ? error.name : 'Error')
+      // The protocol bridge forwards the message to the desktop's out-of-credit handler.
+      if (fault.message === 'balance' && protocols.has(req.url?.split('?')[0] ?? '')) {
+        return json(
+          res,
+          {
+            error: {
+              type: 'insufficient_balance_error',
+              code: 'balance',
+              message: 'Insufficient balance',
+            },
+          },
+          fault.status,
+        )
+      }
       json(res, { error: fault.message }, fault.status)
     })
   })
@@ -601,24 +661,24 @@ export async function operationsServer(
   server.headersTimeout = 15_000
   const timer = setInterval(async () => {
     try {
-      await ledger.maintain()
-      if (options.works && !(options.works instanceof URL)) await options.works.clean()
+      if (!worksOnly) await ledger.maintain()
+      if (options.works instanceof Works) await options.works.clean()
     } catch {
       console.error('Operations reconciliation failed')
     }
   }, 60_000)
   timer.unref()
-  const mediaTimer = setInterval(async () => {
-    try {
-      await ledger.finishMedia()
-    } catch {
-      console.error('Operations video settlement failed')
-    }
-  }, 1000)
-  mediaTimer.unref()
-  server.once('close', () => {
-    clearInterval(timer)
-    clearInterval(mediaTimer)
-  })
+  server.once('close', () => clearInterval(timer))
+  if (!worksOnly) {
+    const mediaTimer = setInterval(async () => {
+      try {
+        await ledger.finishMedia()
+      } catch {
+        console.error('Operations video settlement failed')
+      }
+    }, 1000)
+    mediaTimer.unref()
+    server.once('close', () => clearInterval(mediaTimer))
+  }
   return { server, access, ledger, admin, gateway }
 }

@@ -1,3 +1,5 @@
+export const passwordLimits = { memberMin: 8, staffMin: 10, max: 256 } as const
+
 // Wallets, model rates and provider costs use microyuan. Checkout prices use cents.
 // Keep the existing grant and subscription increments when editing older plans.
 export const ALLOWANCE_STEP = 13_000
@@ -229,7 +231,6 @@ export interface UserSnapshot {
   periods: Period[]
   notice: string
   testPayments: boolean
-  liveAllowed: boolean
   asOf: number
 }
 export interface ChannelHealth {

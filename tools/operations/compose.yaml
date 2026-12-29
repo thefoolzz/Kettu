@@ -39,7 +39,8 @@ services:
       - deepseek
       - centos
     environment:
-      KETTU_OPS_LIVE_USERS: ${KETTU_OPS_LIVE_USERS:-}
+      KETTU_WORKS_UPSTREAM: ${KETTU_WORKS_UPSTREAM:-}
+      KETTU_WORKS_CA_FILE: ${KETTU_WORKS_CA_FILE:-}
     ports:
       - '192.168.1.19:4391:4391'
     volumes:

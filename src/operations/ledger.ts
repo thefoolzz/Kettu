@@ -412,13 +412,13 @@ export class Ledger {
       )
       check(!duplicate, 'duplicate', 409)
       check(active < 3, 'concurrency', 429)
-      const selection = await selectChannel(db, rate, inputLimit, outputLimit, rate.budget - spent)
       check(member.available >= amount, 'balance', 402)
       check(
         member.spendPack || member.available - member.packAvailable >= amount,
         'packDisabled',
         409,
       )
+      const selection = await selectChannel(db, rate, inputLimit, outputLimit, rate.budget - spent)
       const id = uid('R')
       await db.run(
         `INSERT INTO requests(id,"user",model,task,version,state,reserved,at,"costLimit","requestKey")

@@ -28,8 +28,7 @@ async function provider(protocol: Protocol, transport: typeof fetch) {
     },
     signal: new AbortController().signal,
   }
-  const enable = async () => db.set('live:u', 'yes')
-  return { db, ledger, gateway, args, enable }
+  return { db, ledger, gateway, args }
 }
 function stream(lines: object[], done = false) {
   const text =
@@ -54,7 +53,7 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
       output_tokens_details: { reasoning_tokens: 3 },
     }
     const response = { id: 'resp_test', status: 'completed', model: 'upstream', usage, output: [] }
-    const { gateway, db, enable, args, ledger } = await provider('responses', async (_, init) => {
+    const { gateway, db, args, ledger } = await provider('responses', async (_, init) => {
       const request = JSON.parse(String(init?.body))
       expect(request).toMatchObject({
         model: 'upstream',
@@ -75,7 +74,6 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
       ])
     })
     try {
-      await enable()
       const body = {
         model: 'coder',
         input: 'hello',
@@ -115,7 +113,7 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
   it('settles a completed Responses stream without waiting for a connection close', async () => {
     const response = { status: 'completed', usage: { input_tokens: 12, output_tokens: 5 } }
     let cancelled = false
-    const { gateway, db, enable, args, ledger } = await provider('responses', async () => {
+    const { gateway, db, args, ledger } = await provider('responses', async () => {
       const event = JSON.stringify({ type: 'response.completed', response })
       return new Response(
         new ReadableStream(
@@ -135,7 +133,6 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
       )
     })
     try {
-      await enable()
       const events: string[] = []
       const run = await gateway.run({
         ...args,
@@ -155,11 +152,10 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
 
   it('settles valid usage before a tool caller disconnects on the terminal event', async () => {
     const response = { status: 'completed', usage: { input_tokens: 12, output_tokens: 5 } }
-    const { gateway, db, enable, args, ledger } = await provider('responses', async () =>
+    const { gateway, db, args, ledger } = await provider('responses', async () =>
       stream([{ type: 'response.completed', response }]),
     )
     try {
-      await enable()
       await expect(
         gateway.run({
           ...args,
@@ -180,11 +176,10 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
   })
 
   it('keeps missing Responses usage for reconciliation', async () => {
-    const { gateway, db, enable, args } = await provider('responses', async () =>
+    const { gateway, db, args } = await provider('responses', async () =>
       stream([{ type: 'response.completed', response: { status: 'completed', output: [] } }]),
     )
     try {
-      await enable()
       await expect(
         gateway.run({
           ...args,
@@ -198,10 +193,10 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     }
   })
 
-  it('requires complete channel settings and an approved account before dispatch', async () => {
+  it('requires complete channel settings and bills a funded account once', async () => {
     expect(() => channelsFromEnvironment({ KETTU_OPS_CLAUDE_KEY: 'only' })).toThrow('configuration')
     let calls = 0
-    const { gateway, db, args, enable, ledger } = await provider('messages', async (_, init) => {
+    const { gateway, db, args, ledger } = await provider('messages', async (_, init) => {
       calls++
       expect(new Headers(init?.headers).get('x-api-key')).toBe('mock')
       expect(init?.redirect).toBe('error')
@@ -223,9 +218,6 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
         },
       })
     })
-    await expect(gateway.run(args)).rejects.toThrow('liveDenied')
-    expect(calls).toBe(0)
-    await enable()
     expect((await gateway.run(args)).charged).toBe(1183)
     await expect(gateway.run(args)).rejects.toThrow('duplicate')
     expect(calls).toBe(1)
@@ -234,10 +226,7 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     await db.close()
   })
   it('revises pricing snapshots when a live channel changes model or endpoint, without recording credentials', async () => {
-    const { db, gateway, ledger, args, enable } = await provider(
-      'messages',
-      async () => new Response(null),
-    )
+    const { db, gateway, ledger, args } = await provider('messages', async () => new Response(null))
     const version = async () => (await db.get<Rate>(latestRates + " AND model='standard'")).version
     const before = await version()
     const channel = { ...gateway.channels.messages!, secret: 'other-test-key' }
@@ -245,14 +234,13 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     expect(await version()).toBe(before)
     await new Gateway(ledger, { messages: { ...channel, model: 'another-model' } }).initialize()
     expect(await version()).toBe(before + 1)
-    await enable()
     await expect(gateway.run(args)).rejects.toThrow('configuration')
     expect(await db.number('SELECT count(*) FROM requests')).toBe(0)
     expect(JSON.stringify(await db.all('SELECT * FROM config'))).not.toContain(channel.secret)
     await db.close()
   })
   it('meters split Messages usage and never bills for incomplete events', async () => {
-    const { db, gateway, args, enable, ledger } = await provider('messages', async () =>
+    const { db, gateway, args, ledger } = await provider('messages', async () =>
       stream([
         {
           type: 'message_start',
@@ -263,7 +251,6 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
         { type: 'message_stop' },
       ]),
     )
-    await enable()
     const events: string[] = []
     args.body.stream = true
     args.send = async (event) => {
@@ -282,7 +269,7 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     await db.close()
   })
   it('requests the Chat usage trailer and counts cached input only once', async () => {
-    const { gateway, args, enable, db } = await provider('chat', async (_, init) => {
+    const { gateway, args, db } = await provider('chat', async (_, init) => {
       expect(new Headers(init?.headers).get('authorization')).toBe('Bearer mock')
       expect(JSON.parse(String(init?.body)).stream_options).toEqual({ include_usage: true })
       return stream(
@@ -299,7 +286,6 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
         true,
       )
     })
-    await enable()
     args.body.stream = true
     const events: string[] = []
     args.send = async (event) => {
@@ -315,12 +301,11 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     await db.close()
   })
   it('does not charge missing final usage or retry after an ambiguous dispatch', async () => {
-    const { db, args, enable, gateway, ledger } = await provider('chat', async () =>
+    const { db, args, gateway, ledger } = await provider('chat', async () =>
       stream([{ choices: [] }], true),
     )
     args.body.stream = true
     args.send = async () => {}
-    await enable()
     await expect(gateway.run(args)).rejects.toThrow('usage')
     expect(await db.one('SELECT state,charged FROM requests')).toMatchObject({
       state: 'uncertain',
@@ -332,12 +317,11 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
   })
   it('releases rejected calls and enforces the maximum user charge on overrun', async () => {
     let reject = true
-    const { db, args, enable, gateway, ledger } = await provider('chat', async () =>
+    const { db, args, gateway, ledger } = await provider('chat', async () =>
       reject
         ? new Response(null, { status: 429 })
         : Response.json({ usage: { prompt_tokens: 75000, completion_tokens: 6500 } }),
     )
-    await enable()
     await expect(gateway.run(args)).rejects.toThrow('upstream')
     expect((await ledger.member('u')).available).toBe(6_500_000)
     reject = false

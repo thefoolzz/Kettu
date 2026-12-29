@@ -68,6 +68,9 @@ const PENDING_PERSIST_RETRY_DELAYS_MS: readonly number[] = [1_000, 5_000, 15_000
 /** Default upper bound (ms) for waiting on local persistence during shutdown. */
 export const DEFAULT_FLUSH_TIMEOUT_MS = 3_000
 
+// Only an account response without a works field can select the legacy sharing API.
+const UNCHECKED_LIMITS = { workOrigin: null, plan: null, usage: null, points: null }
+
 export interface AccountOptions {
   file: string
   api: AccountApi
@@ -244,11 +247,7 @@ export class Account {
   /** 上一次账号信息检查是否因网络/服务异常失败，用于恢复连通时自动清理头像失败缓存并重试。 */
   private lastCheckFailed = false
   /** From the last read of the account; not written down, since it changes on the service. */
-  private limits: Pick<Me, 'plan' | 'usage' | 'points' | 'wallet' | 'workOrigin'> = {
-    plan: null,
-    usage: null,
-    points: null,
-  }
+  private limits: Pick<Me, 'plan' | 'usage' | 'points' | 'wallet' | 'workOrigin'> = UNCHECKED_LIMITS
   /** Entitled cloud relay pools learned from `/api/v1/me` or `/api/v1/relay/token`. */
   private relayGroupsCache: RelayGroup[] | null = null
   /** Changes whenever the stored sign-in is replaced or forgotten, so late answers are dropped. */
@@ -844,6 +843,7 @@ export class Account {
           return
         }
         this.generation++
+        if (stored?.profile.id !== this.stored?.profile.id) this.limits = UNCHECKED_LIMITS
         this.stored = stored
         this.lastPersistedToken = stored?.token ?? null
         this.clearPendingPersist()
@@ -1788,7 +1788,7 @@ export class Account {
     this.avatarLoading = null
     this.avatarFailed = null
     this.lastCheckFailed = false
-    this.limits = { plan: null, usage: null, points: null }
+    this.limits = UNCHECKED_LIMITS
     this.relayGroupsCache = null
     this.signedOut = { reason, failure: null }
     this.options.onSignedOutReasonChanged?.(reason)
