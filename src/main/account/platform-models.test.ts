@@ -1,6 +1,32 @@
 import { expect, it } from 'vitest'
 import { PlatformModels } from './platform-models'
+import { TurnReceiptIndex } from './turn-receipts'
 import type { PlatformCatalog } from '@shared/host-control'
+
+it('confirms only fully observed request windows and ignores pre-dispatch refusals', async () => {
+  const receipts = new TurnReceiptIndex()
+  const scope = 'a'.repeat(32)
+  const id = 'R-' + 'd'.repeat(20)
+  const success = Promise.resolve(new Response(null, { headers: { 'x-request-id': id } }))
+  const lookup = (from: number, through: number) => receipts.lookup({ scope, from, through })
+  const pending = Promise.withResolvers<Response>()
+  const first = receipts.track(scope, 1, pending.promise)
+  await receipts.track(scope, 2, success)
+  expect(lookup(1, 2)).toBe('incomplete')
+  pending.resolve(new Response(null, { status: 402 }))
+  await first
+  expect(lookup(1, 2)).toEqual([id])
+
+  await receipts.track(scope, 3, Promise.resolve(new Response(null, { status: 502 })))
+  await receipts.track(scope, 4, success)
+  expect(lookup(2, 4)).toBe('incomplete')
+  expect(lookup(4, 4)).toEqual([id])
+  expect(receipts.lookup({ scope: 'b'.repeat(32), from: 1, through: 4 })).toEqual([])
+
+  for (let at = 5; at <= 4100; at++) await receipts.track(scope, at, success)
+  expect(lookup(1, 4100)).toBe('incomplete')
+  expect(lookup(4100, 4100)).toEqual([id])
+})
 
 it('recovers only complete receipts for failed tools without resending them or crossing scopes', async () => {
   const updates: PlatformCatalog[] = []
@@ -47,7 +73,8 @@ it('recovers only complete receipts for failed tools without resending them or c
           return reply()
         }
         expect(url).toBe('https://account.example/v1/tools/image')
-        const id = ids[sent++]!
+        const id = ids[sent++]
+        if (!id) throw new TypeError('Disconnected before response headers')
         return Response.json(
           { error: 'upstream' },
           { status: 502, headers: { 'x-request-id': id } },
@@ -110,6 +137,20 @@ it('recovers only complete receipts for failed tools without resending them or c
     expect(lookups).toEqual([{ ids }])
     expect(sent).toBe(2)
     await checked.promise
+
+    // A lost response can hide a third charge even when all known ids match.
+    reply = () => Response.json({ calls })
+    lookups.length = 0
+    const lost = await post('/v1/tools/image', state.image!.token, { prompt: 'lost' })
+    expect(lost.status).toBe(502)
+    const incomplete = await post('/v1/receipts', state.receipts!, {
+      scope,
+      from,
+      through: Date.now(),
+    })
+    expect(incomplete.status).toBe(502)
+    expect(lookups).toEqual([])
+    expect(sent).toBe(3)
   } finally {
     await platform.connect(null)
   }

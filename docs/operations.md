@@ -357,6 +357,8 @@ The desktop accepts a total only when every recorded ID appears exactly once and
 IDs appear. After a brief disconnect, a temporary gateway error or a valid but incomplete
 set of receipts, it checks the same IDs once more after 500 ms. This lookup never resends
 a model or tool request. If the set is still incomplete, the total stays unconfirmed.
+The same applies when a call loses its response before the request ID arrives or the
+listener has already discarded part of the turn's history.
 
 If the gateway returns HTTP 502 after reserving funds, use its `X-Request-Id` to check the
 receipt before retrying. A `released` receipt returns the hold to the wallet. An `uncertain`

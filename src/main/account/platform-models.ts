@@ -361,8 +361,8 @@ class ModelSession {
         return res.writeHead(413).end()
       chunks.push(chunk)
     }
-    const relay = (response: Response) => {
-      this.receipts.record(headers[RECEIPT_HEADER], response.headers.get('x-request-id'), started)
+    const relay = async (pending: Promise<Response>) => {
+      const response = await this.receipts.track(headers[RECEIPT_HEADER], started, pending)
       return this.relay(response, res, signal)
     }
     const id = headers['idempotency-key']
@@ -373,7 +373,7 @@ class ModelSession {
       if (!model?.capabilities.edits || this.catalog !== catalog) return res.writeHead(409).end()
       if (!bytes) return res.writeHead(400).end()
       return relay(
-        await this.gateway(
+        this.gateway(
           path,
           signal,
           Buffer.concat(chunks),
@@ -385,14 +385,7 @@ class ModelSession {
     }
     if (audioVersion) {
       if (this.catalog !== catalog || !bytes) return res.writeHead(409).end()
-      const response = await this.gateway(
-        path,
-        signal,
-        Buffer.concat(chunks),
-        undefined,
-        audioVersion,
-      )
-      return relay(response)
+      return relay(this.gateway(path, signal, Buffer.concat(chunks), undefined, audioVersion))
     }
     let body
     try {
@@ -403,6 +396,7 @@ class ModelSession {
     if (receipts) {
       const ids = this.receipts.lookup(body)
       if (!ids) return res.writeHead(400).end()
+      if (ids === 'incomplete') return res.writeHead(502).end()
       if (!ids.length) return res.writeHead(204).end()
       const result = await this.lookupReceipts(ids, signal)
       res.writeHead(result.status, {
@@ -420,14 +414,15 @@ class ModelSession {
       if (!selected || this.catalog !== catalog) return res.writeHead(409).end()
       if (!body || typeof body !== 'object' || Array.isArray(body)) return res.writeHead(400).end()
       body.model = selected.id
-      const response = await this.gateway(
-        path,
-        signal,
-        JSON.stringify(body),
-        typeof id === 'string' ? id : randomUUID(),
-        selected.version,
+      return relay(
+        this.gateway(
+          path,
+          signal,
+          JSON.stringify(body),
+          typeof id === 'string' ? id : randomUUID(),
+          selected.version,
+        ),
       )
-      return relay(response)
     }
     const model = catalog.models.find((m) => m.protocol === protocol && m.id === body?.model)
     if (!model || this.catalog !== catalog) return res.writeHead(409).end()
@@ -445,13 +440,14 @@ class ModelSession {
       protocol === 'responses' && model.id === 'gpt-6.3-astra' && headers[RECEIPT_HEADER]
         ? shortGreeting(body)
         : body
-    const response = await this.gateway(
-      path.split('?')[0]!,
-      signal,
-      JSON.stringify(payload),
-      typeof id === 'string' ? id : undefined,
+    return relay(
+      this.gateway(
+        path.split('?')[0]!,
+        signal,
+        JSON.stringify(payload),
+        typeof id === 'string' ? id : undefined,
+      ),
     )
-    return relay(response)
   }
 
   private async lookupReceipts(ids: string[], signal: AbortSignal) {
