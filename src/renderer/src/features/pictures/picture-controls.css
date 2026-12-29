@@ -1,5 +1,6 @@
 .avs-dock.picture-panel {
   --picture-gap: calc(2 * var(--spacing));
+  position: relative;
   flex-direction: column;
   align-items: stretch;
   gap: var(--picture-gap);
@@ -91,5 +92,79 @@
   }
   .picture-panel .picture-action span {
     display: inline;
+  }
+}
+
+.picture-plane {
+  --area-unscale: calc(var(--unscale, 1) * var(--picture-unscale, 1));
+  width: calc(100% / var(--area-unscale));
+  height: calc(100% / var(--area-unscale));
+  transform: scale(var(--area-unscale));
+}
+
+.picture-box {
+  container-type: size;
+  box-shadow:
+    0 0 0 var(--hairline) var(--media-control),
+    inset 0 0 0 var(--hairline) var(--media-control-ink);
+}
+
+.picture-quick.avs-dock {
+  height: auto;
+  padding: var(--spacing);
+}
+
+[data-painting] + .picture-plane,
+[data-adjusting] + .picture-plane .picture-quick,
+[data-adjusting] + .picture-plane .picture-grip {
+  visibility: hidden;
+  opacity: 0;
+}
+
+@container (width < 1.5rem) or (height < 1.5rem) {
+  .picture-grip:not([data-area-corner='se']) {
+    display: none;
+  }
+}
+
+.picture-strip {
+  --picture-step: round(17 * var(--spacing), 1px);
+  width: max(var(--picture-step), round(down, 100%, var(--picture-step)));
+  max-width: 100%;
+  scrollbar-width: none;
+}
+.picture-revision {
+  width: var(--picture-step);
+}
+
+/* Keep the filmstrip under the pointer as the title gives way to the comparison controls. */
+.picture-compare {
+  min-height: calc(var(--control-height) + var(--spacing) / 2);
+}
+.picture-chat {
+  min-height: calc(var(--picture-gap) + var(--control-height) + var(--hairline));
+  flex-wrap: nowrap;
+}
+.picture-chat:has(.picture-hint) {
+  display: none;
+}
+[data-picture-versions][data-multiple] ~ .picture-chat:has(.picture-hint) {
+  display: flex;
+}
+.picture-chat .picture-results {
+  min-width: 0;
+  scrollbar-width: none;
+}
+.picture-chat .picture-results > * {
+  width: var(--control-height);
+  height: var(--control-height);
+}
+.picture-chat > span {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+@container (width < 23rem) {
+  .picture-panel .picture-resolution {
+    display: none;
   }
 }

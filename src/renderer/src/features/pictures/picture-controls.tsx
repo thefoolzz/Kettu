@@ -30,7 +30,8 @@ export function PicturePanel({
       onMouseDown={
         focus
           ? (e) => {
-              if ((e.target as Element).closest('button')) {
+              const target = e.target as Element
+              if (target.closest('button') && !target.closest('[data-picture-versions]')) {
                 e.preventDefault()
                 focus()
               }

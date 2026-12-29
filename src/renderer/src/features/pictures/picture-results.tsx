@@ -132,12 +132,14 @@ export function PictureResults({
   request,
   targets,
   current,
+  compact,
   choose,
   disabled,
 }: {
   request: ViewerRequest
   targets: ViewerItem[]
   current: ViewerItem
+  compact?: boolean
   choose: (items: ViewerItem[], query?: PictureQuery) => void
   disabled: boolean
 }) {
@@ -159,6 +161,12 @@ export function PictureResults({
   const together =
     paired && targets.length > 1 && targets.every((target) => queries?.get(target.key) === match)
   const aligned = paired ? [results[order.indexOf(current.key)]!] : results
+  if (!aligned.length && compact && !match)
+    return (
+      <span className="picture-hint px-1 text-hint text-secondary">
+        {t('pictures.compareHint')}
+      </span>
+    )
   if (!aligned.length)
     return (
       <span className="px-2 text-meta text-muted-foreground">
@@ -170,7 +178,7 @@ export function PictureResults({
       <span className="px-2 text-meta text-muted-foreground">
         {t(match ? 'pictures.resultMatch' : 'pictures.pickResult')}
       </span>
-      <div className="flex max-w-full items-center gap-0.5 overflow-x-auto">
+      <div className="picture-results flex max-w-full items-center gap-0.5 overflow-x-auto">
         {aligned.map((item, index) => (
           <Result
             key={item.key}

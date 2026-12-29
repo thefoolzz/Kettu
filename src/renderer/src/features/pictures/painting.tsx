@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AreaOverlay, type AreaActions } from './area-overlay'
+import { moveBox, reframeArea, resized, type Handle } from './area-geometry'
 import { cn } from '@renderer/lib/utils'
 import type { NoteColor } from '@shared/canvas-doc'
 import {
@@ -7,6 +9,7 @@ import {
   inkLayer,
   maskLayer,
   tint,
+  type Crop,
   type Drawing,
   type MaskStep,
   type Operation,
@@ -64,6 +67,7 @@ export interface Brush {
 
 export function Painting({
   drawing,
+  area,
   hideMask,
   brush,
   width,
@@ -72,6 +76,7 @@ export function Painting({
   onStart,
 }: {
   drawing: Drawing
+  area?: { box: Crop; actions: AreaActions }
   hideMask: boolean
   brush: Brush | null
   width: number
@@ -81,12 +86,12 @@ export function Painting({
 }) {
   const { t } = useTranslation('artifacts')
   const canvas = useRef<HTMLCanvasElement>(null)
-  const live = useRef<{
-    pointer: number
-    stroke: Stroke
-    op: Operation | null
-    box: DOMRect
-  } | null>(null)
+  const outline = useRef<HTMLDivElement>(null)
+  type Drag = { pointer: number; box: DOMRect } & (
+    | { kind: 'stroke'; stroke: Stroke; op: Operation | null }
+    | { kind: 'adjust'; handle: Handle | 'move'; from: Crop; origin: Point; next: Crop }
+  )
+  const live = useRef<Drag | null>(null)
   const ring = useRef<HTMLSpanElement>(null)
   const pending = useRef(0)
   const scale = Math.min(1, PREVIEW_EDGE / Math.max(width, height))
@@ -116,13 +121,18 @@ export function Painting({
     },
     [w, h, scale, hideMask],
   )
+  const finish = useCallback(() => {
+    cancelAnimationFrame(pending.current)
+    pending.current = 0
+    live.current = null
+    canvas.current?.removeAttribute('data-adjusting')
+    canvas.current?.removeAttribute('data-painting')
+    if (outline.current) outline.current.style.transform = ''
+  }, [])
+  useEffect(() => finish, [finish])
   useEffect(() => {
-    draw(drawing)
-    return () => {
-      cancelAnimationFrame(pending.current)
-      pending.current = 0
-      live.current = null
-    }
+    // Pressing the image blurs the instruction field. Saving its text must not cancel the drag.
+    if (!live.current) draw(drawing)
   }, [drawing, draw])
   // A tap should not replace a carefully drawn selection with a zero-area shape.
   const valid = (stroke: Stroke, box: DOMRect) => {
@@ -139,67 +149,140 @@ export function Painting({
     x: Math.max(0, Math.min(width, ((event.clientX - box.left) * width) / box.width)),
     y: Math.max(0, Math.min(height, ((event.clientY - box.top) * height) / box.height)),
   })
+  const movable = brush?.op === 'new'
+  const first = drawing.regions[drawing.active]!.steps
+  const oval =
+    first.length === 1 && first[0]?.op !== 'invert' && first[0]?.stroke.shape === 'ellipse'
+  const round = brush?.shape === 'brush' || brush?.shape === 'eraser'
+
+  const start = (event: PointerEvent, handle?: Handle | 'move') => {
+    const el = canvas.current
+    if (!el || !brush || event.button !== 0 || live.current) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (onStart) onStart()
+    else el.focus({ preventScroll: true })
+    const box = el.getBoundingClientRect()
+    const pointer = event.pointerId
+    el.setPointerCapture(pointer)
+    if (handle && area && !event.altKey && (handle !== 'move' || !event.shiftKey)) {
+      el.setAttribute('data-adjusting', '')
+      live.current = {
+        kind: 'adjust',
+        pointer,
+        box,
+        handle,
+        from: area.box,
+        next: area.box,
+        origin: point(event, box),
+      }
+    } else {
+      el.setAttribute('data-painting', '')
+      const color = getComputedStyle(el).getPropertyValue(`--note-${brush.color}`)
+      live.current = {
+        kind: 'stroke',
+        pointer,
+        box,
+        op: !brush.op
+          ? null
+          : event.altKey && first.length
+            ? 'subtract'
+            : event.shiftKey
+              ? 'add'
+              : brush.op,
+        stroke: {
+          shape: brush.shape,
+          points: [point(event, box)],
+          width: (brush.width * width) / box.width,
+          color,
+        },
+      }
+    }
+  }
+
+  const preview = (active: Drag) => {
+    if (active.kind === 'stroke') {
+      return valid(active.stroke, active.box)
+        ? addStroke(drawing, active.stroke, active.op)
+        : drawing
+    }
+    return reframeArea(drawing, active.from, active.next)
+  }
   const move = (event: PointerEvent, done = false) => {
     const active = live.current
     if (!active || active.pointer !== event.pointerId) return
-    const { stroke, op, box } = active
+    const { box } = active
     const p = point(event, box)
-    if (stroke.shape === 'rect' || stroke.shape === 'ellipse' || stroke.shape === 'arrow')
-      stroke.points[1] = p
-    else stroke.points.push(p)
+    if (active.kind === 'adjust') {
+      const { origin, from, handle } = active
+      const delta = { x: Math.round(p.x - origin.x), y: Math.round(p.y - origin.y) }
+      active.next =
+        handle === 'move'
+          ? moveBox(from, delta, width, height)
+          : !delta.x && !delta.y
+            ? from
+            : resized(
+                from,
+                handle,
+                delta,
+                width,
+                height,
+                event.shiftKey ? from.width / from.height : null,
+              )
+    } else {
+      const { stroke } = active
+      if (stroke.shape === 'rect' || stroke.shape === 'ellipse' || stroke.shape === 'arrow')
+        stroke.points[1] = p
+      else stroke.points.push(p)
+    }
     if (done) {
-      cancelAnimationFrame(pending.current)
-      pending.current = 0
-      live.current = null
-      if (valid(stroke, box)) commit(addStroke(drawing, stroke, op))
+      finish()
+      const next = preview(active)
+      if (next !== drawing) commit(next)
       else draw(drawing)
     } else if (!pending.current) {
       pending.current = requestAnimationFrame(() => {
         pending.current = 0
-        draw(valid(stroke, box) ? addStroke(drawing, stroke, op) : drawing)
+        if (active.kind === 'adjust' && outline.current) {
+          const { from, next } = active
+          const x = ((next.x - from.x) * box.width) / width
+          const y = ((next.y - from.y) * box.height) / height
+          outline.current.style.transform = `translate(${x}px,${y}px) scale(${next.width / from.width},${next.height / from.height})`
+        }
+        draw(preview(active))
       })
     }
   }
-  const round = brush?.shape === 'brush' || brush?.shape === 'eraser'
+  const cancel = useCallback(() => {
+    if (!live.current) return
+    finish()
+    draw(drawing)
+  }, [finish, draw, drawing])
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (!live.current || event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      cancel()
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => window.removeEventListener('keydown', escape, true)
+  }, [cancel])
   return (
     <>
       <canvas
         ref={canvas}
         width={w}
         height={h}
+        tabIndex={-1}
         className={cn(
-          'absolute inset-0 size-full touch-none',
+          'absolute inset-0 size-full touch-none outline-none',
           brush && 'pointer-events-auto cursor-crosshair',
         )}
         aria-label={t('pictures.mark')}
-        onPointerDown={(event) => {
-          if (!brush || event.button !== 0 || live.current) return
-          event.preventDefault()
-          onStart?.()
-          const el = event.currentTarget
-          const box = el.getBoundingClientRect()
-          el.setPointerCapture(event.pointerId)
-          const color = getComputedStyle(el).getPropertyValue(`--note-${brush.color}`)
-          live.current = {
-            pointer: event.pointerId,
-            box,
-            op: !brush.op
-              ? null
-              : event.altKey && drawing.regions[drawing.active]?.steps.length
-                ? 'subtract'
-                : event.shiftKey
-                  ? 'add'
-                  : brush.op,
-            stroke: {
-              shape: brush.shape,
-              points: [point(event, box)],
-              width: (brush.width * width) / box.width,
-              color,
-            },
-          }
-        }}
+        onPointerDown={(event) => start(event)}
         onPointerMove={(event) => {
-          if (round && ring.current) {
+          if (round && ring.current && live.current?.kind !== 'adjust') {
             const box = live.current?.box ?? event.currentTarget.getBoundingClientRect()
             const p = point(event, box)
             ring.current.hidden = false
@@ -211,13 +294,20 @@ export function Painting({
           if (ring.current) ring.current.hidden = true
         }}
         onPointerUp={(event) => move(event, true)}
-        onPointerCancel={() => {
-          cancelAnimationFrame(pending.current)
-          pending.current = 0
-          live.current = null
-          draw(drawing)
-        }}
+        onLostPointerCapture={cancel}
+        onPointerCancel={cancel}
       />
+      {area && brush && !hideMask && (
+        <AreaOverlay
+          {...area}
+          width={width}
+          height={height}
+          movable={movable}
+          oval={oval}
+          start={start}
+          outline={outline}
+        />
+      )}
       {round && (
         <span
           ref={ring}

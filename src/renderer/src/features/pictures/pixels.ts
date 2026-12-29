@@ -12,6 +12,8 @@ export interface Stroke {
   points: Point[]
   color: string
   width: number
+  /** A resized mask stroke can have an elliptical tip. */
+  height?: number
 }
 export type MaskStep = { op: Operation; stroke: Stroke } | { op: 'invert' }
 export interface Region {
@@ -65,6 +67,11 @@ function paint(c: Context, stroke: Stroke, mask: boolean) {
     b = points.at(-1)!
   const dx = b.x - a.x,
     dy = b.y - a.y
+  const stretch = stroke.height === undefined ? 1 : stroke.height / width
+  if (stretch !== 1) {
+    c.save()
+    c.scale(1, stretch)
+  }
   c.lineWidth = width
   c.lineJoin = 'round'
   c.lineCap = 'round'
@@ -83,12 +90,13 @@ function paint(c: Context, stroke: Stroke, mask: boolean) {
       c.lineTo(b.x - length * Math.cos(angle + turn), b.y - length * Math.sin(angle + turn))
     }
   } else {
-    c.moveTo(a.x, a.y)
-    for (const p of points) c.lineTo(p.x, p.y)
+    c.moveTo(a.x, a.y / stretch)
+    for (const p of points) c.lineTo(p.x, p.y / stretch)
     if (shape === 'lasso') c.closePath()
   }
   if (mask && shape !== 'brush') c.fill('evenodd')
   else c.stroke()
+  if (stretch !== 1) c.restore()
 }
 
 // The mask is alpha only. Subtraction and inversion never change the original pixels or the ink.

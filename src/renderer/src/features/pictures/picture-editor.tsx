@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AiMagicIcon,
@@ -17,6 +17,7 @@ import {
   Undo02Icon,
 } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
+import { iconSize } from '@shared/raster-image'
 import { pictureHistory } from '@shared/artifact-pictures'
 import type { NoteColor } from '@shared/canvas-doc'
 import { Button } from '@renderer/components/ui/button'
@@ -25,6 +26,7 @@ import { Input } from '@renderer/components/ui/input'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import type { ViewerItem } from '@renderer/features/session/media/viewer-items'
 import { PaneIcon, PanelButton } from '@renderer/features/shell/panel-button'
+import { cn } from '@renderer/lib/utils'
 import { host, errorMessage } from '@renderer/lib/host'
 import { isMac, isMod, formatShortcut } from '@renderer/lib/platform'
 import {
@@ -38,10 +40,12 @@ import { useViewerStore } from '@renderer/stores/viewer'
 import { useDockWidth } from '@renderer/features/artifacts/viewer-shell-context'
 import { modeIcons } from './picture-modes'
 import { createSet, readItem, selectPictures, focusPictureChat } from './picture-actions'
-import { CompareControls, Comparison, History } from './comparison'
+import { CompareControls, Comparison } from './comparison'
+import { History } from './picture-history'
 import { Lighting } from './lighting'
 import { Backdrop } from './backdrop'
 import { PictureResults } from './picture-results'
+import { areaBox, moveBox, reframeArea } from './area-geometry'
 import { AreaPreview, Painting } from './painting'
 import { CropLayer, CropTools } from './framing'
 import { centerCrop, oriented, type Framing } from './picture-geometry'
@@ -136,6 +140,14 @@ export default function PictureEditor({
   const many = targets.length > 1
   const selecting = mode === 'select'
   const hasArea = !!region.steps.length
+  const instruction = useRef<HTMLInputElement>(null)
+  const box = useMemo(
+    () =>
+      selecting && !hiddenMask && overlay
+        ? areaBox(region.steps, overlay.clientWidth, overlay.clientHeight)
+        : null,
+    [selecting, hiddenMask, overlay, region.steps],
+  )
   const op = !hasArea && operation === 'subtract' ? (select === 'brush' ? 'add' : 'new') : operation
   function chooseShape(shape: Shape) {
     if (shape !== 'rect' && shape !== 'ellipse' && shape !== 'brush' && shape !== 'lasso') return
@@ -245,6 +257,17 @@ export default function PictureEditor({
       )
         return
       const k = event.key.toLowerCase()
+      if (overlay?.querySelector('[data-adjusting], [data-painting]')) {
+        // The canvas owns Escape. Other editing shortcuts cannot change a drag in progress.
+        if (
+          k !== 'escape' &&
+          (isMod(event) || k.startsWith('arrow') || k === 'delete' || k === 'backspace')
+        ) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
+        return
+      }
       if (k === 'escape' && (board || candidate)) {
         if (!busy) {
           if (candidate) dismiss()
@@ -259,6 +282,28 @@ export default function PictureEditor({
         select === 'brush'
       ) {
         setBrushSize((size) => Math.max(1, Math.min(96, size + (k === '[' ? -4 : 4))))
+      } else if (
+        box &&
+        overlay &&
+        !candidate &&
+        !busy &&
+        !pan &&
+        !board?.spaceHeld &&
+        k.startsWith('arrow') &&
+        !isMod(event) &&
+        !target.closest('input,[role=slider],[data-slot=toggle-group],[data-picture-versions]')
+      ) {
+        const step = event.shiftKey ? 10 : 1
+        const delta = {
+          x: step * (Number(k === 'arrowright') - Number(k === 'arrowleft')),
+          y: step * (Number(k === 'arrowdown') - Number(k === 'arrowup')),
+        }
+        const next = reframeArea(
+          now,
+          box,
+          moveBox(box, delta, overlay.clientWidth, overlay.clientHeight),
+        )
+        if (next !== now) commit(next)
       } else if (board && (k === 'delete' || k === 'backspace')) {
         if (!event.repeat && selecting && !busy && !candidate) clearArea()
       } else if (
@@ -288,7 +333,9 @@ export default function PictureEditor({
         board &&
         many &&
         (k === 'arrowleft' || k === 'arrowright') &&
-        !target.closest('input, [role=slider], [data-slot=toggle-group]') &&
+        !target.closest(
+          'input, [role=slider], [data-slot=toggle-group], [data-picture-versions]',
+        ) &&
         !isMod(event)
       ) {
         if (!busy) step(neighbor(k === 'arrowleft' ? -1 : 1))
@@ -321,7 +368,8 @@ export default function PictureEditor({
   function preview(load: () => Promise<ArrayBuffer>, label: string, revision?: number) {
     run(async () => {
       const png = await load()
-      setSplit(mode === 'history' || mode === 'relight' || mode === 'keyOut' ? 50 : 0)
+      if (revision === undefined || candidate?.revision === undefined)
+        setSplit(mode === 'history' || mode === 'relight' || mode === 'keyOut' ? 50 : 0)
       setCandidates((map) => new Map(map).set(key, { png, label, revision }))
     })
   }
@@ -354,7 +402,8 @@ export default function PictureEditor({
     if (next >= 0) onStep(next)
     setError('')
     setSplit(remaining.size ? 50 : 0)
-    board?.stage.current?.focus({ preventScroll: true })
+    if (!document.activeElement?.closest('[data-picture-versions]'))
+      board?.stage.current?.focus({ preventScroll: true })
   }
   function cutout() {
     run(async () => {
@@ -497,6 +546,7 @@ export default function PictureEditor({
       : text.trim() || t('pictures.replacePrompt')
     toChat(prompt, true, text)
   }
+  const erase = () => toChat(t('pictures.erasePrompt'), true, '')
   const undoButtons = (
     <>
       <PanelButton
@@ -522,20 +572,41 @@ export default function PictureEditor({
       <PaneIcon icon={Cancel01Icon} />
     </PanelButton>
   )
-  const header = board && !candidate && (!selecting || many) && (
-    <PictureRow className="flex-nowrap pl-1">
-      <PaneIcon icon={modeIcons[mode]} />
-      <span className="shrink-0 text-ui font-medium">{t(`pictures.${mode}`)}</span>
-      <span
-        className="ml-1 min-w-0 flex-1 truncate text-hint text-muted-foreground"
-        title={item.name ?? undefined}
-      >
-        {mode === 'relight'
-          ? t('pictures.placeLightHint')
-          : mode === 'crop'
-            ? t('pictures.cropHint')
-            : item.name}
-      </span>
+  const comparing = mode === 'history' && !!frame
+  const revision = candidate?.revision !== undefined
+  const dimensions =
+    comparing && candidate ? iconSize(new Uint8Array(candidate.png), 'image/png') : null
+  const compareControls = <CompareControls split={split} change={setSplit} revision={revision} />
+  const header = board && (!candidate || comparing) && (!selecting || many) && (
+    <PictureRow className={cn('flex-nowrap', comparing ? 'picture-compare' : 'pl-1')}>
+      {revision ? (
+        <div className="min-w-0 flex-1">{compareControls}</div>
+      ) : (
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <PaneIcon icon={modeIcons[mode]} />
+          <span className="shrink-0 text-ui font-medium">{t(`pictures.${mode}`)}</span>
+          <span
+            className="ml-1 min-w-0 truncate text-hint text-muted-foreground"
+            title={item.name ?? undefined}
+          >
+            {candidate
+              ? queue
+                ? t('pictures.pending', { count: candidates.size })
+                : candidate.label
+              : mode === 'relight'
+                ? t('pictures.placeLightHint')
+                : mode === 'crop'
+                  ? t('pictures.cropHint')
+                  : item.name}
+          </span>
+        </div>
+      )}
+      {comparing && !many && (dimensions || overlay) && (
+        <span className="picture-resolution shrink-0 px-1 text-hint text-secondary tabular">
+          {dimensions?.width ?? overlay?.clientWidth} ×{' '}
+          {dimensions?.height ?? overlay?.clientHeight} px
+        </span>
+      )}
       {pager}
       {cropping && undoButtons}
       {close}
@@ -548,6 +619,16 @@ export default function PictureEditor({
       focus={board ? () => board.stage.current?.focus({ preventScroll: true }) : undefined}
     >
       {header}
+      {mode === 'history' && frame && (
+        <History
+          key={key + frame.version}
+          source={frame}
+          selected={candidate ? (candidate.revision ?? -1) : undefined}
+          preview={preview}
+          reset={dismiss}
+          disabled={!enabled || candidates.size > 1}
+        />
+      )}
       {local && (
         <div hidden={!!candidate} className="flex w-full min-w-0 flex-col gap-2">
           {mode === 'relight' ? (
@@ -562,17 +643,15 @@ export default function PictureEditor({
       )}
       {candidate ? (
         <>
-          <PictureRow>
-            {pager}
-            <span className="min-w-0 truncate px-2 text-meta font-medium tabular">
-              {queue ? t('pictures.pending', { count: candidates.size }) : candidate.label}
-            </span>
-          </PictureRow>
-          <CompareControls
-            split={split}
-            change={setSplit}
-            revision={candidate.revision !== undefined}
-          />
+          {(!comparing || !board) && (
+            <PictureRow>
+              {pager}
+              <span className="min-w-0 truncate px-2 text-meta font-medium tabular">
+                {queue ? t('pictures.pending', { count: candidates.size }) : candidate.label}
+              </span>
+            </PictureRow>
+          )}
+          {(!revision || !board) && compareControls}
           {(candidate.changed || candidate.misaligned) && (
             <span role="status" className="px-2 text-meta text-secondary">
               {t(candidate.misaligned ? 'pictures.resultSize' : 'pictures.resultChanged')}
@@ -757,7 +836,7 @@ export default function PictureEditor({
                           className="picture-action"
                           label={t('pictures.erase')}
                           disabled={!enabled || !hasArea}
-                          onClick={() => toChat(t('pictures.erasePrompt'), true, '')}
+                          onClick={erase}
                         >
                           <PaneIcon icon={EraserAutoIcon} />
                           <span aria-hidden>{t('pictures.eraseShort')}</span>
@@ -808,6 +887,7 @@ export default function PictureEditor({
                   ) : (
                     request.sessionId && (
                       <Input
+                        ref={instruction}
                         key={key + ':' + now.active + ':' + region.text}
                         className="h-control min-w-0 flex-1 text-ui"
                         disabled={!enabled}
@@ -867,75 +947,68 @@ export default function PictureEditor({
           )}
         </>
       )}
-      {mode === 'history' && (
-        <PictureRow>
-          {frame && (
-            <History
-              key={key + frame.version}
-              source={frame}
-              selected={candidate ? (candidate.revision ?? -1) : undefined}
-              preview={preview}
-              reset={dismiss}
+      {mode === 'history' && !revision && (request.sessionId || (board && frame)) && (
+        <PictureRow className={board && frame ? 'picture-panel__footer picture-chat' : undefined}>
+          {request.sessionId ? (
+            <PictureResults
+              request={request}
+              targets={targets}
+              current={item}
+              compact={!!board && !!frame}
               disabled={!enabled || candidates.size > 1}
-            />
-          )}
-          {request.sessionId && (
-            <PictureRow>
-              <PictureResults
-                request={request}
-                targets={targets}
-                current={item}
-                disabled={!enabled || candidates.size > 1}
-                choose={(results, query) =>
-                  run(async () => {
-                    const proposed = new Map<string, Candidate>()
-                    for (const [index, result] of results.entries()) {
-                      const target = results.length === 1 ? item : targets[index]!
-                      const file = await readItem(request, result)
-                      const requestedVersion = query?.versions.get(target.key)
-                      const source = target.source
-                      let changed = false
-                      if (
-                        source.kind === 'picture' &&
-                        requestedVersion !== undefined &&
-                        source.version > requestedVersion
-                      ) {
-                        const { id, version, frame } = source
-                        const { bytes } = await host('artifacts.file', {
-                          id,
-                          version,
-                          path: `picture-${frame}.html`,
-                        })
-                        const [last] = pictureHistory(new TextDecoder().decode(bytes), version + 1)
-                        changed = !last || last > requestedVersion
-                      }
-                      const masks = query?.masks?.get(target.key)
-                      const clipped =
-                        masks && source.kind === 'picture' && requestedVersion !== undefined
-                          ? await selectedResult(
-                              await readItem(request, {
-                                ...target,
-                                source: { ...source, version: requestedVersion },
-                              }),
-                              file,
-                              masks,
-                            )
-                          : undefined
-                      proposed.set(target.key, {
-                        png: clipped ?? (await raster(file)),
-                        label: t(clipped ? 'pictures.selectedResult' : 'pictures.results'),
-                        misaligned: clipped === null,
-                        newImage: query?.output === 'new' || clipped === null,
-                        changed,
-                        requestedVersion,
+              choose={(results, query) =>
+                run(async () => {
+                  const proposed = new Map<string, Candidate>()
+                  for (const [index, result] of results.entries()) {
+                    const target = results.length === 1 ? item : targets[index]!
+                    const file = await readItem(request, result)
+                    const requestedVersion = query?.versions.get(target.key)
+                    const source = target.source
+                    let changed = false
+                    if (
+                      source.kind === 'picture' &&
+                      requestedVersion !== undefined &&
+                      source.version > requestedVersion
+                    ) {
+                      const { id, version, frame } = source
+                      const { bytes } = await host('artifacts.file', {
+                        id,
+                        version,
+                        path: `picture-${frame}.html`,
                       })
+                      const [last] = pictureHistory(new TextDecoder().decode(bytes), version + 1)
+                      changed = !last || last > requestedVersion
                     }
-                    setSplit(50)
-                    setCandidates(proposed)
-                  })
-                }
-              />
-            </PictureRow>
+                    const masks = query?.masks?.get(target.key)
+                    const clipped =
+                      masks && source.kind === 'picture' && requestedVersion !== undefined
+                        ? await selectedResult(
+                            await readItem(request, {
+                              ...target,
+                              source: { ...source, version: requestedVersion },
+                            }),
+                            file,
+                            masks,
+                          )
+                        : undefined
+                    proposed.set(target.key, {
+                      png: clipped ?? (await raster(file)),
+                      label: t(clipped ? 'pictures.selectedResult' : 'pictures.results'),
+                      misaligned: clipped === null,
+                      newImage: query?.output === 'new' || clipped === null,
+                      changed,
+                      requestedVersion,
+                    })
+                  }
+                  setSplit(50)
+                  setCandidates(proposed)
+                })
+              }
+            />
+          ) : (
+            <span className="picture-hint px-1 text-hint text-secondary">
+              {t('pictures.compareHint')}
+            </span>
           )}
         </PictureRow>
       )}
@@ -968,7 +1041,7 @@ export default function PictureEditor({
           </Button>
         </PictureRow>
       )}
-      {busy && <Skeleton className="h-1 w-full" />}
+      {busy && <Skeleton className="absolute inset-x-2 bottom-0.5 h-0.5" />}
       {error && (
         <span role="alert" className="max-w-lg px-2 text-meta break-words text-danger">
           {error}
@@ -1002,6 +1075,23 @@ export default function PictureEditor({
               key={key}
               onStart={
                 board ? () => board.stage.current?.focus({ preventScroll: true }) : undefined
+              }
+              area={
+                box
+                  ? {
+                      box,
+                      actions: {
+                        describe: request.sessionId
+                          ? () => instruction.current?.focus()
+                          : undefined,
+                        cutout: board ? cutout : undefined,
+                        erase: board && request.sessionId && !hasSeveralAreas ? erase : undefined,
+                        clear: clearArea,
+                        adjust: () => setOperation('new'),
+                        multiple: hasSeveralAreas,
+                      },
+                    }
+                  : undefined
               }
               drawing={now}
               hideMask={selecting && hiddenMask}

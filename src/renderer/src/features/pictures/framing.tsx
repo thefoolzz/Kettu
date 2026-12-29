@@ -13,39 +13,9 @@ import {
 import { PaneIcon, PanelButton } from '@renderer/features/shell/panel-button'
 import { oriented, transformCrop, centerCrop, type Framing } from './picture-geometry'
 
-const corners = ['nw', 'ne', 'se', 'sw'] as const
-const handles = ['n', 's', 'e', 'w', ...corners] as const
-type Handle = (typeof handles)[number]
-const clamp = (n: number, max: number) => Math.max(0, Math.min(max, Math.round(n)))
+import { corners, handles, resized, type Handle } from './area-geometry'
 
-// The pointer can land anywhere in a handle. Measure from the press so the edge never jumps.
-function resized(
-  start: Crop,
-  handle: Handle,
-  delta: Point,
-  width: number,
-  height: number,
-  ratio: number | null,
-): Crop {
-  const west = handle.includes('w')
-  const north = handle.includes('n')
-  const right = start.x + start.width
-  const bottom = start.y + start.height
-  const maxWidth = west ? right : width - start.x
-  const maxHeight = north ? bottom : height - start.y
-  const dx = (west ? -1 : 1) * delta.x
-  const dy = (north ? -1 : 1) * delta.y
-  let w = handle === 'n' || handle === 's' ? start.width : start.width + dx
-  let h = handle === 'e' || handle === 'w' ? start.height : start.height + dy
-  if (ratio) {
-    // Project the drag onto the locked diagonal, even for a purely horizontal drag.
-    h = Math.min(maxHeight, maxWidth / ratio, (w * ratio + h) / (1 + ratio * ratio))
-    w = h * ratio
-  }
-  w = Math.max(1, clamp(w, maxWidth))
-  h = Math.max(1, clamp(h, maxHeight))
-  return { x: west ? right - w : start.x, y: north ? bottom - h : start.y, width: w, height: h }
-}
+const clamp = (n: number, max: number) => Math.max(0, Math.min(max, Math.round(n)))
 
 // Move inside the box, resize with a handle or start a fresh crop in the shade.
 export function CropLayer({

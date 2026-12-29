@@ -128,6 +128,7 @@ export function usePictureZoom<T extends HTMLElement = HTMLImageElement>({
     if (!el) return
     const { x, y, z } = camera.current
     el.style.transform = `translate(${x}px, ${y}px) scale(${z})`
+    el.style.setProperty('--picture-unscale', String(1 / z))
     el.style.imageRendering = z >= PIXELATED_FROM ? 'pixelated' : ''
     el.style.willChange = 'transform'
     if (edge) el.style.boxShadow = `0 0 0 calc(var(--hairline) / ${z}) var(--border-default)`
@@ -286,7 +287,12 @@ export function usePictureZoom<T extends HTMLElement = HTMLImageElement>({
     }
     let press: { x: number; y: number; camera: Camera; moved: boolean; onPicture: boolean } | null
     const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0 || disabled || event.target instanceof HTMLCanvasElement) return
+      if (
+        event.button !== 0 ||
+        disabled ||
+        (event.target instanceof Element && event.target.closest('[data-item]'))
+      )
+        return
       const onPicture = overPicture(event.clientX, event.clientY)
       press = {
         x: event.clientX,
@@ -322,7 +328,7 @@ export function usePictureZoom<T extends HTMLElement = HTMLImageElement>({
     const onDoubleClick = (event: MouseEvent) => {
       if (
         disabled ||
-        event.target instanceof HTMLCanvasElement ||
+        (event.target instanceof Element && event.target.closest('[data-item]')) ||
         !overPicture(event.clientX, event.clientY)
       )
         return
