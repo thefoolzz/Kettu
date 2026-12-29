@@ -4967,6 +4967,17 @@ export class SessionManager {
     if (!this.stopped && !live.closing) this.checkpoint(live)
   }
 
+  /** An explicit image request can be the first paid action, before any agent turn. */
+  async keepPictureSession(sessionId: string): Promise<void> {
+    const live = this.live.get(sessionId)
+    if (live?.prepared || live?.removing) throw notFound(t('session.notFound'))
+    if (!live || live.saved) return
+    live.used = true
+    this.save(live)
+    this.touch(live.id)
+    if (!(await this.deps.file.flushWritten())) throw new Error('Could not save the session')
+  }
+
   /** A write to the artifacts service by the session, or by a subagent of it, goes in its thread. */
   artifactWritten(sessionId: string, write: ArtifactWrite): void {
     const live = this.live.get(sessionId)

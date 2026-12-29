@@ -1,3 +1,7 @@
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { DEFAULT_IMAGE_CAPABILITIES } from '@shared/generated-image'
+import { pictureJobs } from './picture-jobs'
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -17,6 +21,7 @@ import {
   type CanvasDoc,
 } from '@shared/canvas-doc'
 import { FilesService } from '../files'
+import { writeFileAtomic } from '../storage'
 import type { Exec } from '../git/exec'
 import { startThreadService } from '../threads/service'
 import { ThreadStoreError, type ThreadStore } from '../threads/store'
@@ -290,6 +295,190 @@ describe('saving a canvas with pending edits', () => {
     }
     return { folder, id, store, logs, readStored }
   }
+
+  it('scopes original-size edits and restores their results without billing twice', async () => {
+    const { folder, store } = await canvasFixture('image-jobs')
+    const data =
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAC0lEQVR4nGNgQAcAABIAAXfx+gAAAAAASUVORK5CYII='
+    const png = Uint8Array.from(Buffer.from(data, 'base64')).buffer
+    const { id, frames } = await writePictures(
+      store,
+      { op: 'create', sessionId: 'agent', title: 'Test', pictures: [{ name: 'Photo', png }] },
+      () => folder,
+    )
+    const source = { id, version: 1, ...frames[0]! }
+    const calls: string[] = []
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = []
+      for await (const chunk of req) chunks.push(chunk)
+      calls.push(Buffer.concat(chunks).toString('utf8'))
+      res.writeHead(200, {
+        'content-type': 'image/png',
+        'x-request-id': 'R-aaaaaaaaaaaaaaaaaaaa',
+        'x-charged-micro-cny': '40000',
+      })
+      res.end(Buffer.from(data, 'base64'))
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    try {
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('No loopback port')
+      const saving = gate()
+      const resume = gate()
+      const init = () =>
+        pictureJobs({
+          writeJobs: async (file, contents) => {
+            if (JSON.parse(contents)[0]?.state === 'done') {
+              saving.resolve()
+              await resume.promise
+            }
+            await writeFileAtomic(file, contents)
+          },
+          store,
+          root: folder,
+          project: () => folder,
+          keep: async () => {},
+          receipts: async () => null,
+          access: () => ({
+            origin: 'http://127.0.0.1:' + address.port,
+            token: 'test',
+            models: [
+              {
+                id: 'test',
+                version: 1,
+                capabilities: { ...DEFAULT_IMAGE_CAPABILITIES, edits: true },
+              },
+            ],
+          }),
+        })
+      const handle = init()
+      const ctx = { portId: 'test', device: null }
+      const start = {
+        op: 'start' as const,
+        sessionId: 'agent',
+        model: 'test',
+        modelVersion: 1,
+        size: 'auto',
+        quality: 'auto',
+        prompt: 'sky',
+        count: 1 as const,
+        request: 'a'.repeat(32),
+        combine: false,
+        inputs: [{ source, role: 'target' as const, mask: png }],
+      }
+      await expect(handle({ ...start, sessionId: 'other' }, ctx)).rejects.toThrow()
+      await expect(
+        handle(
+          {
+            ...start,
+            inputs: [{ ...start.inputs[0]!, source: { ...source, hash: 'a'.repeat(64) } }],
+          },
+          ctx,
+        ),
+      ).rejects.toThrow()
+      const [submitted] = await Promise.all([handle(start, ctx), handle(start, ctx)])
+      const list = { op: 'list' as const, sessionId: 'agent' }
+      await saving.promise
+      const duringSave = await handle(list, ctx)
+      resume.resolve()
+      await expect.poll(async () => (await handle(list, ctx)).jobs[0]?.state).toBe('done')
+      expect(submitted.jobs[0]?.state).toBe('queued')
+      expect(duringSave.jobs[0]?.state).toBe('running')
+      const restart = init()
+      const restored = await restart(start, ctx)
+      expect(restored.jobs).toMatchObject([{ state: 'done', target: source, charged: 0.04 }])
+      const read = {
+        op: 'read' as const,
+        part: 'image' as const,
+        job: restored.jobs[0]!.job,
+        sessionId: 'agent',
+      }
+      expect((await restart(read, ctx)).data).toEqual(png)
+      await expect(restart({ ...read, sessionId: 'other' }, ctx)).rejects.toThrow()
+      // Retained bytes from a removed picture must not be an input from that version.
+      await store.canvases.apply(id, [{ op: 'remove', id: source.frame }], 'window', 1)
+      await store.canvases.save(id)
+      const version = (await store.get(id)).version.version
+      const removed = { ...source, version }
+      await expect(
+        restart({ op: 'link', sessionId: 'agent', job: read.job, source: removed }, ctx),
+      ).rejects.toThrow()
+      await expect(
+        restart(
+          {
+            ...start,
+            request: 'b'.repeat(32),
+            inputs: [{ source: removed, role: 'target' }],
+          },
+          ctx,
+        ),
+      ).rejects.toThrow()
+      expect(calls).toHaveLength(1)
+      const expected = { image_url: 'data:image/png;base64,' + data }
+      expect(JSON.parse(calls[0]!)).toMatchObject({ images: [expected], mask: expected })
+    } finally {
+      server.close()
+    }
+  })
+
+  it('protects locked frames and retains an empty picture board across saves', async () => {
+    const { folder, store } = await canvasFixture('picture-lock')
+    const png = Uint8Array.from(
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+        'base64',
+      ),
+    ).buffer
+    const { id, frames } = await writePictures(
+      store,
+      {
+        op: 'create',
+        sessionId: 'agent',
+        title: 'Album',
+        pictures: [{ name: 'First', png }],
+      },
+      () => folder,
+    )
+    const frame = frames[0]!.frame
+    const { doc } = await store.canvases.state(id)
+    const sheet = doc!.canvases[0]!.id
+    const lock = { op: 'set', id: frame, key: 'locked', value: true } as const
+    await store.canvases.apply(id, [lock], 'window', 1)
+    for (const op of [
+      { op: 'set', id: frame, key: 'x', value: 90 },
+      { op: 'remove', id: frame },
+      { op: 'remove', id: sheet },
+    ] as const) {
+      await expect(store.canvases.apply(id, [op], 'window', 2)).rejects.toThrow(/locked/i)
+    }
+    await store.canvases.apply(
+      id,
+      [
+        { ...lock, value: false },
+        { op: 'remove', id: frame },
+      ],
+      'window',
+      3,
+    )
+    await store.canvases.save(id)
+    const found = await store.get(id)
+    const file = found.files.find((item) => item.path === CANVAS_FILE)!
+    expect(parseCanvasDoc((await store.bytes(found, file)).toString())).toMatchObject({
+      board: 'pictures',
+      pages: [],
+    })
+    await store.canvases.apply(
+      id,
+      [{ op: 'add', object: { type: 'page', ...doc!.pages[0]! } }],
+      'window',
+      4,
+    )
+    await store.canvases.save(id)
+    expect(
+      (await store.get(id)).files.find((item) => item.path === pictureAsset(doc!.pages[0]!))?.hash,
+    ).toBe(frames[0]!.hash)
+  })
 
   it('keeps picture revisions independent of other frames and pending moves', async () => {
     const { folder, store } = await canvasFixture('pictures')

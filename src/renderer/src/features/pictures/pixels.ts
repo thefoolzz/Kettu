@@ -4,11 +4,12 @@ import { oriented, type Framing } from './picture-geometry'
 import { i18n } from '@renderer/lib/i18n'
 
 export type Point = { x: number; y: number }
-export type Shape = 'rect' | 'ellipse' | 'lasso' | 'brush' | 'pen' | 'arrow' | 'eraser'
+export type Shape = 'smart' | 'rect' | 'ellipse' | 'lasso' | 'brush' | 'pen' | 'arrow' | 'eraser'
 export type Crop = { x: number; y: number; width: number; height: number }
 export type Operation = 'new' | 'add' | 'subtract'
 export interface Stroke {
   shape: Shape
+  mask?: OffscreenCanvas
   points: Point[]
   color: string
   width: number
@@ -40,8 +41,8 @@ export function addStroke(drawing: Drawing, stroke: Stroke, op: Operation | null
   return { ...drawing, regions }
 }
 
-export function checkSize(width: number, height: number) {
-  if (
+export function fitsPicture(width: number, height: number) {
+  return !(
     !Number.isSafeInteger(width) ||
     !Number.isSafeInteger(height) ||
     width < 1 ||
@@ -49,7 +50,11 @@ export function checkSize(width: number, height: number) {
     width > PICTURE_EDGE ||
     height > PICTURE_EDGE ||
     width * height > PICTURE_PIXELS
-  ) {
+  )
+}
+
+export function checkSize(width: number, height: number) {
+  if (!fitsPicture(width, height)) {
     throw new Error(i18n.t('artifacts:pictures.tooBig'))
   }
 }
@@ -67,6 +72,10 @@ function paint(c: Context, stroke: Stroke, mask: boolean) {
     b = points.at(-1)!
   const dx = b.x - a.x,
     dy = b.y - a.y
+  if (stroke.mask) {
+    c.drawImage(stroke.mask, a.x, a.y, dx, dy)
+    return
+  }
   const stretch = stroke.height === undefined ? 1 : stroke.height / width
   if (stretch !== 1) {
     c.save()

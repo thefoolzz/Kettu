@@ -6,6 +6,7 @@ import { ARTIFACT_ENTRY } from '@shared/artifact-files'
 import type { ArtifactContent } from '@shared/artifacts'
 import { CANVAS_FILE, parseCanvasDoc } from '@shared/canvas-doc'
 import {
+  canvasExportFiles,
   planCanvasExport,
   type CanvasExportPlan,
   type CanvasOverviewWords,
@@ -100,7 +101,7 @@ export async function exportFiles(
     )
   }
 
-  for (const file of read.files) {
+  for (const file of canvasExportFiles(read.files, canvasExport)) {
     if (file.path === CANVAS_FILE) continue
     const { bytes } = (await link.request('artifacts.file', {
       id,

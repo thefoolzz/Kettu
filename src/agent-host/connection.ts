@@ -524,6 +524,7 @@ export type McpServer =
       type: 'http' | 'sse'
       name: string
       url: string
+      toolTimeoutMs?: number
       headers: { name: string; value: string }[]
       /** Tools of the server that an agent runs without asking, where its own settings can say so. */
       autoAllow?: string[]

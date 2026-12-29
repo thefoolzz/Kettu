@@ -86,6 +86,8 @@ export interface PictureSelection {
     reference?: string
     marks: number
     output: 'edit' | 'new'
+    inputs?: import('@shared/picture-jobs').PictureInput[]
+    exactSize?: string
     versions: Map<string, number>
     masks?: PictureQuery['masks']
     error?: string

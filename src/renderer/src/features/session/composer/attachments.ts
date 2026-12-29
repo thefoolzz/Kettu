@@ -182,6 +182,8 @@ async function addImage(
       size: image.bytes.byteLength,
       pixels: { width: image.width, height: image.height },
       scaled: image.scaled,
+      original:
+        image.bytes.byteLength !== file.size || image.mimeType !== file.type ? file : undefined,
     })
     const attachment = await on(hostId, 'attachments.add', {
       source: { bytes: image.bytes, mimeType: image.mimeType, name: item.name },
@@ -690,12 +692,12 @@ async function addFromHost(
       const currentDraft = resolveAttachmentDraft(draft, item.key)
       if (currentDraft) patchDraftAttachment(currentDraft, item.key, { kind: 'image' })
       const id = attachment.id
-      const image = await prepareImage(
+      const original =
         file ??
-          new Blob([(await requestHost('attachments.read', { id })).bytes], {
-            type: attachment.mimeType ?? '',
-          }),
-      )
+        new Blob([(await requestHost('attachments.read', { id })).bytes], {
+          type: attachment.mimeType ?? '',
+        })
+      const image = await prepareImage(original)
       // The worker hands back the original unless it had to scale or re-encode it.
       // Animated GIFs keep their original bytes and file path without flattening.
       const changed =
@@ -712,6 +714,7 @@ async function addFromHost(
           thumb: image.thumb,
           pixels: { width: image.width, height: image.height },
           scaled: image.scaled,
+          original: changed && !explicitHostId ? original : undefined,
         })
       }
     } else if (attachment.type !== item.kind) {

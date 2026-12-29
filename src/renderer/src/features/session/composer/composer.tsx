@@ -120,7 +120,8 @@ import {
 } from '@renderer/features/session/new-session/start-options'
 import { loadKettuRoles, useKettuRoles } from '@renderer/stores/kettu-roles'
 import { runningWorkOf, workItems, type WorkItem } from '@renderer/features/sidebar/running-work'
-import { setViewerState } from '@renderer/stores/artifact-viewer'
+import { rememberPictureQuery } from '@renderer/stores/picture-jobs'
+import { useImageComposer } from '../../pictures/image-composer'
 import { setPaneSelection, useArtifactsStore } from '@renderer/stores/artifacts'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { showSending, suppressSuggestion, useThreadsStore } from '@renderer/stores/threads'
@@ -288,6 +289,7 @@ export interface ComposerProps {
   swarmWorker?: SwarmMemberInfo
   /** State row passed into the composer's top tray. */
   trayState?: ReactNode
+  onImageModeChange?: (active: boolean) => void
   /** Session summary agent id for the top tray's live dock. */
   trayAgentId: AgentId
   /** Host id for the top tray's live dock and SSH forwards bar. */
@@ -908,6 +910,7 @@ function ComposerInner({
   mustSwitch = false,
   swarmWorker,
   trayState,
+  onImageModeChange,
   trayAgentId,
   trayHostId,
   trayShowComputer = false,
@@ -1867,15 +1870,7 @@ function ComposerInner({
       again: made.again,
       run: async <T,>(send: (requestId: string) => Promise<T>) => {
         const result = await send(made.pending.requestId)
-        if (sent?.artifactId && sent.pictures?.versions.size) {
-          const { id: mark, versions, output, masks } = sent.pictures
-          setViewerState(sent.artifactId, (state) => {
-            const pictureQueries = new Map(state.pictureQueries)
-            const query = { sessionId, mark, versions, output, masks }
-            for (const key of versions.keys()) pictureQueries.set(key, query)
-            return { pictureQueries }
-          })
-        }
+        rememberPictureQuery(sent, sessionId)
         return result
       },
       giveBack: (reason: unknown) => {
@@ -2614,7 +2609,19 @@ function ComposerInner({
   // Both go through the host's queue, which sends at once when the session is free; a message
   // with a selected delegation recipient spawns a child session directly; a message that hands the
   // session to another agent goes as that agent's first turn.
+  const image = useImageComposer(
+    sessionId,
+    box,
+    selection,
+    hostId === null && !side && !isSwarmWorker && !activeDelegate && !heldOutside && !commented,
+  )
+  useEffect(() => {
+    if (!image.active || !onImageModeChange) return
+    onImageModeChange(true)
+    return () => onImageModeChange(false)
+  }, [image.active, onImageModeChange])
   const send = (now = live()) => {
+    if (image.active) return void image.send()
     continueHeld.current = false
     if (openSwarmBoardLocally()) return
     if (!activeDelegate && (askBeside() || handoffToBot())) return
@@ -2840,6 +2847,11 @@ function ComposerInner({
       sendKey === 'enter' ? !event.shiftKey && !isMod(event) : isMod(event) && !event.shiftKey
     const secondary =
       sendKey === 'enter' ? isMod(event) && !event.shiftKey : isMod(event) && event.shiftKey
+    if (image.active && (primary || secondary)) {
+      event.preventDefault()
+      if (!event.repeat) void image.send()
+      return
+    }
     if ((primary || secondary) && openSwarmBoardLocally()) {
       event.preventDefault()
       return
@@ -2948,6 +2960,7 @@ function ComposerInner({
   // Otherwise, while a turn actively runs, Stop shows with nothing written and Queue/Steer once a
   // message is; while idle-waiting on background work, the composer matches the idle Send button.
   const sendControlFor = (holds: boolean) => {
+    if (image.active) return image.control(holds)
     const { canDelegateSend, canSend, canQueue } = can(holds, blocked)
     return activeDelegate ? (
       blocked && holds ? (
@@ -3019,7 +3032,7 @@ function ComposerInner({
     )
   }
   const sendControl = (
-    <BoxReads box={box} read={holdsMessage}>
+    <BoxReads box={box} read={image.active ? (text) => !!text.trim() : holdsMessage}>
       {sendControlFor}
     </BoxReads>
   )
@@ -3453,6 +3466,7 @@ function ComposerInner({
         onDismissSendUnsure={stableDismissSendUnsure}
       />
       <ComposerQueueSlot sessionId={sessionId} onBeforeOpen={closeTray} closeRef={closeQueueRef} />
+      {image.above}
       <ChatComposer
         field={
           <PromptBox
@@ -3461,8 +3475,8 @@ function ComposerInner({
             hostId={hostId}
             agentName={agentName}
             commands={commands}
-            placeholder={placeholder}
-            suggestion={suggestion}
+            placeholder={image.active ? (image.placeholder ?? idleLine) : placeholder}
+            suggestion={image.active ? null : suggestion}
             label={
               swarmWorker
                 ? tSession('swarm.workerBar.inputLabel', { name: swarmWorker.name })
@@ -3506,6 +3520,7 @@ function ComposerInner({
         extra={
           !side && (
             <>
+              {image.toggle}
               <ComposerSlot box={box} />
               <PromptStashTrigger
                 draft={stash.draft}

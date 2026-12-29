@@ -193,6 +193,7 @@ export interface SpawnOptions {
 export interface HttpMcpServer {
   type: 'http' | 'sse'
   url: string
+  timeout?: number
   headers?: Record<string, string>
 }
 

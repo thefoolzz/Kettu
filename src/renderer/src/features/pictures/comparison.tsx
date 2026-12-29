@@ -47,7 +47,9 @@ export function Comparison({
   change,
   panning,
   revision,
+  inspect,
 }: {
+  inspect?: boolean
   png: ArrayBuffer
   label: string
   split: number
@@ -105,7 +107,15 @@ export function Comparison({
         drag.current = { id: e.pointerId, box: el.getBoundingClientRect(), start: split }
         move(e)
       }}
-      onPointerMove={move}
+      onPointerMove={(event) => {
+        if (inspect && image.current) {
+          const box = event.currentTarget.getBoundingClientRect()
+          const x = (event.clientX - box.left) / box.width,
+            y = (event.clientY - box.top) / box.height
+          image.current.style.objectPosition = 100 * x + '% ' + 100 * y + '%'
+        }
+        move(event)
+      }}
       onLostPointerCapture={() => {
         drag.current = null
       }}
@@ -120,6 +130,14 @@ export function Comparison({
           alt={label}
           draggable={false}
           className="size-full max-w-none object-contain checkerboard"
+          style={{
+            width: inspect ? 'calc(100% / ' + scale + ')' : undefined,
+            height: inspect ? 'calc(100% / ' + scale + ')' : undefined,
+            transform: inspect ? 'scale(' + scale + ')' : undefined,
+            transformOrigin: 'top left',
+            objectFit: inspect ? 'none' : 'contain',
+            objectPosition: inspect ? undefined : 'center',
+          }}
         />
       </div>
       {split >= 25 && split <= 75 && (

@@ -409,6 +409,7 @@ describe('sessions', () => {
           name: 'kettu',
           url: 'http://127.0.0.1:9/mcp',
           headers: [{ name: 'Authorization', value: 'Bearer t' }],
+          toolTimeoutMs: 210_000,
           autoAllow: ['set_plan'],
           prompt: 'Plan first.',
         },
@@ -426,6 +427,7 @@ describe('sessions', () => {
           kettu: {
             url: 'http://127.0.0.1:9/mcp',
             http_headers: { Authorization: 'Bearer t' },
+            tool_timeout_sec: 210,
             tools: { set_plan: { approval_mode: 'approve' } },
           },
         },

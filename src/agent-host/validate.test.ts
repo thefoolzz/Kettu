@@ -7287,6 +7287,46 @@ describe('worktree requests', () => {
 })
 
 describe('artifact export requests', () => {
+  it('bounds paid image batches and accepts only versioned board sources', () => {
+    const jobs = posix['artifacts.pictureJobs']
+    const input = {
+      op: 'start',
+      sessionId: 's1',
+      request: 'a'.repeat(32),
+      model: 'example',
+      modelVersion: 1,
+      size: '1024x1024',
+      quality: 'auto',
+      prompt: 'draw',
+      count: 2,
+      inputs: [
+        {
+          source: {
+            id: 'art_01J9Z3K4V5W6X7Y8Z9A0B1C2D3',
+            frame: 'p1',
+            version: 1,
+            hash: 'b'.repeat(64),
+          },
+          role: 'target',
+        },
+      ],
+      combine: false,
+    }
+    expect(jobs(input)).toEqual(input)
+    for (const bad of [
+      { sessionId: '..' },
+      { count: 3 },
+      { count: 0 },
+      { request: '../' },
+      { inputs: [{ role: 'target', source: { path: 'a.png' } }] },
+      { inputs: Array(50).fill(input.inputs[0]) },
+      { inputs: [{ ...input.inputs[0], mask: new ArrayBuffer(32) }] },
+      { prompt: '  ' },
+    ])
+      rejects(() => jobs({ ...input, ...bad }))
+    rejects(() => jobs({ op: 'read', sessionId: 's1', job: '../other', part: 'image' }))
+  })
+
   it('limits picture writes to bounded bitmaps and versioned frame identities', () => {
     const id = 'art_01J9Z3K4V5W6X7Y8Z9A0B1C2D3'
     const png = Uint8Array.from(

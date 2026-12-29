@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   ArrowDown01Icon,
   ArrowLeft01Icon,
@@ -27,6 +27,8 @@ import { artifactSharing, useArtifactRecord } from './artifact-host'
 import { changeLine, changesLabel } from './change-words'
 import { walks } from './change-walk'
 import type { ChangeWalk } from './use-change-walk'
+import { Button } from '@renderer/components/ui/button'
+import type { CanvasControls } from './canvas-controls'
 import { CardHead } from './tool-parts'
 import { useAuthor, versionNote } from './use-versions'
 
@@ -105,6 +107,7 @@ function historyRowsOf(
  * viewer walks it says what they are and goes through them one by one.
  */
 export function VersionHistory({
+  controls,
   id,
   versions,
   batches,
@@ -120,6 +123,7 @@ export function VersionHistory({
   versions: VersionSummary[] | null
   batches?: readonly CommentBatch[]
   error: string | null
+  controls?: CanvasControls | null
   /** The version on screen, or null for the latest. */
   shown: number | null
   /** The version the published page shows. */
@@ -165,6 +169,7 @@ export function VersionHistory({
         title={t('history.title')}
         count={versions ? t('history.count', { count: versions.length }) : undefined}
       />
+      {controls && <PictureHistoryAction controls={controls} />}
       <div ref={list} role="list" className="k-vt-list k-vt-hist" onKeyDown={onKeyDown}>
         {error && !versions && <p className="k-av-error k-vt-pad">{error}</p>}
         {!versions && !error && (
@@ -462,8 +467,32 @@ function VersionRow({
   )
 }
 
+function PictureHistoryAction({ controls }: { controls: CanvasControls }) {
+  const { t } = useTranslation('artifacts')
+  const pictureHistory = useSyncExternalStore(
+    controls.subscribe,
+    () => controls.get().pictureHistory,
+  )
+  if (!pictureHistory) return null
+  return (
+    <div className="flex shrink-0 flex-col gap-2 px-3 pb-1">
+      {pictureHistory === 'pick' ? (
+        <span className="text-meta text-secondary">{t('pictures.pickForHistory')}</span>
+      ) : (
+        <Button variant="secondary" size="sm" onClick={() => controls.commands?.comparePicture?.()}>
+          {t(pictureHistory === 'single' ? 'pictures.compareImage' : 'pictures.compareSelection')}
+        </Button>
+      )}
+      {pictureHistory !== 'single' && (
+        <span className="text-meta text-secondary">{t('pictures.wholeCanvas')}</span>
+      )}
+    </div>
+  )
+}
+
 /** The History card, with what the host keeps for it. */
 export function HistoryCard({
+  controls,
   id,
   versions,
   batches,
@@ -478,6 +507,7 @@ export function HistoryCard({
   batches?: readonly CommentBatch[]
   error: string | null
   shown: number | null
+  controls?: CanvasControls | null
   head: number | null
   walk: ChangeWalk | null
   onStep: (direction: 1 | -1) => void
@@ -488,6 +518,7 @@ export function HistoryCard({
   )
   return (
     <VersionHistory
+      controls={controls}
       id={id}
       versions={versions}
       batches={batches}

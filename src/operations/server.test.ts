@@ -328,6 +328,7 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       expect(list.data.find((m) => m.id === 'still')).toMatchObject({
         ready: true,
         simulated: false,
+        image_price_micro_cny: 40000,
         image_capabilities: DEFAULT_IMAGE_CAPABILITIES,
       })
       const send = (id: string) =>
@@ -675,6 +676,12 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       managed,
       gatewayOrigin: 'https://gateway.example.test',
       transport: async (url, init) => {
+        if (String(url) === 'https://gateway.example.test/v1/models') {
+          const image = { id: model, protocol: 'image', version: 1, ready: true, simulated: false }
+          return Response.json({
+            data: [image, { ...image, version: 2 }, { ...image, image_price_micro_cny: 51000 }],
+          })
+        }
         sent++
         expect(String(url)).toBe('https://api.centos.hk/v1/images/generations')
         expect(init?.redirect).toBe('error')
@@ -695,6 +702,12 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
     try {
       const a = await user('image')
       const { token } = await get<{ token: string }>('/api/member/gateway', a.token, {})
+      const catalog = await get<{ data: { image_price_micro_cny?: number }[] }>('/v1/models', token)
+      expect(catalog.data.map((item) => item.image_price_micro_cny)).toEqual([
+        40000,
+        undefined,
+        51000,
+      ])
       const body = { prompt: 'hill', transparent_background: true }
       const send = (key: string, version = '1', args: object = body) =>
         call('/v1/tools/image', token, args, { 'x-model-version': version, 'idempotency-key': key })

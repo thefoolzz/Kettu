@@ -11,6 +11,7 @@ import {
   type ArtifactTypeInfo,
   type ArtifactTypeName,
 } from '@shared/artifact-types'
+import { canvasExportFiles } from '@shared/canvas-overview'
 import { CANVAS_FILE } from '@shared/canvas-doc'
 import type {
   ArtifactContentFile,
@@ -143,7 +144,7 @@ export async function readPublishedFiles(input: {
     rasterize: input.rasterizeDiagram,
     locale: input.locale,
   })
-  for (const file of found.files) {
+  for (const file of canvasExportFiles(found.files, canvasExport)) {
     const outPath =
       canvasExport?.remappedIndexPath && file.path === ARTIFACT_ENTRY
         ? canvasExport.remappedIndexPath

@@ -253,6 +253,7 @@ import { listLocalSshKeyFiles, listSshAgentKeys } from './ssh/local-keys'
 import type { SshSecretsPush, SshVaultSnapshot } from '@shared/ssh-vault'
 import { ArtifactError, ArtifactStore, versionSummary } from './artifacts/store'
 import { unsavedHandlers } from './artifacts/unsaved-handlers'
+import { pictureJobs } from './artifacts/picture-jobs'
 import { writePictures } from './artifacts/picture-writes'
 import { registerContentCapability } from './artifacts/types/capability'
 import { ExportError, exportVersion, savedVersion } from './artifacts/types/export'
@@ -6312,9 +6313,14 @@ export class AgentHost {
   }
 
   setPlatformModels(catalog: PlatformCatalog | null): void {
-    const affected = this.agentProviders.platformModels.update(catalog)
+    const platform = this.agentProviders.platformModels
+    const previous = platform.imageToolRevision()
+    const affected = platform.update(catalog)
     if (!affected.length) return
     void this.artifactService.notifyBuiltinConfigChanged()
+    if (previous !== platform.imageToolRevision()) {
+      for (const agentId of affected) void this.agents.dropPrepared(agentId)
+    }
     this.hub.broadcast({ type: 'providers.changed' })
     for (const agentId of affected) this.hub.broadcast({ type: 'agentProviders.changed', agentId })
   }
@@ -12927,6 +12933,15 @@ export class AgentHost {
       },
       'artifacts.setParams': (params) => artifacts.setParams(params),
       ...unsavedHandlers(artifacts, this.artifactTypes),
+      'artifacts.pictureJobs': pictureJobs({
+        store: artifacts,
+        root: this.options.userDataPath,
+        project: (id) => sessions.summary(id).projectPath,
+        keep: (id) => sessions.keepPictureSession(id),
+        access: () => this.agentProviders?.platformModels.image() ?? null,
+        receipts: async (id, from, through) =>
+          this.agentProviders?.platformModels.receipts(id, from, through) ?? null,
+      }),
       'artifacts.writePictures': async (input) => {
         const result = await writePictures(
           artifacts,

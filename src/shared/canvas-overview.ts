@@ -2,6 +2,7 @@
 // exported or opened in a browser. It shows the canvases read-only, each page live in a frame of
 // its own file, panned and zoomed as in the editor; a page opens alone when clicked.
 
+import { pictureBoardFiles } from './picture-board'
 import { ARTIFACT_ENTRY } from './artifact-files'
 import {
   CANVAS_LIMITS,
@@ -351,8 +352,18 @@ export interface CanvasExportPlan {
    * asset paths (`./style.css`, `assets/...`) resolving; `null` when no remapping is needed.
    */
   remappedIndexPath: string | null
-  /** Updated `canvas.json` text referencing `remappedIndexPath`, or `null` when unchanged. */
+  /** Original files to deliver when a board also holds assets for undo. */
+  include?: ReadonlySet<string>
+  /** Updated canvas document, or null when unchanged. */
   canvasJson: string | null
+}
+
+export function canvasExportFiles<T extends { path: string }>(
+  files: readonly T[],
+  plan: CanvasExportPlan | null,
+): readonly T[] {
+  const include = plan?.include
+  return include ? files.filter((file) => include.has(file.path)) : files
 }
 
 /**
@@ -385,10 +396,15 @@ export function planCanvasExport(
   const indexIsCanvasPage = hasIndex && doc.pages.some((page) => page.file === ARTIFACT_ENTRY)
   if (hasIndex && !indexIsCanvasPage) return null
   if (!indexIsCanvasPage) {
+    const include = pictureBoardFiles(doc, paths)
     return {
       overview: canvasOverview(doc, title, words),
       remappedIndexPath: null,
-      canvasJson: null,
+      ...(include && { include }),
+      canvasJson:
+        include && !doc.board && !doc.pages.length
+          ? stringifyCanvasDoc({ ...doc, board: 'pictures' })
+          : null,
     }
   }
   const remappedIndexPath = remapCanvasIndexPath(paths)

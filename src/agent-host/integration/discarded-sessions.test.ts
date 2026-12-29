@@ -1,6 +1,7 @@
 // A session New session opened and never sent leaves every client, not just the window it was for.
 
 import { afterEach, expect, it, vi } from 'vitest'
+import { DEFAULT_IMAGE_CAPABILITIES } from '@shared/generated-image'
 import { startTestHost, type TestHost, type TestPort } from '../testing/harness'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -19,6 +20,34 @@ const listed = (port: TestPort): string[] =>
 
 const removed = (port: TestPort): string[] =>
   port.events.flatMap((event) => (event.type === 'session.removed' ? [event.sessionId] : []))
+
+it('refreshes unsent sessions when the account image tool arrives after startup', async () => {
+  const host = await startTestHost({ fakeAs: ['claude-code'] })
+  hosts.push(host)
+  const window = host.connect()
+  const prepare = () =>
+    window.request('sessions.prepare', { agentId: 'claude-code', projectPath: host.project })
+  const publish = (version: number, priceMicroCny: number) => {
+    host.host.setPlatformModels({
+      scope: 'ab'.repeat(12),
+      origin: 'http://127.0.0.1:51234',
+      keys: { test: 'test', live: 'live' },
+      models: [],
+      image: {
+        token: 'test',
+        models: [{ id: 'image', version, priceMicroCny, capabilities: DEFAULT_IMAGE_CAPABILITIES }],
+      },
+    })
+  }
+  const stale = await prepare()
+  publish(1, 100)
+  const fresh = await prepare()
+  expect(fresh.id).not.toBe(stale.id)
+  publish(1, 200)
+  expect((await prepare()).id).toBe(fresh.id)
+  publish(2, 200)
+  expect((await prepare()).id).not.toBe(fresh.id)
+})
 
 it('tells every client when unsent sessions are discarded, ten in a row', async () => {
   const host = await startTestHost({ sessionTimings: { flushMs: 0 } })

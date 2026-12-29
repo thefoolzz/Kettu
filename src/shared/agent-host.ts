@@ -5873,6 +5873,7 @@ export const HOST_METHODS = [
   ...ARTIFACT_COMMENT_BATCH_METHODS,
   'artifacts.editElement',
   'artifacts.writeDiagram',
+  'artifacts.pictureJobs',
   'artifacts.writePictures',
   'artifacts.view',
   'artifacts.seen',

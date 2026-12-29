@@ -20,7 +20,7 @@ import { MICRO_CNY_PER_YUAN } from '@shared/model-billing'
 import type { PlatformCatalog } from '@shared/host-control'
 import { receiptHeaders } from '../providers/turn-receipts'
 import { loopbackFetch } from '../network'
-import { saveMedia } from './save-media'
+import { MEDIA_REQUEST_TIMEOUT_MS, saveMedia } from './save-media'
 import type { Caller } from './tools'
 
 type ImageAccess = NonNullable<PlatformCatalog['image']> & { origin: string }
@@ -191,6 +191,7 @@ export async function callImage(
   input: unknown,
   signal?: AbortSignal,
   read?: ReadImages,
+  job?: { id: string; receipt: (id: string) => void },
 ): Promise<CallToolResult> {
   const folder = caller.folder || caller.project
   if (!folder || caller.external || caller.subagent || !access)
@@ -212,7 +213,7 @@ export async function callImage(
     )
   const files = edit && read ? await editInput(caller.sessionId, image, mask, read) : {}
   if (typeof files === 'string') return fail(files)
-  const timeout = AbortSignal.timeout(190000)
+  const timeout = AbortSignal.timeout(MEDIA_REQUEST_TIMEOUT_MS)
   const cancel = signal ? AbortSignal.any([signal, timeout]) : timeout
   let requestId: string | undefined
   const failed = (reason: string) =>
@@ -232,11 +233,14 @@ export async function callImage(
         ...(edit && { 'x-image-model': model.id }),
         authorization: 'Bearer ' + access.token,
         'content-type': 'application/json',
-        'idempotency-key': randomUUID(),
+        'idempotency-key': job?.id ?? randomUUID(),
       },
     })
     const receipt = response.headers.get('x-request-id')
-    if (receipt && RECEIPT_ID.test(receipt)) requestId = receipt
+    if (receipt && RECEIPT_ID.test(receipt)) {
+      requestId = receipt
+      job?.receipt(receipt)
+    }
     if (!response.ok || !response.body) {
       await response.body?.cancel()
       if (requestId) return failed('The image request did not return an image.')

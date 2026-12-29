@@ -20,6 +20,8 @@ import type { ViewerItem } from '../media/viewer-items'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import { relativePath } from '@renderer/lib/format'
 import { cn } from '@renderer/lib/utils'
+import { openSessionWithArtifact } from '@renderer/stores/view'
+import { useSessionsStore } from '@renderer/stores/sessions'
 import { openFile } from '@renderer/stores/files'
 import { CarriedImage } from '../media/carried-image'
 import { FRAME, FrameRing } from '../media/frame'
@@ -77,7 +79,7 @@ export const DrawnGallery = memo(function DrawnGallery({
   const { t } = useTranslation('session')
   const sizeOf = usePictureSizes()
   const [adding, setAdding] = useState(false)
-  const [created, setCreated] = useState<string | null>(null)
+  const [created, setCreated] = useState<{ key: string; id: string } | null>(null)
   const [gone, setGone] = useState(NO_GONE)
   const markGone = useCallback(
     (key: string) => setGone((now) => (now.has(key) ? now : new Set(now).add(key))),
@@ -97,7 +99,11 @@ export const DrawnGallery = memo(function DrawnGallery({
   })
   const completed = shown.filter((tile) => !!tile.picture)
   const setKey = completed.map((tile) => tile.key).join(':')
+  const existing = created?.key === setKey ? created.id : undefined
   async function addToCanvas() {
+    const session = useSessionsStore.getState().byId[sessionId]
+    if (existing && session)
+      return openSessionWithArtifact(sessionId, session.projectPath, existing)
     const items = completed.flatMap(({ picture, prompt }): ViewerItem[] => {
       if (!picture) return []
       const source: ViewerItem['source'] =
@@ -126,8 +132,8 @@ export const DrawnGallery = memo(function DrawnGallery({
     setAdding(true)
     try {
       const { createSet } = await import('../../pictures/picture-actions')
-      await createSet(sessionId, items)
-      setCreated(setKey)
+      const id = await createSet(sessionId, items)
+      setCreated({ key: setKey, id })
     } catch (e) {
       toast(errorMessage(e))
     } finally {
@@ -182,20 +188,25 @@ export const DrawnGallery = memo(function DrawnGallery({
           })}
         </div>
       ))}
-      {completed.length > 1 &&
-        created !== setKey &&
-        !shown.some((tile) => tile.state === 'drawing') && (
-          <Button
-            className="self-start"
-            variant="ghost"
-            size="xs"
-            disabled={adding}
-            onClick={() => void addToCanvas()}
-          >
-            <Icon icon={ImageAdd01Icon} size={15} />
-            {t('pictures.toCanvas', { ns: 'artifacts' })}
-          </Button>
-        )}
+      {completed.length > 0 && !shown.some((tile) => tile.state === 'drawing') && (
+        <Button
+          className="self-start"
+          variant="ghost"
+          size="xs"
+          disabled={adding}
+          onClick={() => void addToCanvas()}
+        >
+          <Icon icon={ImageAdd01Icon} size={15} />
+          {t(
+            existing
+              ? 'studio.continue'
+              : completed.length === 1
+                ? 'studio.open'
+                : 'pictures.toCanvas',
+            { ns: 'artifacts' },
+          )}
+        </Button>
+      )}
       {all && folds && (
         <button type="button" className="ks-drawn__less focus-ring" onClick={() => showAll(false)}>
           {t('clamp.less')}

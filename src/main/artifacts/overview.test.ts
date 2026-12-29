@@ -136,6 +136,52 @@ describe('canvas export and re-import round-trip with index.html frame (#6556)',
   })
 })
 
+it('exports only live picture pairs across sheets and preserves a mixed canvas', async () => {
+  await mkdir(path.join(dir, 'stored'), { recursive: true })
+  const pairs = await Promise.all(
+    ['p1', 'p2', 'p3'].flatMap((id) =>
+      ['png', 'html'].map((ext) => storedFile('picture-' + id + '.' + ext, id)),
+    ),
+  )
+  const pages = ['p1', 'p2'].map((id, index) => ({
+    id,
+    canvas: 'c' + index,
+    name: id,
+    file: 'picture-' + id + '.html',
+  }))
+  const doc = {
+    canvases: [
+      { id: 'c0', name: 'A' },
+      { id: 'c1', name: 'B' },
+    ],
+    pages,
+  }
+  const write = async (name: string, input: unknown, extra: ArtifactContentFile[] = []) => {
+    const files = [await storedFile(CANVAS_FILE, JSON.stringify(input)), ...pairs, ...extra]
+    const folder = path.join(dir, name)
+    await writeArtifactFolder(folder, files, await canvasExportOf(files, name))
+    return readdir(folder)
+  }
+  expect(await write('legacy', doc)).toEqual(
+    [CANVAS_FILE, ARTIFACT_ENTRY, ...pairs.slice(0, 4).map((f) => f.path)].sort(),
+  )
+  expect(await write('empty', { ...doc, pages: [] })).toEqual([CANVAS_FILE, ARTIFACT_ENTRY])
+  expect(
+    parseCanvasDoc(await readFile(path.join(dir, 'empty', CANVAS_FILE), 'utf8')),
+  ).toMatchObject({ board: 'pictures' })
+  const custom = await storedFile('custom.html', '<img src="picture-p3.png">')
+  expect(
+    await write(
+      'mixed',
+      {
+        ...doc,
+        pages: [...pages, { id: 'other', name: 'Other', canvas: 'c0', file: custom.path }],
+      },
+      [custom],
+    ),
+  ).toContain('picture-p3.png')
+})
+
 describe('writeArtifactFolder precheck and rollback', () => {
   it('rejects Windows reserved names on win32 before creating any folder or writing any file, while allowing legacy reserved names on POSIX', async () => {
     await mkdir(path.join(dir, 'stored'), { recursive: true })

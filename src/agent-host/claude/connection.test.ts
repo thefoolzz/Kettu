@@ -381,6 +381,7 @@ describe('the Claude Agent SDK driver', () => {
           name: 'kettu',
           url: 'http://127.0.0.1:9/mcp',
           headers: [{ name: 'X-Key', value: 'k' }],
+          toolTimeoutMs: 210_000,
           autoAllow: ['set_plan'],
           prompt: 'Plan first.',
         },
@@ -405,7 +406,12 @@ describe('the Claude Agent SDK driver', () => {
     ])
     expect(options.mcpServers).toBeUndefined()
     expect(sdk.last.mcpServers).toEqual({
-      kettu: { type: 'http', url: 'http://127.0.0.1:9/mcp', headers: { 'X-Key': 'k' } },
+      kettu: {
+        type: 'http',
+        url: 'http://127.0.0.1:9/mcp',
+        headers: { 'X-Key': 'k' },
+        timeout: 210_000,
+      },
     })
     expect(sdk.last.flagSettings).toEqual(OWN_FLAGS)
     expect(options.disallowedTools).toEqual(['EnterWorktree', 'ExitWorktree'])

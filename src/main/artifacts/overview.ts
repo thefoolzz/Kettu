@@ -9,7 +9,7 @@ import { lstat, mkdir, open, readFile, rename, rmdir, stat, unlink } from 'node:
 import path from 'node:path'
 import { ARTIFACT_ENTRY, artifactExportPathProblem } from '@shared/artifact-files'
 import { CANVAS_FILE, parseCanvasDoc } from '@shared/canvas-doc'
-import { planCanvasExport, type CanvasExportPlan } from '@shared/canvas-overview'
+import { canvasExportFiles, planCanvasExport, type CanvasExportPlan } from '@shared/canvas-overview'
 import type { ArtifactContentFile } from '@shared/host-control'
 import type { Platform } from '@shared/platform'
 import type { ExportFileHandle, ExportReadHandle } from '../export-write'
@@ -468,7 +468,7 @@ export async function writeArtifactFolder(
   canvasExport: CanvasExportPlan | null,
   deps?: WriteArtifactFolderDeps,
 ): Promise<void> {
-  const entries: ExportFolderEntry[] = files.map((file) => {
+  const entries: ExportFolderEntry[] = canvasExportFiles(files, canvasExport).map((file) => {
     const outPath =
       canvasExport?.remappedIndexPath && file.path === ARTIFACT_ENTRY
         ? canvasExport.remappedIndexPath

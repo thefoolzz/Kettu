@@ -1,6 +1,7 @@
 import {
   AiImageIcon,
   Sun03Icon,
+  ZoomInAreaIcon,
   CropIcon,
   LassoTool01Icon,
   Layers01Icon,
@@ -9,6 +10,7 @@ import {
 
 export const modeIcons = {
   relight: Sun03Icon,
+  upscale: ZoomInAreaIcon,
   keyOut: AiImageIcon,
   select: LassoTool01Icon,
   draw: Pen01Icon,

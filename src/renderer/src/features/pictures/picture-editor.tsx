@@ -18,6 +18,8 @@ import {
 } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import { iconSize } from '@shared/raster-image'
+import { usePictureGeneration } from './use-picture-generation'
+import { replacePicture } from './picture-writes'
 import { pictureHistory } from '@shared/artifact-pictures'
 import type { NoteColor } from '@shared/canvas-doc'
 import { Button } from '@renderer/components/ui/button'
@@ -39,10 +41,13 @@ import { useArtifactsStore } from '@renderer/stores/artifacts'
 import { useViewerStore } from '@renderer/stores/viewer'
 import { useDockWidth } from '@renderer/features/artifacts/viewer-shell-context'
 import { modeIcons } from './picture-modes'
+import { estimate, pricedEdit } from './picture-pricing'
+import { usePictureJobs } from '@renderer/stores/picture-jobs'
 import { createSet, readItem, selectPictures, focusPictureChat } from './picture-actions'
 import { CompareControls, Comparison } from './comparison'
 import { History } from './picture-history'
 import { Lighting } from './lighting'
+import { Upscale } from './upscale'
 import { Backdrop } from './backdrop'
 import { PictureResults } from './picture-results'
 import { areaBox, moveBox, reframeArea } from './area-geometry'
@@ -50,7 +55,7 @@ import { AreaPreview, Painting } from './painting'
 import { CropLayer, CropTools } from './framing'
 import { centerCrop, oriented, type Framing } from './picture-geometry'
 import { blank, raster, selectedResult, type Drawing, type Shape, type Operation } from './pixels'
-import { PicturePanel, PictureRow } from './picture-controls'
+import { PicturePanel, PictureRange, PictureRow } from './picture-controls'
 import { Brushes, Choice, Divider } from './picture-tools'
 
 interface Edits<T = Drawing> {
@@ -112,7 +117,9 @@ export default function PictureEditor({
   const [candidates, setCandidates] = useState(() => new Map<string, Candidate>())
   const [fallback] = useState(fresh)
   const [operation, setOperation] = useState<Operation>('new')
-  const [select, setSelect] = useState<'rect' | 'ellipse' | 'brush' | 'lasso'>('rect')
+  const [select, setSelect] = useState<'smart' | 'rect' | 'ellipse' | 'brush' | 'lasso'>('rect')
+  const [tolerance, setTolerance] = useState(28)
+  const [method, setMethod] = useState<'subject' | 'colorArea'>('subject')
   const [draw, setDraw] = useState<Shape>('pen')
   const room = useDockWidth()
   const switchMode = board?.setMode ?? editPicture
@@ -122,6 +129,7 @@ export default function PictureEditor({
   const [hiddenMask, setHiddenMask] = useState(false)
   const [pan, setPan] = useState(false)
   const [split, setSplit] = useState(0)
+  const [inspect, setInspect] = useState(false)
   const [framings, setFramings] = useState(() => new Map<string, Edits<Framing>>())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -135,10 +143,15 @@ export default function PictureEditor({
   const candidate = candidates.get(key)
   const frame = source.kind === 'picture' ? source : null
   const targets = request.multiple ? items : [item]
+  const { requestGeneration, confirmation } = usePictureGeneration(request.sessionId, targets)
   const canReplace =
     frame && !frame.readOnly && !styleOnly && !candidate?.newImage && !candidate?.changed
   const many = targets.length > 1
   const selecting = mode === 'select'
+  const { models } = usePictureJobs(
+    board && (selecting || mode === 'relight') ? request.sessionId : null,
+  )
+  const adjustment = mode === 'relight' || mode === 'keyOut' || mode === 'upscale'
   const hasArea = !!region.steps.length
   const instruction = useRef<HTMLInputElement>(null)
   const box = useMemo(
@@ -150,7 +163,14 @@ export default function PictureEditor({
   )
   const op = !hasArea && operation === 'subtract' ? (select === 'brush' ? 'add' : 'new') : operation
   function chooseShape(shape: Shape) {
-    if (shape !== 'rect' && shape !== 'ellipse' && shape !== 'brush' && shape !== 'lasso') return
+    if (
+      shape !== 'smart' &&
+      shape !== 'rect' &&
+      shape !== 'ellipse' &&
+      shape !== 'brush' &&
+      shape !== 'lasso'
+    )
+      return
     setPan(false)
     setHiddenMask(false)
     setSelect(shape)
@@ -369,7 +389,8 @@ export default function PictureEditor({
     run(async () => {
       const png = await load()
       if (revision === undefined || candidate?.revision === undefined)
-        setSplit(mode === 'history' || mode === 'relight' || mode === 'keyOut' ? 50 : 0)
+        setSplit(mode === 'history' || adjustment ? 50 : 0)
+      setInspect(false)
       setCandidates((map) => new Map(map).set(key, { png, label, revision }))
     })
   }
@@ -417,15 +438,10 @@ export default function PictureEditor({
     run(async () => {
       const { png } = candidate
       if (canReplace) {
-        const { id, hash } = frame
-        const written = await host('artifacts.writePictures', {
-          op: 'replace',
-          id,
-          frame: frame.frame,
-          version: candidate.requestedVersion ?? frame.version,
-          hash,
+        const written = await replacePicture(
+          { ...frame, version: candidate.requestedVersion ?? frame.version },
           png,
-        })
+        )
         const updated = {
           ...item,
           source: { ...frame, version: written.version, hash: written.frames[0]!.hash },
@@ -476,18 +492,21 @@ export default function PictureEditor({
         })
       }
       if (board && frame && request.sessionId) {
-        await focusPictureChat(
+        const ready = await focusPictureChat(
           request.sessionId,
           frame.id,
           targets,
           request.reference,
           marked ? drawings : undefined,
           prompt,
+          undefined,
+          false,
+          request.references,
         )
+        if (ready) leave()
       } else await selectPictures(request, targets, drawings, asReference)
     })
   if (!mode) return null
-  const adjustment = mode === 'relight' || mode === 'keyOut'
   const local =
     board?.original && overlay && adjustment
       ? {
@@ -546,7 +565,22 @@ export default function PictureEditor({
       : text.trim() || t('pictures.replacePrompt')
     toChat(prompt, true, text)
   }
-  const erase = () => toChat(t('pictures.erasePrompt'), true, '')
+  const lightModel =
+    mode === 'relight' && !many && !request.reference && !request.references?.length
+      ? pricedEdit(models)
+      : undefined
+  const eraseModel = !many && !hasSeveralAreas ? pricedEdit(models) : undefined
+  const erasePrice = eraseModel ? ' · ' + estimate(eraseModel) : ''
+  const erase = () => {
+    const { sessionId } = request
+    if (!sessionId || !eraseModel) return toChat(t('pictures.erasePrompt'), true, '')
+    requestGeneration({
+      model: eraseModel,
+      prompt: t('pictures.erasePrompt'),
+      options: { erase: now },
+      afterSubmit: leave,
+    })
+  }
   const undoButtons = (
     <>
       <PanelButton
@@ -576,7 +610,11 @@ export default function PictureEditor({
   const revision = candidate?.revision !== undefined
   const dimensions =
     comparing && candidate ? iconSize(new Uint8Array(candidate.png), 'image/png') : null
-  const compareControls = <CompareControls split={split} change={setSplit} revision={revision} />
+  function compare(value: number) {
+    setInspect(false)
+    setSplit(value)
+  }
+  const compareControls = <CompareControls split={split} change={compare} revision={revision} />
   const header = board && (!candidate || comparing) && (!selecting || many) && (
     <PictureRow className={cn('flex-nowrap', comparing ? 'picture-compare' : 'pl-1')}>
       {revision ? (
@@ -618,6 +656,7 @@ export default function PictureEditor({
       label={t(`pictures.${mode}`)}
       focus={board ? () => board.stage.current?.focus({ preventScroll: true }) : undefined}
     >
+      {confirmation}
       {header}
       {mode === 'history' && frame && (
         <History
@@ -635,7 +674,23 @@ export default function PictureEditor({
             <Lighting
               {...local}
               ask={request.sessionId ? (text) => toChat(text, false) : undefined}
+              generate={
+                lightModel
+                  ? {
+                      price: estimate(lightModel),
+                      send: (prompt) =>
+                        requestGeneration({
+                          model: lightModel,
+                          prompt,
+                          options: {},
+                          afterSubmit: leave,
+                        }),
+                    }
+                  : undefined
+              }
             />
+          ) : mode === 'upscale' ? (
+            <Upscale {...local} />
           ) : (
             <Backdrop {...local} />
           )}
@@ -649,6 +704,20 @@ export default function PictureEditor({
               <span className="min-w-0 truncate px-2 text-meta font-medium tabular">
                 {queue ? t('pictures.pending', { count: candidates.size }) : candidate.label}
               </span>
+              {mode === 'upscale' && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="ml-auto"
+                  aria-pressed={inspect}
+                  onClick={() => {
+                    setInspect(!inspect)
+                    setSplit(inspect ? 50 : 0)
+                  }}
+                >
+                  {t(inspect ? 'pictures.fitResult' : 'pictures.inspect')}
+                </Button>
+              )}
             </PictureRow>
           )}
           {(!revision || !board) && compareControls}
@@ -680,7 +749,9 @@ export default function PictureEditor({
             )}
             {(canReplace || !board) && (
               <Button size="sm" disabled={busy} onClick={accept}>
-                {canReplace ? t('pictures.accept') : t('pictures.saveCopy')}
+                {canReplace
+                  ? t(revision ? 'pictures.restoreImage' : 'pictures.accept')
+                  : t('pictures.saveCopy')}
               </Button>
             )}
           </PictureRow>
@@ -742,6 +813,16 @@ export default function PictureEditor({
                   {board && !many && close}
                 </div>
               )}
+              {!selecting && board && request.sessionId && (
+                <Button
+                  size="xs"
+                  variant="quiet"
+                  disabled={!now.ink.length || !enabled}
+                  onClick={() => toChat()}
+                >
+                  {t('pictures.toChat')}
+                </Button>
+              )}
               {!selecting && (
                 <Button
                   size="xs"
@@ -761,6 +842,29 @@ export default function PictureEditor({
           )}
           {selecting && (
             <>
+              {select === 'smart' && (
+                <PictureRow className="gap-x-3 px-1">
+                  <SegmentedControl
+                    aria-label={t('studio.segment')}
+                    size="small"
+                    value={method}
+                    segments={(['subject', 'colorArea'] as const).map((value) => ({
+                      value,
+                      label: t(`studio.${value}`),
+                      disabled: !enabled,
+                    }))}
+                    onChange={setMethod}
+                  />
+                  <PictureRange
+                    label={t('pictures.tolerance')}
+                    min={0}
+                    max={70}
+                    value={tolerance}
+                    disabled={!enabled}
+                    onChange={setTolerance}
+                  />
+                </PictureRow>
+              )}
               <PictureRow className="gap-0.5">
                 <SegmentedControl
                   size="small"
@@ -834,12 +938,14 @@ export default function PictureEditor({
                       {request.sessionId && !hasSeveralAreas && (
                         <PanelButton
                           className="picture-action"
-                          label={t('pictures.erase')}
+                          label={
+                            t(eraseModel ? 'pictures.eraseShort' : 'pictures.erase') + erasePrice
+                          }
                           disabled={!enabled || !hasArea}
                           onClick={erase}
                         >
                           <PaneIcon icon={EraserAutoIcon} />
-                          <span aria-hidden>{t('pictures.eraseShort')}</span>
+                          <span aria-hidden>{t('pictures.eraseShort') + erasePrice}</span>
                         </PanelButton>
                       )}
                     </>
@@ -882,10 +988,13 @@ export default function PictureEditor({
                 <PictureRow className="picture-panel__footer">
                   {!hasArea ? (
                     <span className="min-w-0 flex-1 px-1 text-hint text-secondary">
-                      {t(`pictures.guide.${select}`)}
+                      {select === 'smart'
+                        ? t(method === 'subject' ? 'studio.objectHint' : 'studio.smartHint')
+                        : t(`pictures.guide.${select}`)}
                     </span>
                   ) : (
-                    request.sessionId && (
+                    request.sessionId &&
+                    (!board || hasSeveralAreas) && (
                       <Input
                         ref={instruction}
                         key={key + ':' + now.active + ':' + region.text}
@@ -918,10 +1027,12 @@ export default function PictureEditor({
                     <Button
                       size="sm"
                       disabled={!enabled || !hasArea}
-                      onClick={() => sendArea(region.text)}
+                      onClick={() =>
+                        hasSeveralAreas ? sendArea(region.text) : toChat(undefined, true)
+                      }
                     >
                       <PaneIcon icon={AiMagicIcon} />
-                      {t('pictures.toChat')}
+                      {t(hasSeveralAreas ? 'pictures.toChat' : 'studio.describe')}
                     </Button>
                   )}
                   {board && !request.sessionId && hasArea && (
@@ -1055,7 +1166,8 @@ export default function PictureEditor({
               label={candidate.label}
               revision={candidate.revision !== undefined}
               split={split}
-              change={setSplit}
+              change={compare}
+              inspect={mode === 'upscale' && inspect}
               panning={pan || !!board?.spaceHeld}
             />
           ) : adjustment || mode === 'history' ? null : mode === 'crop' && framing ? (
@@ -1082,9 +1194,13 @@ export default function PictureEditor({
                       box,
                       actions: {
                         describe: request.sessionId
-                          ? () => instruction.current?.focus()
+                          ? () =>
+                              board && !hasSeveralAreas
+                                ? toChat(undefined, true)
+                                : instruction.current?.focus()
                           : undefined,
                         cutout: board ? cutout : undefined,
+                        erasePrice,
                         erase: board && request.sessionId && !hasSeveralAreas ? erase : undefined,
                         clear: clearArea,
                         adjust: () => setOperation('new'),
@@ -1093,6 +1209,9 @@ export default function PictureEditor({
                     }
                   : undefined
               }
+              src={src ?? undefined}
+              tolerance={tolerance}
+              subject={method === 'subject'}
               drawing={now}
               hideMask={selecting && hiddenMask}
               brush={brush}

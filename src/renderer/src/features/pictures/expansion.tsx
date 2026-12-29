@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
+import { PICTURE_EDGE, PICTURE_PIXELS } from '@shared/artifact-pictures'
+import type { ImageModel } from '@shared/generated-image'
+import { estimate, pricedEdit } from './picture-pricing'
 import { Button } from '@renderer/components/ui/button'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import { ViewerSlot } from '@renderer/features/artifacts/viewer-shell'
@@ -18,25 +21,55 @@ const clamp = (n: number) => Math.min(1, Math.max(0, n))
 // Preview inside each selected frame. The saved canvas is untouched until a result is adopted.
 export default function ExpansionPreview({
   targets,
+  models,
   pages,
   sessionId,
   stage,
   close,
   apply,
 }: {
+  models: ImageModel[]
   targets: ViewerItem[]
   pages: readonly CanvasPage[]
   sessionId: string
   stage: RefObject<HTMLDivElement | null>
   close: () => void
-  apply: (plan: Expansion, label: string) => Promise<boolean>
+  apply: (plan: Expansion, label: string, model?: ImageModel) => Promise<boolean>
 }) {
   const { t } = useTranslation('artifacts')
   const room = useDockWidth()
   const [plan, setPlan] = useState<Expansion>({ ratio: 1, padding: 15, x: 0.5, y: 0.5 })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const label = ratios.find(([, value]) => value === plan.ratio)![0]
+  const [size, setSize] = useState('')
+  const [dimensions, setDimensions] = useState<Record<string, { width: number; height: number }>>(
+    {},
+  )
+  const sizes = [
+    ...new Set(
+      models
+        .filter((m) => m.capabilities.edits && m.capabilities.formats.includes('png'))
+        .flatMap((m) => m.capabilities.sizes),
+    ),
+  ].filter((s) => {
+    const [w, h] = s.split('x').map(Number)
+    return (
+      w &&
+      h &&
+      w <= PICTURE_EDGE &&
+      h <= PICTURE_EDGE &&
+      w * h <= PICTURE_PIXELS &&
+      targets.every((item) => {
+        const d = dimensions[item.key]
+        return d && d.width <= w && d.height <= h && (d.width < w || d.height < h)
+      })
+    )
+  })
+  const loaded = targets.every((item) => dimensions[item.key])
+  const fixed = sizes.includes(size) ? size : sizes[0]
+  const paid = fixed ? pricedEdit(models, fixed) : undefined
+  const actual = fixed ? { ...plan, size: fixed } : plan
+  const label = fixed?.replace('x', ' × ') ?? ratios.find(([, value]) => value === plan.ratio)![0]
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
@@ -60,7 +93,7 @@ export default function ExpansionPreview({
     setBusy(true)
     setError('')
     try {
-      if (await apply(plan, label)) close()
+      if (await apply(actual, label, paid)) close()
     } catch (e) {
       setError(errorMessage(e))
     } finally {
@@ -81,7 +114,14 @@ export default function ExpansionPreview({
             <Placement
               item={item}
               sessionId={sessionId}
-              plan={plan}
+              plan={actual}
+              measured={(width, height) =>
+                setDimensions((d) =>
+                  d[item.key]?.width === width && d[item.key]?.height === height
+                    ? d
+                    : { ...d, [item.key]: { width, height } },
+                )
+              }
               change={setPlan}
               disabled={busy}
             />
@@ -112,21 +152,41 @@ export default function ExpansionPreview({
               <PaneIcon icon={Cancel01Icon} />
             </PanelButton>
           </PictureRow>
-          <PictureRatios
-            ratio={plan.ratio}
-            choose={(ratio) => setPlan({ ...plan, ratio })}
-            disabled={busy}
-          />
-          <PictureRow className="gap-3 pl-1">
-            <PictureRange
-              label={t('pictures.padding')}
-              min={0}
-              max={100}
-              step={5}
-              value={plan.padding}
+          {fixed ? (
+            <PictureRow>
+              {sizes.map((s) => (
+                <Button
+                  key={s}
+                  size="xs"
+                  variant={s === fixed ? 'secondary' : 'quiet'}
+                  disabled={busy}
+                  onClick={() => setSize(s)}
+                >
+                  {s.replace('x', ' × ')}
+                </Button>
+              ))}
+            </PictureRow>
+          ) : (
+            <PictureRatios
+              ratio={plan.ratio}
+              choose={(ratio) => setPlan({ ...plan, ratio })}
               disabled={busy}
-              onChange={(padding) => setPlan({ ...plan, padding })}
             />
+          )}
+          <PictureRow className="gap-3 pl-1">
+            {fixed ? (
+              <span className="text-meta text-secondary">{paid?.id ?? estimate()}</span>
+            ) : (
+              <PictureRange
+                label={t('pictures.padding')}
+                min={0}
+                max={100}
+                step={5}
+                value={plan.padding}
+                disabled={busy}
+                onChange={(padding) => setPlan({ ...plan, padding })}
+              />
+            )}
             <Button
               size="sm"
               variant="ghost"
@@ -140,10 +200,15 @@ export default function ExpansionPreview({
             <Button size="sm" variant="ghost" disabled={busy} onClick={close}>
               {t('pictures.cancel')}
             </Button>
-            <Button size="sm" disabled={busy} onClick={() => void confirm()}>
-              {t('pictures.expandInChat')}
+            <Button size="sm" disabled={busy || !loaded} onClick={() => void confirm()}>
+              {paid
+                ? t('studio.expand', { size: label }) + ' · ' + estimate(paid, targets.length)
+                : t('pictures.expandInChat')}
             </Button>
           </PictureRow>
+          {loaded && models.length > 0 && !fixed && (
+            <span className="text-meta text-secondary">{t('studio.unavailable')}</span>
+          )}
           {busy && <Skeleton className="h-1 w-full" />}
           {error && (
             <span role="alert" className="text-meta text-danger">
@@ -158,12 +223,14 @@ export default function ExpansionPreview({
 
 function Placement({
   item,
+  measured,
   sessionId,
   plan,
   change,
   disabled,
 }: {
   item: ViewerItem
+  measured: (width: number, height: number) => void
   sessionId: string
   plan: Expansion
   change: (plan: Expansion) => void
@@ -172,6 +239,7 @@ function Placement({
   const { t } = useTranslation('artifacts')
   const [image, setImage] = useState<HTMLImageElement | null>(null)
   const [error, setError] = useState('')
+  const notify = useEffectEvent(measured)
   const drag = useRef<{
     id: number
     x: number
@@ -188,7 +256,10 @@ function Placement({
         if (!alive) return
         img.src = URL.createObjectURL(file)
         await img.decode()
-        if (alive) setImage(img)
+        if (alive) {
+          setImage(img)
+          notify(img.naturalWidth, img.naturalHeight)
+        }
       })
       .catch((e) => {
         if (alive) setError(errorMessage(e))

@@ -647,6 +647,7 @@ function codexServer(server: McpServer): JsonValue | null {
   if (server.type === 'sse') return null
   return {
     url: server.url,
+    ...(server.toolTimeoutMs && { tool_timeout_sec: Math.ceil(server.toolTimeoutMs / 1000) }),
     http_headers: Object.fromEntries(server.headers.map((h) => [h.name, h.value])),
     ...(server.autoAllow && server.autoAllow.length > 0
       ? {

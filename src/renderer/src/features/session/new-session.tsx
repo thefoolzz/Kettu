@@ -116,7 +116,7 @@ import { chosenProjectOwner } from '@renderer/features/split/new-session-project
 import { usePane } from '@renderer/features/split/pane-context'
 import { useScrollbarGutter } from '@renderer/hooks/use-scrollbar-gutter'
 import { useCloudOff } from '@renderer/lib/cloud'
-import { basename, limitPhrase, longAgo, resetTime } from '@renderer/lib/format'
+import { basename, limitPhrase, resetTime } from '@renderer/lib/format'
 import { errorMessage, host, hostAt } from '@renderer/lib/host'
 import { prepareWorkflowForHostSave } from '@renderer/lib/workflow-host-save'
 import { hostOfPath } from '@renderer/lib/host-paths'
@@ -271,7 +271,9 @@ import {
   type GreetingMoment,
   type GreetingPeriod,
 } from './new-session/greeting'
-import { pickupSessions, pickupState } from './new-session/picker'
+import { pickupSessions } from './new-session/picker'
+import { PickupStatus } from './new-session/pickup-status'
+import { useImageComposer } from '../pictures/image-composer'
 import { RecentArtifacts } from './new-session/recent-artifacts'
 import { AgentGuide } from './new-session/agent-guide'
 import { FailedAgentsLine } from './new-session/failed-agents-line'
@@ -1431,7 +1433,31 @@ function DraftComposer({
   })()
   const rawMode = config?.find((o): o is SelectOption => o.category === 'mode' && isSelect(o))
 
+  const image = useImageComposer(
+    'new:' + draftKey,
+    box,
+    null,
+    !!agentId &&
+      !isWeb &&
+      hostId === null &&
+      !parent &&
+      !inBotMode &&
+      !workflowMode &&
+      !folderMissing &&
+      !whereExisting &&
+      !whereWorktree,
+    (title) =>
+      host('sessions.create', {
+        agentId: agentId!,
+        projectPath: projectPath ?? scratchFolder,
+        ...(projectOwner && { projectOwner }),
+        ...(role && { role: role.ref }),
+        provider: providerArg,
+        title,
+      }),
+  )
   const send = async ({ accountChecked = false } = {}) => {
+    if (image.active) return image.send()
     if (inBotMode && selectedBot) {
       if (!canSend(box.source.text) || sending.current) return
       sending.current = true
@@ -2094,6 +2120,10 @@ function DraftComposer({
     const sends = sendKey === 'enter' ? !event.shiftKey : isMod(event)
     if (!sends) return
     event.preventDefault()
+    if (image.active) {
+      if (!event.repeat) void image.send()
+      return
+    }
     if (canSend(box.source.text)) void send()
     else if (holdsMessage(box.source.text)) blockedEnter.enter()
   }
@@ -2210,6 +2240,7 @@ function DraftComposer({
             <SharedAccountNotice key="shared-account" {...sharedAccount.notice} />
           )}
         </AnimatePresence>
+        {image.above}
         <ChatComposer
           top={
             (workflowMode && taskPath && selection) ||
@@ -2272,7 +2303,7 @@ function DraftComposer({
                     : selectedBot.paused
                       ? tb('state.pausedComposer', { name: selectedBot.name })
                       : tb('chats.placeholderNew')
-                  : reached && (reached.resetsAt || reached.extraUsage)
+                  : !image.active && reached && (reached.resetsAt || reached.extraUsage)
                     ? tc(
                         reached.extraUsage
                           ? 'prompt.placeholder.limitExtraUsage'
@@ -2288,7 +2319,7 @@ function DraftComposer({
                               name:
                                 aiDraft?.workflow.name ?? (workflow ? workflowName(workflow) : ''),
                             })
-                      : t('newSession.describeTask')
+                      : (image.placeholder ?? t('newSession.describeTask'))
               }
               label={
                 inBotMode
@@ -2319,6 +2350,7 @@ function DraftComposer({
           models={[]}
           extra={
             <>
+              {image.toggle}
               <ComposerSlot box={box} />
               <PromptStashTrigger
                 draft={stash.draft}
@@ -2376,7 +2408,11 @@ function DraftComposer({
           voice={false}
           tools={toolsTheme && ((controls) => <ThemedTools of={toolsTheme} controls={controls} />)}
           send={
-            workflowMode ? (
+            image.active ? (
+              <BoxReads box={box} read={(text) => !!text.trim()}>
+                {image.control}
+              </BoxReads>
+            ) : workflowMode ? (
               <div className="inline-flex items-center gap-2">
                 <Tooltip>
                   <TooltipTrigger render={<span className="kettu-send-wrap" />}>
@@ -2907,43 +2943,4 @@ function PickUp({ hidden }: { hidden: boolean }) {
       </div>
     </section>
   )
-}
-
-function PickupStatus({ session, now }: { session: SessionSummary; now: number }) {
-  const { t } = useTranslation('session')
-  const state = pickupState(session)
-  switch (state) {
-    case 'waiting':
-      return (
-        <span className="kettu-pickup__status" data-status="waiting">
-          <span aria-hidden className="kettu-pickup__dot" />
-          {t('newSession.pickup.waiting')}
-        </span>
-      )
-    case 'working':
-      return (
-        <span className="kettu-pickup__status">
-          <TurnDots phase="working" className="size-2.75" />
-          {t('newSession.pickup.working')}
-        </span>
-      )
-    case 'failed':
-      return (
-        <span className="kettu-pickup__status" data-status="failed">
-          {t('newSession.pickup.failed')}
-        </span>
-      )
-    case 'signIn':
-      return (
-        <span className="kettu-pickup__status" data-status="waiting">
-          {t('newSession.pickup.signIn')}
-        </span>
-      )
-    case 'finished':
-      return (
-        <span className="kettu-pickup__status">
-          {t('newSession.pickup.finished', { ago: longAgo(session.updatedAt, now) })}
-        </span>
-      )
-  }
 }

@@ -60,7 +60,11 @@ export interface ViewerState {
   file: string | null
   /** The frames selected on the canvas. */
   selection: readonly string[]
-  pictureReference?: { key: string; hash: string } | null
+  pictureReferences?: {
+    key: string
+    hash: string
+    role: import('@shared/picture-jobs').ReferenceRole
+  }[]
   pictureQueries?: Map<string, PictureQuery>
   pagesFilter: PagesFilter
   /** How an opened frame is sized. */

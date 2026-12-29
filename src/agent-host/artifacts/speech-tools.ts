@@ -2,7 +2,7 @@ import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { PlatformCatalog } from '@shared/host-control'
 import { receiptHeaders } from '../providers/turn-receipts'
 import { loopbackFetch } from '../network'
-import { saveMedia } from './save-media'
+import { MEDIA_REQUEST_TIMEOUT_MS, saveMedia } from './save-media'
 import { readSource, SourceError } from './sources'
 import type { Caller } from './tools'
 
@@ -73,7 +73,7 @@ export async function callSpeech(
     return fail('Invalid speech arguments.')
   const args = input as Record<string, unknown>
   const asr = name === 'transcribe_audio'
-  const timeout = AbortSignal.timeout(190000)
+  const timeout = AbortSignal.timeout(MEDIA_REQUEST_TIMEOUT_MS)
   const cancel = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
     let body: RequestInit['body']

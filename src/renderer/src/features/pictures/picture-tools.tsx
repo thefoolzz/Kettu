@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import {
   ArrowUpRight01Icon,
+  AiMagicIcon,
   BrushIcon,
   CircleIcon,
   CursorRectangleSelection01Icon,
@@ -59,9 +60,10 @@ export function Brushes({
 }) {
   const { t } = useTranslation('artifacts')
   const shapes = select
-    ? (['rect', 'ellipse', 'lasso', 'brush'] as const)
+    ? (['smart', 'rect', 'ellipse', 'lasso', 'brush'] as const)
     : (['pen', 'arrow', 'rect', 'ellipse', 'eraser'] as const)
   const icons = {
+    smart: AiMagicIcon,
     rect: select ? CursorRectangleSelection01Icon : RectangularIcon,
     ellipse: CircleIcon,
     lasso: LassoTool01Icon,
@@ -77,7 +79,7 @@ export function Brushes({
           key={s}
           className="kp-tool--annotate"
           pressed={shape === s}
-          label={t(`pictures.${s}`)}
+          label={s === 'smart' ? t('studio.smart') : t(`pictures.${s}`)}
           shortcut={select && s === 'brush' ? '[  ]' : undefined}
           onClick={() => onShape(s)}
         >

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSmartSelection } from './smart-selection'
 import { AreaOverlay, type AreaActions } from './area-overlay'
 import { moveBox, reframeArea, resized, type Handle } from './area-geometry'
 import { cn } from '@renderer/lib/utils'
@@ -67,6 +68,9 @@ export interface Brush {
 
 export function Painting({
   drawing,
+  src,
+  tolerance,
+  subject,
   area,
   hideMask,
   brush,
@@ -76,6 +80,9 @@ export function Painting({
   onStart,
 }: {
   drawing: Drawing
+  src?: string
+  tolerance: number
+  subject: boolean
   area?: { box: Crop; actions: AreaActions }
   hideMask: boolean
   brush: Brush | null
@@ -155,6 +162,26 @@ export function Painting({
     first.length === 1 && first[0]?.op !== 'invert' && first[0]?.stroke.shape === 'ellipse'
   const round = brush?.shape === 'brush' || brush?.shape === 'eraser'
 
+  const smart = useSmartSelection(
+    brush?.shape === 'smart' ? src : undefined,
+    width,
+    height,
+    tolerance,
+    subject,
+    (stroke, op) => {
+      if (!stroke) {
+        draw(drawing)
+        return
+      }
+      const next = addStroke(drawing, stroke, op ?? brush?.op ?? 'new')
+      if (op) commit(next)
+      else draw(next)
+    },
+  )
+  const sample = (e: PointerEvent, box: DOMRect) => ({
+    x: (e.clientX - box.left) / box.width,
+    y: (e.clientY - box.top) / box.height,
+  })
   const start = (event: PointerEvent, handle?: Handle | 'move') => {
     const el = canvas.current
     if (!el || !brush || event.button !== 0 || live.current) return
@@ -163,6 +190,13 @@ export function Painting({
     if (onStart) onStart()
     else el.focus({ preventScroll: true })
     const box = el.getBoundingClientRect()
+    if (brush.shape === 'smart' && (!handle || event.altKey || event.shiftKey)) {
+      smart.current(
+        sample(event, box),
+        event.altKey && first.length ? 'subtract' : event.shiftKey ? 'add' : (brush.op ?? 'new'),
+      )
+      return
+    }
     const pointer = event.pointerId
     el.setPointerCapture(pointer)
     if (handle && area && !event.altKey && (handle !== 'move' || !event.shiftKey)) {
@@ -282,6 +316,10 @@ export function Painting({
         aria-label={t('pictures.mark')}
         onPointerDown={(event) => start(event)}
         onPointerMove={(event) => {
+          if (brush?.shape === 'smart' && !live.current) {
+            smart.current(sample(event, event.currentTarget.getBoundingClientRect()))
+            return
+          }
           if (round && ring.current && live.current?.kind !== 'adjust') {
             const box = live.current?.box ?? event.currentTarget.getBoundingClientRect()
             const p = point(event, box)
@@ -291,6 +329,7 @@ export function Painting({
           move(event)
         }}
         onPointerLeave={() => {
+          if (brush?.shape === 'smart' && !live.current) smart.current()
           if (ring.current) ring.current.hidden = true
         }}
         onPointerUp={(event) => move(event, true)}

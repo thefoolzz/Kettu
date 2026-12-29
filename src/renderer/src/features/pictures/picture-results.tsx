@@ -12,7 +12,6 @@ import { readPicture } from '@renderer/features/session/media/picture-source'
 import { entryItems, type ViewerItem } from '@renderer/features/session/media/viewer-items'
 import { useThreadsStore } from '@renderer/stores/threads'
 import type { ViewerRequest } from '@renderer/stores/viewer'
-import { Choice } from './picture-tools'
 
 // A request boundary belongs to one user message. Never match an unrelated turn by image count.
 function recent(thread: ThreadState | null | undefined, root: string | null, mark?: string) {
@@ -130,7 +129,6 @@ function Result({
 
 export function PictureResults({
   request,
-  targets,
   current,
   compact,
   choose,
@@ -156,18 +154,14 @@ export function PictureResults({
     () => recent(thread, request.projectPath, match?.mark),
     [thread, request.projectPath, match?.mark],
   )
-  const order = match ? [...match.versions.keys()] : []
-  const paired = match?.output === 'edit' && results.length === order.length
-  const together =
-    paired && targets.length > 1 && targets.every((target) => queries?.get(target.key) === match)
-  const aligned = paired ? [results[order.indexOf(current.key)]!] : results
-  if (!aligned.length && compact && !match)
+  // The user explicitly pairs the chosen reply with the current frame and its sent mask.
+  if (!results.length && compact && !match)
     return (
       <span className="picture-hint px-1 text-hint text-secondary">
         {t('pictures.compareHint')}
       </span>
     )
-  if (!aligned.length)
+  if (!results.length)
     return (
       <span className="px-2 text-meta text-muted-foreground">
         {t(match ? 'pictures.waitingResult' : 'pictures.noResults')}
@@ -179,7 +173,7 @@ export function PictureResults({
         {t(match ? 'pictures.resultMatch' : 'pictures.pickResult')}
       </span>
       <div className="picture-results flex max-w-full items-center gap-0.5 overflow-x-auto">
-        {aligned.map((item, index) => (
+        {results.map((item, index) => (
           <Result
             key={item.key}
             request={request}
@@ -190,19 +184,6 @@ export function PictureResults({
           />
         ))}
       </div>
-      {together && (
-        <Choice
-          disabled={disabled}
-          onClick={() =>
-            choose(
-              targets.map((target) => results[order.indexOf(target.key)]!),
-              match,
-            )
-          }
-        >
-          {t('pictures.compareAll', { count: targets.length })}
-        </Choice>
-      )}
     </>
   )
 }

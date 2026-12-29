@@ -71,6 +71,7 @@ export function transformCrop(
 export interface Expansion {
   ratio: number
   padding: number
+  size?: string
   x: number
   y: number
 }
@@ -78,8 +79,9 @@ export interface Expansion {
 // The preview and the edit request use the same offsets in original image pixels.
 export function expansion(width: number, height: number, plan: Expansion): ExpansionBox {
   const factor = 1 + plan.padding / 100
-  const w = Math.round(Math.max(width, height * plan.ratio) * factor)
-  const h = Math.round(Math.max(height, width / plan.ratio) * factor)
+  const [fixedWidth, fixedHeight] = plan.size?.split('x').map(Number) ?? []
+  const w = fixedWidth ?? Math.round(Math.max(width, height * plan.ratio) * factor)
+  const h = fixedHeight ?? Math.round(Math.max(height, width / plan.ratio) * factor)
   return {
     width: w,
     height: h,

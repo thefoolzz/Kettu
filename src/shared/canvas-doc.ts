@@ -3,6 +3,8 @@
 // canvas, stored as `canvas.json` in each version; pages are HTML files of the same version. Clients and agents change it through operations, which the agent
 // host applies in arrival order, the last one winning per property.
 
+import { frameActions } from './canvas-actions'
+
 export const CANVAS_FILE = 'canvas.json'
 export const CANVAS_FORMAT = 1
 
@@ -116,6 +118,7 @@ export type CanvasNote = TextNote | StickyNote | PenNote | ShapeNote
 
 export interface CanvasDoc {
   format: typeof CANVAS_FORMAT
+  board?: 'pictures'
   canvases: CanvasSheet[]
   /** In paint order, first at the back. */
   pages: CanvasPage[]
@@ -468,7 +471,8 @@ export function parseCanvasDoc(json: string): CanvasDoc {
     fail(`the canvas document is not valid JSON: ${(error as Error).message}`)
   }
   if (!isRecord(raw)) fail('the canvas document must be a JSON object')
-  only(raw, ['format', 'canvases', 'pages', 'notes'], 'the canvas document')
+  only(raw, ['format', 'board', 'canvases', 'pages', 'notes'], 'the canvas document')
+  if (raw.board !== undefined && raw.board !== 'pictures') fail('unknown canvas board type')
   if (raw.format !== undefined && raw.format !== CANVAS_FORMAT) {
     fail(`the canvas document's format must be ${CANVAS_FORMAT}`)
   }
@@ -489,7 +493,7 @@ export function parseCanvasDoc(json: string): CanvasDoc {
   )
   const loose = { canvases, pages, notes }
   checkLinks(loose)
-  return placePages(loose)
+  return placePages({ ...loose, board: raw.board })
 }
 
 /**
@@ -591,6 +595,7 @@ export function joinedEnds(
 
 /** Gives each page written without a place one after the pages already placed. */
 function placePages(doc: {
+  board?: CanvasDoc['board']
   canvases: CanvasSheet[]
   pages: LoosePage[]
   notes: CanvasNote[]
@@ -609,6 +614,7 @@ function placePages(doc: {
   }
   return {
     format: CANVAS_FORMAT,
+    ...(doc.board && { board: doc.board }),
     canvases: doc.canvases,
     pages: doc.pages.map((p) => done.get(p.id)!),
     notes: doc.notes,
@@ -704,6 +710,8 @@ function removeFrom(doc: CanvasDoc, key: string): CanvasDoc {
   if (!found) return doc
   switch (found.type) {
     case 'canvas':
+      if (doc.pages.some((p) => p.canvas === key && !frameActions(p).remove))
+        fail('cannot remove a canvas with a locked frame')
       return {
         ...doc,
         canvases: doc.canvases.filter((c) => c.id !== key),
@@ -711,6 +719,7 @@ function removeFrom(doc: CanvasDoc, key: string): CanvasDoc {
         notes: doc.notes.filter((n) => n.canvas !== key),
       }
     case 'page':
+      if (!frameActions(doc.pages[found.index]!).remove) fail('cannot remove a locked frame')
       return {
         ...doc,
         pages: doc.pages.filter((p) => p.id !== key),
@@ -757,6 +766,12 @@ export function applyCanvasOps(start: CanvasDoc, ops: readonly CanvasOp[]): Canv
       case 'set': {
         const found = find(doc, op.id)
         if (!found) continue
+        if (
+          found.type === 'page' &&
+          op.key !== 'locked' &&
+          !frameActions(doc.pages[found.index]!).move
+        )
+          fail('cannot change a locked frame')
         if (!SETTABLE[found.type].includes(op.key))
           fail(`${what} cannot set "${op.key}" on a ${found.type}`)
         const list = (found.type === 'canvas'
@@ -793,6 +808,8 @@ export function applyCanvasOps(start: CanvasDoc, ops: readonly CanvasOp[]): Canv
       case 'order': {
         const found = find(doc, op.id)
         if (!found || (found.type !== 'page' && found.type !== 'note')) continue
+        if (found.type === 'page' && !frameActions(doc.pages[found.index]!).move)
+          fail('cannot reorder a locked frame')
         const key = found.type === 'page' ? 'pages' : 'notes'
         const items = [...(doc[key] as { id: string }[])]
         const [item] = items.splice(found.index, 1)

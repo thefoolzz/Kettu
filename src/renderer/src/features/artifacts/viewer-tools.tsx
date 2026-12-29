@@ -1335,6 +1335,7 @@ export function useViewerTools(input: ToolsInput) {
       key: 'history',
       body: (
         <HistoryCard
+          controls={input.doc && latest ? input.controls : null}
           id={id}
           versions={versions}
           batches={batches}

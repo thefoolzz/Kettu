@@ -68,7 +68,6 @@
   "src/renderer/src/features/agents/agent-model-picker.tsx": 3300,
   "src/renderer/src/features/artifacts/artifact-viewer.tsx": 2500,
   "src/renderer/src/features/artifacts/artifacts-page.tsx": 2150,
-  "src/renderer/src/features/artifacts/canvas-editor.tsx": 2400,
   "src/renderer/src/features/board/board.css": 4350,
   "src/renderer/src/features/bots/bot-pages.css": 4850,
   "src/renderer/src/features/bots/bot-panel-views.tsx": 2150,

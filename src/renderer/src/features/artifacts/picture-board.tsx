@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } 
 import {
   ArrowUpRight01Icon,
   ArrowExpand01Icon,
+  Download04Icon,
   AiMagicIcon,
   Eraser01Icon,
   ImageAdd01Icon,
@@ -14,16 +15,20 @@ import {
   ZoomInAreaIcon,
 } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
-import { pictureAsset } from '@shared/artifact-pictures'
+import { useBoardCommands } from '../pictures/use-board-commands'
+import { appendPictures } from '../pictures/picture-writes'
+import { canArrange, frameActions } from '@shared/canvas-actions'
+import type { CanvasStates } from './canvas-editor'
+import type { ReferenceRole } from '@shared/picture-jobs'
+import { useBoardReview } from '../pictures/use-board-review'
 import type { CanvasPage } from '@shared/canvas-doc'
 import { lazyPart, Placeholder } from '@renderer/components/lazy-part'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import type { Drawing } from '../pictures/pixels'
-import type { Expansion } from '../pictures/picture-geometry'
 import { modeIcons } from '../pictures/picture-modes'
 import { toast } from '@renderer/components/ui/toast'
 import type { ViewerItem } from '@renderer/features/session/media/viewer-items'
-import { errorMessage, host } from '@renderer/lib/host'
+import { errorMessage } from '@renderer/lib/host'
 import { setPaneSelection, useArtifactsStore } from '@renderer/stores/artifacts'
 import { setViewerState, useViewerState } from '@renderer/stores/artifact-viewer'
 import { useViewStore } from '@renderer/stores/view'
@@ -32,30 +37,20 @@ import { openViewer, type PictureMode, type ViewerRequest } from '@renderer/stor
 import type { DocPageActions } from './canvas-dock'
 import type { Camera } from './camera'
 import { BoardPen, type Pen } from './board-pen'
-import type { ShownVersion } from './use-artifact'
 import type { CanvasDocState } from './use-canvas-doc'
 import { DockButton, DockMenu, type DockTool } from './viewer-dock'
 import { ViewerSlot } from './viewer-shell'
 
 const ExpansionPreview = lazyPart(() => import('../pictures/expansion'))
+const PictureOutput = lazyPart(() => import('../pictures/picture-output'))
+const FrameJobs = lazyPart(() => import('../pictures/frame-jobs'))
+const PictureReview = lazyPart(() => import('../pictures/picture-review'))
 const BoardEditor = lazyPart(() => import('../pictures/board-editor'))
-
-/** Only canvases made entirely of picture frames get direct manipulation and the short dock. */
-export function isPictureBoard(shown: ShownVersion | null | undefined): boolean {
-  if (!shown?.doc || !shown.sums) return false
-  const { pages } = shown.doc
-  const sums = shown.sums
-  // Removing the last picture leaves its files in the version for undo.
-  if (!pages.length) return [...sums.keys()].some((path) => /^picture-p[a-z0-9]+\.png$/.test(path))
-  return pages.every((page) => {
-    const asset = pictureAsset(page)
-    return asset !== null && sums.has(asset) && sums.has(page.file)
-  })
-}
 
 export function usePictureBoard({
   pictureBoard,
   pageActions,
+  states,
   beside,
   id,
   sessionId,
@@ -74,6 +69,7 @@ export function usePictureBoard({
 }: {
   pictureBoard: boolean
   pageActions: DocPageActions | null
+  states?: CanvasStates | null
   beside: boolean
   id: string
   sessionId: string | null
@@ -93,12 +89,20 @@ export function usePictureBoard({
   const { t } = useTranslation('artifacts')
   const [input, setInput] = useState<HTMLInputElement | null>(null)
   const [busy, setBusy] = useState(false)
-  const style = useViewerState(id, (s) => s.pictureReference)
-  const setStyle = (item: ViewerItem | null) =>
+  const style = useViewerState(id, (s) => s.pictureReferences)
+  const setStyle = (item: ViewerItem, role: ReferenceRole = 'style') => {
+    const others = (style ?? []).filter((r) => r.key !== item.key)
     setViewerState(id, {
-      pictureReference:
-        item?.source.kind === 'picture' ? { key: item.key, hash: item.source.hash } : null,
+      pictureReferences:
+        item.source.kind === 'picture'
+          ? [...others, { key: item.key, hash: item.source.hash, role }]
+          : others,
     })
+  }
+  const [output, setOutput] = useState<{ palette: boolean; selection: readonly string[] } | null>(
+    null,
+  )
+  if (output && output.selection !== selection) setOutput(null)
   const [pen, setPen] = useState<Pen | null>(null)
   const [expanding, setExpanding] = useState<readonly string[] | null>(null)
   const [editing, setEditing] = useState<{
@@ -112,9 +116,14 @@ export function usePictureBoard({
   const pictures = useMemo(
     () =>
       pages.flatMap((p): ViewerItem[] => {
-        const path = pictureAsset(p)
+        const permissions = frameActions(p, {
+          readOnly,
+          writing: states?.held.has(p.id) || states?.writing?.frame === p.id,
+          session: !!sessionId,
+        })
+        const path = permissions.export
         const hash = path && sums?.get(path)
-        if (!path || !hash) return []
+        if (!path || !hash || !sums?.has(p.file)) return []
         return [
           {
             key: p.id,
@@ -127,19 +136,28 @@ export function usePictureBoard({
               path,
               frame: p.id,
               hash,
-              readOnly: readOnly || p.locked,
+              readOnly: !permissions.replace,
             },
           },
         ]
       }),
-    [pages, sums, id, version, readOnly],
+    [pages, sums, id, version, readOnly, states?.held, states?.writing?.frame, sessionId],
   )
-  const reference = pictures.find(
-    (p) => p.key === style?.key && p.source.kind === 'picture' && p.source.hash === style.hash,
-  )
+  const references = (style ?? []).flatMap(({ key, hash, role }) => {
+    const item = pictures.find(
+      (p) => p.key === key && p.source.kind === 'picture' && p.source.hash === hash,
+    )
+    return item ? [{ ...item, role }] : []
+  })
+  const reference = references.find((r) => selection.includes(r.key)) ?? references[0]
   const selected = selection.flatMap((key) => pictures.find((p) => p.key === key) ?? [])
-  const picked = selected.filter((p) => p.key !== reference?.key)
-  const show = (items: ViewerItem[], item: ViewerItem, edit?: PictureMode) => {
+  const picked = selected.filter((p) => !references.some((r) => r.key === p.key))
+  const show = (
+    items: ViewerItem[],
+    item: ViewerItem,
+    edit?: PictureMode,
+    pickedKeys = selection,
+  ) => {
     const session = sessionId ? useSessionsStore.getState().byId[sessionId] : null
     const request: ViewerRequest = {
       sessionId: session?.id ?? null,
@@ -149,6 +167,7 @@ export function usePictureBoard({
       items,
       multiple: !!edit && items.length > 1,
       reference,
+      references,
       edit,
       surface: 'canvas',
       from: null,
@@ -156,7 +175,9 @@ export function usePictureBoard({
     if (pictureBoard && edit) {
       stage.current?.focus({ preventScroll: true })
       setEditing(
-        editing ? { ...editing, mode: edit } : { selection, request, mode: edit, index: 0 },
+        editing
+          ? { ...editing, mode: edit }
+          : { selection: pickedKeys, request, mode: edit, index: 0 },
       )
     } else openViewer(request)
   }
@@ -169,15 +190,18 @@ export function usePictureBoard({
   const available = !disabled && (pictureBoard || !!pictures.length)
   const onlyPictures = selected.length > 0 && selected.length === selection.length
   const targets = picked.length ? picked : selected
-  const canAsk = !!sessionId && targets.length > 0
+  const editable =
+    available &&
+    onlyPictures &&
+    !readOnly &&
+    targets.every(({ source }) => source.kind === 'picture' && !source.readOnly)
+  const canAsk = editable && !!sessionId
   if (expanding && (expanding !== selection || !available || !onlyPictures || !canAsk || readOnly))
     setExpanding(null)
   if (
     editing &&
     (editing.selection !== selection ||
-      !available ||
-      !onlyPictures ||
-      readOnly ||
+      !editable ||
       editing.request.sessionId !== sessionId ||
       editing.request.reference?.key !== reference?.key ||
       (!editing.mode &&
@@ -187,7 +211,8 @@ export function usePictureBoard({
         })))
   )
     setEditing(null)
-  const live = available && beside && !readOnly && !pen && !!sessionId
+  const live =
+    available && beside && !readOnly && !pen && !!sessionId && (!onlyPictures || editable)
   // Restoring the canvas or resizing a frame must not put a dismissed pick back in the chat.
   const last = useRef({ selection, style })
   const followPick = useEffectEvent(async (cancelled: () => boolean) => {
@@ -197,7 +222,7 @@ export function usePictureBoard({
     const session = useSessionsStore.getState().byId[sessionId]
     if (!session) return
     await selectPictures(
-      { sessionId, projectPath: session.projectPath, reference },
+      { sessionId, projectPath: session.projectPath, reference, references },
       targets,
       editing?.drawings,
       !picked.length,
@@ -224,58 +249,88 @@ export function usePictureBoard({
     }
   }, [beside, sessionId, id, selection, style, live, version, onlyPictures])
   const edit = (mode: PictureMode) => {
-    const items = picked.length ? picked : selected
-    if (items[0]) show(items, items[0], mode)
+    if (editable && targets[0]) show(targets, targets[0], mode)
   }
   const asReference = reference && !picked.length
-  const clearReference = () => setStyle(null)
-  const useReference = () => {
+  const clearReference = () =>
+    setViewerState(id, {
+      pictureReferences: style?.filter((r) => r.key !== reference?.key) ?? [],
+    })
+  const assignReference = (role: ReferenceRole = 'style') => {
     const item = selected[0]!
-    setStyle(item)
+    setStyle(item, role)
     if (selected.length > 1) setSelection(selected.slice(1).map((p) => p.key))
   }
-  const askAgent = async (
-    prompt?: string,
-    options: { expand?: Expansion; marked?: boolean; combine?: boolean } = {},
-  ) => {
-    if (!sessionId || !targets.length) return false
-    try {
-      const { focusPictureChat } = await import('../pictures/picture-actions')
-      return !!(await focusPictureChat(
-        sessionId,
-        id,
-        targets,
-        reference,
-        options.marked ? editing?.drawings : undefined,
-        prompt,
-        options.expand,
-        options.combine,
-      ))
-    } catch (error) {
-      toast(errorMessage(error))
-      return false
-    }
-  }
+  const single = onlyPictures && selected.length === 1 ? selected[0] : undefined
+  const reviewable =
+    !output && !!single && !pen && !editing?.mode && !expanding && available && !readOnly
+  const { review, reviewing, jobs, showReview, models } = useBoardReview({
+    sessionId: pictureBoard ? sessionId : null,
+    id,
+    pages,
+    pictures,
+    single,
+    reviewable,
+  })
+  const { draftInChat, confirmation, removeBackground, upscaleItems, expand } = useBoardCommands({
+    sessionId: canAsk ? sessionId : null,
+    id,
+    targets,
+    reference,
+    references,
+    drawings: editing?.drawings,
+    models,
+  })
   const toChat =
-    sessionId && (!beside || maximized) ? () => void askAgent(undefined, { marked: true }) : null
-  const upscaleItems = (['2×', '4×'] as const).flatMap((scale) =>
-    (['faithful', 'creative'] as const).map((style) => ({
-      label: t('pictures.upscaleChoice', {
-        scale,
-        style: t(`pictures.upscaleStyle.${style}`),
-      }),
-      onSelect: () =>
-        void askAgent(
-          t('pictures.upscalePrompt', {
-            scale,
-            style: t(`pictures.upscaleStyle.${style}`),
-            instruction: t(`pictures.upscaleInstruction.${style}`),
-          }),
-        ),
-    })),
-  )
+    canAsk && (!beside || maximized) ? () => void draftInChat(undefined, { marked: true }) : null
   const editor = (
     <>
+      {confirmation}
+      {output && onlyPictures && (
+        <Placeholder value={null}>
+          <PictureOutput
+            items={output.palette ? targets : selected}
+            sessionId={sessionId}
+            palette={output.palette}
+            apply={(text) => draftInChat(text)}
+            close={() => setOutput(null)}
+          />
+        </Placeholder>
+      )}
+      {sessionId && review && reviewing && single && (
+        <Placeholder value={null}>
+          <PictureReview
+            key={review.job}
+            job={review}
+            sessionId={sessionId}
+            page={reviewing}
+            item={single}
+            spaceHeld={spaceHeld}
+            stage={stage}
+            select={(ids) => {
+              last.current = { selection: [], style }
+              setSelection(ids)
+            }}
+            close={() => {
+              showReview()
+              setEditing(null)
+            }}
+          />
+        </Placeholder>
+      )}
+      {sessionId && !review && !editing?.mode && !expanding && !readOnly && jobs.length > 0 && (
+        <Placeholder value={null}>
+          <FrameJobs
+            sessionId={sessionId}
+            pages={pages}
+            jobs={jobs}
+            open={(job) => {
+              setSelection([job.target!.frame])
+              showReview(job.job)
+            }}
+          />
+        </Placeholder>
+      )}
       {expanding && sessionId && (
         <Placeholder
           value={
@@ -285,19 +340,13 @@ export function usePictureBoard({
           }
         >
           <ExpansionPreview
+            models={models}
             targets={targets}
             pages={pages}
             sessionId={sessionId}
             stage={stage}
             close={() => setExpanding(null)}
-            apply={(plan, ratio) =>
-              askAgent(
-                t(targets.length === 1 ? 'pictures.expandPrompt' : 'pictures.expandManyPrompt', {
-                  ratio,
-                }),
-                { expand: plan },
-              )
-            }
+            apply={(plan, ratio, paid) => expand(plan, ratio, paid, () => setExpanding(null))}
           />
         </Placeholder>
       )}
@@ -319,12 +368,7 @@ export function usePictureBoard({
               )
             }}
             onAppend={async (png, name, select) => {
-              const result = await host('artifacts.writePictures', {
-                op: 'append',
-                id,
-                canvas: page,
-                pictures: [{ png, name }],
-              })
+              const result = await appendPictures(id, page, [{ png, name }])
               if (select) setSelection(result.frames.map((f) => f.frame))
             }}
             onDrawings={(drawings) =>
@@ -350,7 +394,23 @@ export function usePictureBoard({
   )
   function tools(tidy: () => void): DockTool[] | null {
     if (!pictureBoard || !available) return null
-    if (readOnly || editing?.mode || expanding) return []
+    if (editing?.mode || expanding || review || output) return []
+    if (onlyPictures && !editable) {
+      const label = t('studio.export')
+      const onClick = () => setOutput({ palette: false, selection })
+      return [
+        {
+          id: 'export',
+          group: 'picture',
+          node: (
+            <DockButton label={label} onClick={onClick}>
+              {label}
+            </DockButton>
+          ),
+        },
+      ]
+    }
+    if (readOnly) return []
     if (pen)
       return [
         {
@@ -426,15 +486,37 @@ export function usePictureBoard({
       })
     }
     if (asReference) {
+      action(
+        'export',
+        t('studio.export'),
+        Download04Icon,
+        () => setOutput({ palette: false, selection }),
+        true,
+      )
       if (canAsk)
         action(
           'generate',
           t('pictures.generate'),
           AiMagicIcon,
-          () => void askAgent(t('pictures.generatePrompt')),
+          () => void draftInChat(t('pictures.generatePrompt')),
         )
+      result.push({
+        id: 'ref-role',
+        group: 'picture',
+        node: (
+          <DockMenu
+            label={t('studio.role')}
+            items={(['subject', 'style', 'composition', 'palette'] as const).map((role) => ({
+              label: t(`studio.${role}`),
+              checked: reference.role === role,
+              onSelect: () => assignReference(role),
+            }))}
+          >
+            {t(`studio.${reference.role}`)}
+          </DockMenu>
+        ),
+      })
       action('reference', t('pictures.clearReference'), Image01Icon, clearReference)
-      action('history', t('pictures.history'), modeIcons.history, () => edit('history'), true)
       return result
     }
     if (multi)
@@ -454,13 +536,10 @@ export function usePictureBoard({
         { label: t('pictures.keyOut'), onSelect: () => edit('keyOut') },
         ...(canAsk
           ? [
-              {
-                label: t('pictures.removeInChat'),
-                onSelect: () => void askAgent(t('pictures.removeBackgroundPrompt')),
-              },
+              removeBackground,
               {
                 label: t('pictures.replaceInChat'),
-                onSelect: () => void askAgent(t('pictures.backgroundPrompt')),
+                onSelect: () => void draftInChat(t('pictures.backgroundPrompt')),
               },
             ]
           : []),
@@ -483,56 +562,114 @@ export function usePictureBoard({
       action('relight', t('pictures.relight'), modeIcons.relight, () => edit('relight'))
     }
     if (canAsk) {
-      if (toChat)
-        action('change', t(multi ? 'pictures.changeMany' : 'pictures.change'), AiMagicIcon, toChat)
+      if (toChat || multi)
+        action(
+          'change',
+          t(multi ? 'pictures.changeMany' : 'pictures.toChat'),
+          AiMagicIcon,
+          toChat ?? (() => void draftInChat(undefined, { marked: true })),
+        )
       if (multi)
         action(
           'combine',
           t('pictures.combine'),
           ImageCompositionIcon,
-          () => void askAgent(t('pictures.combinePrompt'), { combine: true }),
+          () => void draftInChat(t('pictures.combinePrompt'), { combine: true }),
         )
       if (multi || reference)
         action(
           'style',
           t(reference ? 'pictures.style' : 'pictures.match'),
           Image01Icon,
-          () => void askAgent(t(reference ? 'pictures.referencePrompt' : 'pictures.matchPrompt')),
+          () => void draftInChat(t('studio.match'), { matchFirst: !reference }),
         )
       action('expand', t('pictures.expand'), ArrowExpand01Icon, () => {
         stage.current?.focus({ preventScroll: true })
         setExpanding(selection)
       })
-      const label = t('pictures.upscale')
-      result.push({
-        id: 'upscale',
-        group: 'picture',
-        node: (
-          <DockMenu label={label} icon={ZoomInAreaIcon} items={upscaleItems}>
-            {label}
-          </DockMenu>
-        ),
-        iconOnly: <DockMenu label={label} icon={ZoomInAreaIcon} items={upscaleItems} />,
-        compact: (
-          <DockMenu label={label} items={upscaleItems}>
-            {label}
-          </DockMenu>
-        ),
-      })
     }
-    action('history', t('pictures.history'), modeIcons.history, () => edit('history'))
+    if (!multi) {
+      const label = t('pictures.upscale')
+      const local = {
+        label: t('pictures.localScale'),
+        description: t('pictures.localMethod'),
+        onSelect: () => edit('upscale'),
+      }
+      if (!upscaleItems.length) action('upscale', label, ZoomInAreaIcon, local.onSelect)
+      else {
+        const items = [local, ...upscaleItems]
+        result.push({
+          id: 'upscale',
+          group: 'picture',
+          node: (
+            <DockMenu label={label} icon={ZoomInAreaIcon} items={items}>
+              {label}
+            </DockMenu>
+          ),
+          iconOnly: <DockMenu label={label} icon={ZoomInAreaIcon} items={items} />,
+          compact: (
+            <DockMenu label={label} items={items}>
+              {label}
+            </DockMenu>
+          ),
+        })
+      }
+    }
     if (!multi) action('crop', t('pictures.crop'), modeIcons.crop, () => edit('crop'), true)
     const more = [
+      { label: t('studio.export'), onSelect: () => setOutput({ palette: false, selection }) },
+      ...(canAsk
+        ? [
+            {
+              label: t('studio.pickPalette'),
+              onSelect: () => setOutput({ palette: true, selection }),
+            },
+          ]
+        : []),
+      ...(canAsk && !multi
+        ? [
+            {
+              label: t('studio.angle'),
+              description: t('studio.roleHint'),
+              submenu: (
+                [
+                  'front',
+                  'leftThreeQuarter',
+                  'rightThreeQuarter',
+                  'side',
+                  'lowView',
+                  'highView',
+                  'top',
+                ] as const
+              ).map((view) => ({
+                label: t(`studio.${view}`),
+                onSelect: () =>
+                  void draftInChat(t('studio.angleHint', { angle: t(`studio.${view}`) })),
+              })),
+            },
+            { label: t('pictures.draw'), onSelect: () => edit('draw') },
+          ]
+        : []),
+      ...(canAsk
+        ? [
+            {
+              label: t('studio.role'),
+              description: t('studio.roleHint'),
+              submenu: (['subject', 'style', 'composition', 'palette'] as const).map((role) => ({
+                label: t(`studio.${role}`),
+                checked: references.some((r) => r.key === selected[0]?.key && r.role === role),
+                onSelect: () => assignReference(role),
+              })),
+            },
+          ]
+        : []),
       ...(canAsk && multi
         ? [
             {
               label: t('pictures.replaceInChat'),
-              onSelect: () => void askAgent(t('pictures.backgroundPrompt')),
+              onSelect: () => void draftInChat(t('pictures.backgroundPrompt')),
             },
-            {
-              label: t('pictures.removeInChat'),
-              onSelect: () => void askAgent(t('pictures.removeBackgroundPrompt')),
-            },
+            removeBackground,
           ]
         : []),
       ...(canAsk
@@ -546,7 +683,7 @@ export function usePictureBoard({
                     : 'pictures.useReference',
               ),
               icon: Image01Icon,
-              onSelect: reference ? clearReference : useReference,
+              onSelect: reference ? clearReference : () => assignReference(),
             },
           ]
         : []),
@@ -557,7 +694,9 @@ export function usePictureBoard({
               icon: modeIcons.select,
               onSelect: () => edit('select'),
             },
-            { label: t('canvas.arrange.tidy'), icon: GridViewIcon, onSelect: tidy },
+            ...(canArrange(pages.filter((p) => selection.includes(p.id)))
+              ? [{ label: t('canvas.arrange.tidy'), icon: GridViewIcon, onSelect: tidy }]
+              : []),
           ]
         : []),
     ]
@@ -573,17 +712,12 @@ export function usePictureBoard({
     return result
   }
   async function add(files: File[]) {
-    if (!files.length || busy) return
+    if (!available || readOnly || !files.length || busy) return
     setBusy(true)
     try {
       const { prepareSet } = await import('../pictures/picture-actions')
       const pictures = await prepareSet(files)
-      const result = await host('artifacts.writePictures', {
-        op: 'append',
-        id,
-        canvas: page,
-        pictures,
-      })
+      const result = await appendPictures(id, page, pictures)
       setSelection(result.frames.map((f) => f.frame))
     } catch (e) {
       toast(errorMessage(e))
@@ -608,7 +742,7 @@ export function usePictureBoard({
     </>
   )
   const actions: DocPageActions | null =
-    pageActions && available && onlyPictures && !readOnly
+    pageActions && editable
       ? {
           ...pageActions,
           picture: {
@@ -618,21 +752,49 @@ export function usePictureBoard({
             reference:
               reference?.key === selected[0]?.key
                 ? { label: t('pictures.clearReference'), onSelect: clearReference }
-                : { label: t('pictures.useReference'), onSelect: useReference },
+                : { label: t('pictures.useReference'), onSelect: assignReference },
           },
         }
       : pageActions
+  const idle = available && !readOnly && !editing?.mode && !expanding && !review && !output && !pen
+  const lone = pages.length === 1 && !selection.length ? pictures[0] : undefined
+  const historyItems = editable
+    ? targets
+    : lone && lone.source.kind === 'picture' && !lone.source.readOnly
+      ? [lone]
+      : []
+  const pictureHistory: 'single' | 'selected' | 'pick' | null =
+    !idle || !pictures.length
+      ? null
+      : historyItems.length
+        ? pages.length === 1
+          ? 'single'
+          : 'selected'
+        : !selection.length && pages.length > 1
+          ? 'pick'
+          : null
+  function comparePicture() {
+    const first = historyItems[0]
+    if (!idle || !first) return
+    const keys = lone ? [first.key] : selection
+    setViewerState(id, { right: null, selection: keys })
+    show(historyItems, first, 'history', keys)
+  }
   return {
+    pictureHistory,
+    comparePicture,
     open,
     tools,
     editor,
     pen,
-    active: !!editing?.mode || !!expanding,
-    focus: editing?.mode
-      ? pages.find((p) => p.id === editing.request.items?.[editing.index]?.key)
-      : expanding && targets.length === 1
-        ? pages.find((p) => p.id === targets[0]?.key)
-        : undefined,
+    active: !!editing?.mode || !!expanding || !!review || !!output,
+    focus:
+      reviewing ||
+      (editing?.mode
+        ? pages.find((p) => p.id === editing.request.items?.[editing.index]?.key)
+        : expanding && targets.length === 1
+          ? pages.find((p) => p.id === targets[0]?.key)
+          : undefined),
     finishPen: () => setPen(null),
     layer,
     available,

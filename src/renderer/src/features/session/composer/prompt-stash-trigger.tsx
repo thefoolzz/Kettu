@@ -35,7 +35,7 @@ export const PromptStashTrigger = memo(function PromptStashTrigger({
       data-visible={visible ? '' : undefined}
       aria-hidden={!visible || undefined}
     >
-      <Tooltip open={visible ? undefined : false}>
+      <Tooltip disabled={!visible}>
         <TooltipTrigger
           render={
             <button

@@ -36,6 +36,7 @@ export const DEFAULT_IMAGE_CAPABILITIES: ImageCapabilities = {
 }
 
 export interface ImageModel {
+  priceMicroCny?: number
   id: string
   version: number
   capabilities: ImageCapabilities

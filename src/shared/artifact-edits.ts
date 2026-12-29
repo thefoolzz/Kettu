@@ -38,6 +38,10 @@ export interface SavedFirst {
 
 /** The host's methods about changes that are in no version yet, part of `HostContract`. */
 export interface ArtifactEditsContract {
+  'artifacts.pictureJobs': {
+    params: import('./picture-jobs').PictureCommand | { op: 'catalog' }
+    result: import('./picture-jobs').PictureStatus
+  }
   'artifacts.writePictures': { params: PictureWrite; result: WrittenPictures }
   // The live canvas document a client works on: the latest version's, with the operations clients
   // sent since that are not yet in a version.

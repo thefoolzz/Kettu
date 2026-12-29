@@ -105,6 +105,7 @@ import {
   useAgentsStore,
 } from '@renderer/stores/agents'
 import { loadProxyHealth, receiveProxyHealth } from '@renderer/stores/proxy-health'
+import { clearPictureJobs } from '@renderer/stores/picture-jobs'
 import { clearArtifactViewerState } from '@renderer/stores/artifact-viewer'
 import {
   artifactsAccountChanged,
@@ -396,6 +397,7 @@ export function onHostEvent(event: HostEvent, hostId: string | null = null): voi
     case 'session.removed': {
       const prevSummary = useSessionsStore.getState().byId[event.sessionId]
       cancelPendingSummary(event.sessionId)
+      clearPictureJobs(event.sessionId)
       forgetInboxSession(event.sessionId)
       forgetViewers(event.sessionId)
       forgetSessionBrowserTabs(event.sessionId)
@@ -1192,6 +1194,7 @@ export function bootstrap(): Promise<unknown> {
     clearWaitingRepliesCache()
     clearArtifactVersionReadsCache()
     clearSessionOutputsCache()
+    clearPictureJobs()
     artifactsAccountChanged()
   })
   watchUnsavedCanvases()

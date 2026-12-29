@@ -8,6 +8,7 @@ import { Works } from './sharing/works'
 import { Access, type Principal } from './access'
 import { DesktopAccount } from './desktop-account'
 import { ProviderConnections, type ProviderTransport } from './provider-connections'
+import { charge } from '@shared/operations-routing'
 import { memberCatalog, memberModels } from './catalog'
 import { mediaTool } from './media-tool'
 import { multipartEdit } from './image'
@@ -43,6 +44,33 @@ const protocolPaths: Record<Protocol, string> = {
   responses: '/v1/responses',
 }
 const protocols = new Map<string, Protocol>(textProtocols.map((p) => [protocolPaths[p], p]))
+
+// A local proxy and its gateway share a ledger but may run different catalog versions.
+async function quoteImages(db: Database, catalog: { data?: unknown }) {
+  if (!Array.isArray(catalog?.data)) return
+  const missing = catalog.data.filter(
+    (item) =>
+      item?.protocol === 'image' &&
+      item.ready === true &&
+      item.simulated === false &&
+      item.image_price_micro_cny === undefined,
+  )
+  if (!missing.length) return
+  const rates = await memberModels(db)
+  for (const item of missing) {
+    const rate = rates.find(
+      (r) =>
+        r.protocol === 'image' &&
+        r.model === item.id &&
+        r.version === item.version &&
+        r.ready &&
+        r.enabled &&
+        !r.simulated,
+    )
+    if (rate)
+      item.image_price_micro_cny = charge(rate, { input: 0, output: 1, cached: 0, writes: 0 })
+  }
+}
 
 function json(res: ServerResponse, data: unknown, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -499,6 +527,12 @@ export async function operationsServer(
               ? await bytesOf(req, type, asr ? 8 * 1024 * 1024 : 1500000)
               : undefined,
         })
+        if (get && path === '/v1/models' && upstream.ok) {
+          const catalog = (await upstream.json()) as { data?: unknown }
+          // A missing quote should leave the gateway catalog usable.
+          await quoteImages(db, catalog).catch(() => {})
+          return json(res, catalog)
+        }
         for (const name of ['content-type', 'x-request-id', 'x-charged-micro-cny']) {
           const value = upstream.headers.get(name)
           if (value) res.setHeader(name, value)
@@ -551,6 +585,10 @@ export async function operationsServer(
                 id: m.model,
                 type: 'model',
                 display_name: m.name ?? m.model,
+                image_price_micro_cny:
+                  m.protocol === 'image'
+                    ? charge(m, { input: 0, output: 1, cached: 0, writes: 0 })
+                    : undefined,
                 image_capabilities:
                   connected && m.protocol === 'image'
                     ? DEFAULT_IMAGE_CAPABILITIES

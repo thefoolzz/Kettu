@@ -1,3 +1,4 @@
+import { frameActions } from '@shared/canvas-actions'
 import { FRAME_COL_GAP, FRAME_ROW_GAP } from '@shared/canvas-arrange'
 import { nextFramePosition, tidyBoxes, unionBoxes } from '@shared/space-geometry'
 import { caseClash, VERSION_BYTES, VERSION_FILES } from '@shared/artifact-files'
@@ -108,6 +109,7 @@ export function pictureSet(title: string, pictures: CanvasPicture[]) {
   const canvas = canvasId('c')
   const doc: CanvasDoc = {
     format: 1,
+    board: 'pictures',
     canvases: [{ id: canvas, name: title.slice(0, NAME_CHARS) }],
     pages: [],
     notes: [],
@@ -156,7 +158,11 @@ export async function writePictures(
     } else {
       const { frame, png } = input
       const page = doc.pages.find((p) => p.id === frame)
-      if (!page || page.locked || doc.pages.some((p) => p.id !== frame && p.file === page.file))
+      if (
+        !page ||
+        !frameActions(page).replace ||
+        doc.pages.some((p) => p.id !== frame && p.file === page.file)
+      )
         conflict()
       const path = pictureAsset(page)
       const file = head.files.find((f) => f.path === page.file)

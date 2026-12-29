@@ -353,6 +353,8 @@ function SessionBody({
   const [actionError, setActionError] = useState<string | null>(null)
   const gutter = useScrollbarGutter()
   const status = session?.status ?? summary.status
+  const [imageMode, setImageMode] = useState(false)
+  const needsAgentSignIn = status === 'auth_required' && !agentRemoved && !imageMode
   // Idle-waiting on background tasks keeps the underlying prompt open, but the thread and
   // composer present as stopped (matching Claude Code between turns with background work).
   const waitingBackground =
@@ -539,7 +541,7 @@ function SessionBody({
         harness={harnessAtFault(agentStatus) ? { status: agentStatus, hostId } : null}
         report={{ hostId: otherHost?.id ?? null, sessionId, agentId: summary.agentId }}
       />
-    ) : session && status === 'auth_required' && !empty && !agentRemoved ? (
+    ) : session && needsAgentSignIn && !empty ? (
       <SignInRow
         agent={name}
         providerManaged={usesModelProviders(agentStatus)}
@@ -608,7 +610,9 @@ function SessionBody({
           <ThreadSkeleton />
         </ColumnScroller>
       )
-  } else if (status === 'auth_required' && empty && !isSubagent && !agentRemoved) {
+  } else if (empty && imageMode) {
+    body = null
+  } else if (needsAgentSignIn && empty && !isSubagent) {
     body = (
       <ColumnScroller className="flex items-center justify-center">
         <SignIn agentId={summary.agentId} hostId={hostId} panel={summary.id} onRetry={retry} />
@@ -805,6 +809,7 @@ function SessionBody({
                                 mustSwitch={agentRemoved || agentOff}
                                 swarmWorker={swarmDirect && swarmMember ? swarmMember : undefined}
                                 trayState={stateRow}
+                                onImageModeChange={setImageMode}
                                 trayAgentId={summary.agentId}
                                 trayHostId={hostId}
                                 trayShowComputer={computer}

@@ -17,27 +17,16 @@ import { usePictureBoard } from './picture-board'
 import { usePictureFocus } from './picture-focus'
 import type { AgentId } from '@shared/agents'
 import type { ArtifactDoing, ArtifactFocus } from '@shared/artifacts'
-import { CANVAS_BLANK_PAGE_HASH } from '@shared/artifact-canvas'
 import type { PageKey } from '@shared/artifact-runtime/page-messages'
 import { countCards, roomBeside, type SideCards } from '@shared/artifact-fit'
-import { isFocusWithinArtifactViewer } from '@shared/artifact-left-card-focus'
 import { bringIntoSight } from '@shared/artifact-sight'
 import { whollyChanged } from '@shared/artifact-change-walk'
 import type { Box, CanvasPage } from '@shared/canvas-doc'
-import {
-  constrainAxis,
-  dominantAxis,
-  marqueeRect,
-  selectInMarquee,
-  snapBox,
-  unionBoxes,
-  type SnapAxis,
-} from '@shared/space-geometry'
+import { unionBoxes } from '@shared/space-geometry'
+import { startFrameDrag, previewFrameDrag, previewMarquee, clearDragVisuals } from './canvas-drag'
 import { AgentCursorStyles, AgentPointer } from '@renderer/components/affect/agent-cursors'
 import { Button } from '@renderer/components/affect/button'
 import { AgentMark } from '@renderer/components/agents/agent-mark'
-import { dismissToast, undoToast } from '@renderer/components/ui/toast'
-import type { ToastId } from '@renderer/components/affect/toaster'
 import { createShellResizeDeferrer } from '@renderer/features/shell/shell-resize'
 import { useHostHas } from '@renderer/lib/host-features'
 import { cameraGlide, openGlide, viewerCard } from '@renderer/lib/motion'
@@ -58,34 +47,14 @@ import {
   between,
   fitBox,
   landOn,
-  livePages,
   dotGap,
   fitLabels,
-  stepLive,
   stepZoom,
   zoomAt,
   type Camera,
   type Size,
 } from './camera'
-import {
-  buildAddFrameOp,
-  buildDeleteOps,
-  buildFramePropOps,
-  buildMoveOps,
-  buildTidyOps,
-  DRAG_SLOP,
-  NUDGE_PX,
-  NUDGE_SHIFT_PX,
-  renderGuides,
-  SNAP_SCREEN_PX,
-  splitDeletableFrames,
-  animateTidy,
-  doingText,
-  type DragState,
-  type FramePreset,
-  type FramePropPatch,
-} from './canvas-arrange'
-import { isEditableTarget, isSpaceControlTarget, isArrowWidgetTarget } from './canvas-key-targets'
+import { buildMoveOps, DRAG_SLOP, doingText, type DragState } from './canvas-arrange'
 import { type CanvasControls } from './canvas-controls'
 import {
   CanvasTools,
@@ -101,7 +70,7 @@ import { CanvasCommentPins } from './canvas-comment-pins'
 import { CanvasFrame } from './canvas-view'
 import { EmptyCanvas, TweakCard } from './canvas-editor-panels'
 import { contains, docLayout } from './canvas-model'
-import { useEditorState, type ArtifactEditor, type EditorFrame } from './editor'
+import { useEditorState, type ArtifactEditor } from './editor'
 import { type CompareSwitch } from './compare-dock'
 import { PagesCard } from './pages-card'
 import { readingFit, type Room } from './reading'
@@ -111,10 +80,13 @@ import { framePageUrl } from './use-artifact'
 import { type DockAsk } from './viewer-dock'
 import { ViewerSlot } from './viewer-shell'
 import { sideRoom, useShell } from './viewer-shell-context'
-import { useFailedFrames } from './frame-failures'
+import { canArrange, frameActions } from '@shared/canvas-actions'
+import { useCanvasKeys } from './use-canvas-keys'
+import { useFrameLayout } from './use-frame-layout'
+import { useCanvasPresence } from './use-canvas-presence'
+import { useCanvasFrames } from './use-canvas-frames'
 import { PieceFault } from './viewer-states'
 import { useFollowControl, type AgentFollow } from './agent-follow-model'
-import { showHeldLockToast } from './held-lock'
 import './canvas-editor.css'
 
 export { NoteView }
@@ -165,8 +137,6 @@ interface CanvasProjection {
 
 /** The band above a frame, in screen pixels, where its name selects the whole frame. */
 const LABEL_BAND = 24
-/** The live frames at most, nearest the middle first; the others near the view show pictures. */
-const LIVE_MAX = 16
 /** Room kept around an opened frame. */
 const OPEN_SIDE = 32
 const OPEN_TOP = 24
@@ -284,7 +254,7 @@ export const CanvasEditor = memo(function CanvasEditor({
   const { t } = useTranslation('artifacts')
   const doc = canvas.doc
   const projected = !!projection
-  const { where, insets, tier, cards, open } = useShell()
+  const { insets, tier, cards, open } = useShell()
   const activeCanvas = useViewerState(artifactId, (s) => s.page)
   const selection = useViewerState(artifactId, (s) => s.selection)
   const focused = useViewerState(artifactId, (s) => s.opened)
@@ -359,9 +329,6 @@ export const CanvasEditor = memo(function CanvasEditor({
   const layers = useRef<HTMLDivElement[]>([])
   const guidesRef = useRef<HTMLDivElement>(null)
   const marqueeRef = useRef<HTMLDivElement>(null)
-  const pendingFlipRef = useRef<ReadonlyMap<string, { x: number; y: number }> | null>(null)
-  const fitAfterTidyRef = useRef(false)
-  const deleteToastsRef = useRef(new Map<number, ToastId>())
   const camera = useRef<Camera>({ x: 0, y: 0, z: 1 })
   const view = useRef<Size>({ width: 0, height: 0 })
   /** Tells the viewer where the frame an agent writes lies from the view; set once pages are laid out. */
@@ -372,16 +339,20 @@ export const CanvasEditor = memo(function CanvasEditor({
   /** The cards the last fit counted. */
   const counted = useRef<SideCards | null>(null)
   const glideTo = useRef<AnimationPlaybackControls | null>(null)
-  const liveFrame = useRef(0)
-  const [live, setLive] = useState<ReadonlySet<string>>(new Set())
-  const [near, setNear] = useState<ReadonlySet<string>>(new Set())
-  const liveNow = useRef(live)
-  // The live pages that have loaded, or loaded long enough for the next to start.
-  const settled = useRef(new Set<string>())
-  const frames = useRef(new Map<string, HTMLIFrameElement>())
-  const editorFrames = useRef(new Map<string, EditorFrame>())
+  const {
+    frames,
+    editorFrames,
+    near,
+    live,
+    syncLive,
+    pageSettled,
+    isBlank,
+    retries,
+    retryFrame,
+    faults,
+    faultOf,
+  } = useCanvasFrames({ pages, projected, url, files, sums, camera, view, reloads })
   const editing = useEditorState(editor)
-  const [located, setLocated] = useState<Record<string, Box | null>>({})
   const drag = useRef<DragState | null>(null)
   const [panning, setPanning] = useState(false)
   const [draggingFrames, setDraggingFrames] = useState(false)
@@ -390,11 +361,6 @@ export const CanvasEditor = memo(function CanvasEditor({
   const [hovered, setHovered] = useState<string | null>(null)
   const [reading, setOpened] = useState<Opened | null>(null)
   const arrangeMode = (pictureBoard || viewerMode === 'edit') && !focused && !readOnly
-  const isBlank = useCallback(
-    (p: Pick<CanvasPage, 'file'>) =>
-      !files.has(p.file) || sums?.get(p.file) === CANVAS_BLANK_PAGE_HASH,
-    [files, sums],
-  )
   // The reading place counts only for the frame still open.
   const opened = reading && reading.id === focused ? reading : null
   const openedRef = useRef(opened)
@@ -430,6 +396,7 @@ export const CanvasEditor = memo(function CanvasEditor({
   const pictures = usePictureBoard({
     pictureBoard,
     pageActions,
+    states,
     beside: panel === pictureSession,
     id: artifactId,
     sessionId: pictureSession,
@@ -459,36 +426,6 @@ export const CanvasEditor = memo(function CanvasEditor({
   const indexInDoc = useCallback(
     (id: string) => (doc ? doc.pages.findIndex((q) => q.id === id) : -1),
     [doc],
-  )
-
-  // Live pages follow the camera, nearest first, one more each time the last has settled; a page
-  // without real content yet has nothing to load. The others near the view show their pictures.
-  const syncLive = useCallback(() => {
-    // Projections stay mounted across camera moves to keep each reader's position.
-    if (projected) return
-    cancelAnimationFrame(liveFrame.current)
-    liveFrame.current = requestAnimationFrame(() => {
-      const around = livePages(pages, camera.current, view.current)
-        .map((i) => pages[i]!)
-        .filter((p) => !isBlank(p))
-        .map((p) => p.id)
-      setNear((was) =>
-        was.size === around.length && around.every((id) => was.has(id)) ? was : new Set(around),
-      )
-      const next = stepLive(liveNow.current, around.slice(0, LIVE_MAX), settled.current)
-      if (next === liveNow.current) return
-      for (const id of settled.current) if (!next.has(id)) settled.current.delete(id)
-      liveNow.current = next
-      setLive(next)
-    })
-  }, [pages, isBlank, projected])
-  const pageSettled = useCallback(
-    (id: string) => {
-      if (settled.current.has(id) || !liveNow.current.has(id)) return
-      settled.current.add(id)
-      syncLive()
-    },
-    [syncLive],
   )
 
   const draw = useCallback(() => {
@@ -870,21 +807,32 @@ export const CanvasEditor = memo(function CanvasEditor({
           if (box) revealFrame(box)
         },
         actualSize: () => zoomAround(1),
+        comparePicture: pictures.comparePicture,
         focus: (index) => setFocused(index === null ? null : (pages[index]?.id ?? null)),
       }),
-    [controls, zoomAround, land, revealFrame, pages, shownSelection, setFocused],
+    [
+      controls,
+      zoomAround,
+      land,
+      revealFrame,
+      pages,
+      shownSelection,
+      setFocused,
+      pictures.comparePicture,
+    ],
   )
 
   useEffect(() => {
     controls.publish({
       count: pages.length,
+      pictureHistory: pictures.pictureHistory,
       selected: Math.max(
         0,
         pages.findIndex((p) => p.id === shownSelection[0]),
       ),
       focused: focusedPage ? pages.indexOf(focusedPage) : null,
     })
-  }, [controls, pages, shownSelection, focusedPage])
+  }, [controls, pages, shownSelection, focusedPage, pictures.pictureHistory])
 
   const [flash, setFlash] = useState<{ id: string; seq: number } | null>(null)
   const [flashedFor, setFlashedFor] = useState(0)
@@ -986,18 +934,6 @@ export const CanvasEditor = memo(function CanvasEditor({
         : undefined
   })
 
-  // Reload loads every live page again, in place.
-  const [mountedAt] = useState(reloads)
-  useEffect(() => {
-    if (reloads === mountedAt) return
-    for (const frame of frames.current.values()) frame.setAttribute('src', frame.src)
-  }, [reloads, mountedAt])
-
-  useEffect(() => {
-    syncLive()
-    return () => cancelAnimationFrame(liveFrame.current)
-  }, [syncLive])
-
   /** A spot on the screen in canvas pixels. */
   const toCanvas = (sx: number, sy: number): { x: number; y: number } => {
     const { x, y, z } = camera.current
@@ -1087,308 +1023,35 @@ export const CanvasEditor = memo(function CanvasEditor({
     const next =
       viewerMode === 'comment'
         ? 'comment'
-        : viewerMode === 'edit' && !readOnly && focused !== null
+        : viewerMode === 'edit' && focusedPage && frameActions(focusedPage, { readOnly }).move
           ? 'select'
           : null
     editor.setMode(next)
     if (next === null) editor.clearPick()
-  }, [editor, viewerMode, readOnly, focused])
+  }, [editor, viewerMode, readOnly, focusedPage])
   const mode = editor ? editing.mode : null
 
-  // Arrange actions: add empty frame, tidy rows (with FLIP animation), delete with undo & lock check,
-  // and update frame properties from the right card.
-  const addFrame = useCallback(
-    (preset: FramePreset) => {
-      if (!doc || readOnly || !shownKey) return
-      const built = buildAddFrameOp(doc, shownKey, preset, t(`canvas.presets.${preset.id}`))
-      revealAsked.current = built.id
-      atFit.current = false
-      canvas.apply([built.op])
-      setSelection([built.id])
-    },
-    [doc, readOnly, shownKey, t, canvas, setSelection],
-  )
-
-  const tidyFrames = useCallback(
-    (subsetIds?: readonly string[]) => {
-      if (readOnly) return
-      const targets = subsetIds ? pages.filter((p) => subsetIds.includes(p.id)) : pages
-      if (targets.length < 2) return
-      const wholePage = !subsetIds || targets.length === pages.length
-      const aspect = view.current.height > 0 ? view.current.width / view.current.height : 1.5
-      const plan = buildTidyOps(targets, aspect)
-      if (plan.ops.length === 0) {
-        if (wholePage) fitAllTidied()
-        return
-      }
-      pendingFlipRef.current = plan.movedFrom
-      if (wholePage) fitAfterTidyRef.current = true
-      canvas.apply(plan.ops)
-    },
-    [readOnly, pages, canvas, fitAllTidied],
-  )
-
-  // Dismiss any delete toast as soon as its deletion step is undone via Cmd+Z or another control.
-  useEffect(() => {
-    const off = canvas.onStepUndone((stepId) => {
-      const toastId = deleteToastsRef.current.get(stepId)
-      if (toastId !== undefined) {
-        deleteToastsRef.current.delete(stepId)
-        dismissToast(toastId)
-      }
-    })
-    return off
-  }, [canvas])
-
-  useEffect(
-    () => () => {
-      for (const toastId of deleteToastsRef.current.values()) dismissToast(toastId)
-      deleteToastsRef.current.clear()
-    },
-    [],
-  )
-
-  const deleteFrames = useCallback(
-    (ids: readonly string[]) => {
-      if (!doc || readOnly || ids.length === 0) return
-      const { deletable, blocked } = splitDeletableFrames(ids, pages, states?.held)
-      if (blocked.length > 0) {
-        const first = blocked[0]!
-        const heldEntry = states?.held.get(first.page.id)
-        showHeldLockToast(t, {
-          agent: first.agent,
-          where: blocked.length === 1 ? first.page.name : null,
-          live: heldEntry?.live ?? false,
-          action: 'delete',
-          onFollow:
-            heldEntry && states?.onFollowSession
-              ? () => states.onFollowSession!(heldEntry.sessionId)
-              : null,
-        })
-      }
-      if (deletable.length === 0) return
-      const delIds = deletable.map((p) => p.id)
-      const delSet = new Set(delIds)
-      const stepId = canvas.apply(buildDeleteOps(delIds))
-      setSelection(shownSelection.filter((id) => !delSet.has(id)))
-      if (focused && delSet.has(focused)) setFocused(null)
-      const toastId = undoToast(
-        {
-          title:
-            deletable.length === 1
-              ? t('canvas.arrange.deletedOne', { name: deletable[0]!.name })
-              : t('canvas.arrange.deletedMany', { count: deletable.length }),
-        },
-        {
-          label: t('board.undo'),
-          onClick: () => {
-            if (stepId !== null && canvas.undoStep(stepId)) setSelection(delIds)
-          },
-        },
-        {
-          onDismiss: () => {
-            if (stepId !== null) deleteToastsRef.current.delete(stepId)
-          },
-        },
-      )
-      if (stepId !== null) deleteToastsRef.current.set(stepId, toastId)
-    },
-    [
-      doc,
-      readOnly,
-      pages,
-      states?.held,
-      states?.onFollowSession,
-      t,
-      canvas,
-      shownSelection,
-      setSelection,
-      focused,
-      setFocused,
-    ],
-  )
-
-  const updateFrameProps = useCallback(
-    (page: CanvasPage, patch: FramePropPatch) => {
-      if (readOnly) return
-      const ops = buildFramePropOps(page, patch)
-      if (ops.length === 0) return
-      atFit.current = false
-      canvas.apply(ops)
-    },
-    [readOnly, canvas],
-  )
-
-  // FLIP animation after Tidy, and smooth camera fit for whole-page tidy.
-  useLayoutEffect(() => {
-    const movedFrom = pendingFlipRef.current
-    if (movedFrom) {
-      pendingFlipRef.current = null
-      if (!prefersReducedMotion() && root.current) {
-        animateTidy(root.current, pages, movedFrom)
-      }
-    }
-    if (fitAfterTidyRef.current) {
-      fitAfterTidyRef.current = false
-      fitAllTidied()
-    }
-  }, [pages, fitAllTidied])
-
-  const pictureKey = useEffectEvent((event: KeyboardEvent) => {
-    if (!pictureBoard) return false
-    if (pictures.active) return event.code !== 'Space'
-    const key = event.key.toLowerCase()
-    if (pictures.pen && key === 'escape') pictures.finishPen()
-    else if ((event.metaKey || event.ctrlKey) && !event.altKey && ['a', 'i', 'd'].includes(key)) {
-      const ids = pages.filter((p) => p.id !== pictures.reference?.key).map((p) => p.id)
-      setSelection(
-        key === 'a' ? ids : key === 'd' ? [] : ids.filter((id) => !selection.includes(id)),
-      )
-    } else return false
-    event.preventDefault()
-    return true
+  const { addFrame, tidyFrames, deleteFrames, updateFrameProps } = useFrameLayout({
+    canvas,
+    shownKey,
+    pages,
+    shownSelection,
+    setSelection,
+    focused,
+    setFocused,
+    readOnly: !arrangeMode,
+    states,
+    root,
+    view,
+    atFitRef: atFit,
+    revealAskedRef: revealAsked,
+    fitAllTidied,
   })
 
-  // Keyboard shortcuts for Edit mode on the whole canvas: Undo/Redo, Delete, Select all, Nudge,
-  // Esc-cancel drag, and Space-pan. Strictly scoped to focus within this artifact viewer.
-  useEffect(() => {
-    if (!arrangeMode) {
-      spaceHeldRef.current = false
-      setSpaceHeld(false)
-      return
-    }
-    // Capture-phase Escape cancels an active frame drag or marquee BEFORE ArtifactViewer's
-    // bubble-phase Escape handler can clear selection or close cards.
-    const onDragEscapeCapture = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
-      const activeDrag = drag.current
-      if (!activeDrag || activeDrag.kind === 'pan') return
-      drag.current = null
-      setPanning(false)
-      setDraggingFrames(false)
-      if (activeDrag.kind === 'frames') {
-        for (const node of activeDrag.nodes) node.style.translate = ''
-        renderGuides(guidesRef.current, [])
-      } else if (activeDrag.kind === 'marquee') {
-        if (marqueeRef.current) marqueeRef.current.hidden = true
-        setSelection(activeDrag.beforeMarquee)
-      }
-      event.preventDefault()
-      event.stopImmediatePropagation()
-    }
-    const onWinKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
-      if (!stage.current || stage.current.offsetParent === null) return
-
-      const active = document.activeElement
-      const viewerRoot = root.current?.closest('.avs') ?? root.current
-      if (
-        !isFocusWithinArtifactViewer({
-          where,
-          hasActive: Boolean(active),
-          activeIsBody: active === document.body,
-          activeInsideViewer: Boolean(active && viewerRoot?.contains(active)),
-        })
-      ) {
-        return
-      }
-      if (isEditableTarget(event.target) || isEditableTarget(active)) return
-      if (pictureKey(event)) return
-      const mod = event.metaKey || event.ctrlKey
-      if (mod && !event.altKey) {
-        const lower = event.key.toLowerCase()
-        if (lower === 'z') {
-          event.preventDefault()
-          if (event.shiftKey) canvas.redo()
-          else canvas.undo()
-          return
-        }
-        if (lower === 'y' && !event.metaKey) {
-          event.preventDefault()
-          canvas.redo()
-          return
-        }
-        if (lower === 'a') {
-          event.preventDefault()
-          setSelection(pages.map((p) => p.id))
-          return
-        }
-        return
-      }
-      if (event.altKey) return
-      if (event.code === 'Space') {
-        if (isSpaceControlTarget(event.target) || isSpaceControlTarget(active)) return
-        event.preventDefault()
-        if (!spaceHeldRef.current) {
-          spaceHeldRef.current = true
-          setSpaceHeld(true)
-        }
-        return
-      }
-      if ((event.key === 'Backspace' || event.key === 'Delete') && shownSelection.length > 0) {
-        event.preventDefault()
-        deleteFrames(shownSelection)
-        return
-      }
-      if (event.key === 'Escape' && !following && shownSelection.length > 0) {
-        event.preventDefault()
-        setSelection([])
-        return
-      }
-      if (event.shiftKey && event.code === 'Digit2' && shownSelection.length > 0) {
-        const box = unionBoxes(pages.filter((p) => shownSelection.includes(p.id)))
-        if (box) {
-          event.preventDefault()
-          revealFrame(box)
-        }
-        return
-      }
-      if (
-        shownSelection.length > 0 &&
-        !isArrowWidgetTarget(event.target) &&
-        !isArrowWidgetTarget(active) &&
-        (event.key === 'ArrowUp' ||
-          event.key === 'ArrowDown' ||
-          event.key === 'ArrowLeft' ||
-          event.key === 'ArrowRight')
-      ) {
-        const step = event.shiftKey ? NUDGE_SHIFT_PX : NUDGE_PX
-        const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
-        const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
-        const targets = pages.filter((p) => shownSelection.includes(p.id))
-        const ops = buildMoveOps(targets, dx, dy)
-        if (ops.length > 0) {
-          event.preventDefault()
-          atFit.current = false
-          canvas.apply(ops)
-        }
-      }
-    }
-    const onWinKeyUp = (event: KeyboardEvent) => {
-      if (event.code === 'Space' && spaceHeldRef.current) {
-        spaceHeldRef.current = false
-        setSpaceHeld(false)
-      }
-    }
-    const onWinBlur = () => {
-      if (spaceHeldRef.current) {
-        spaceHeldRef.current = false
-        setSpaceHeld(false)
-      }
-    }
-    window.addEventListener('keydown', onDragEscapeCapture, true)
-    window.addEventListener('keydown', onWinKeyDown)
-    window.addEventListener('keyup', onWinKeyUp)
-    window.addEventListener('blur', onWinBlur)
-    return () => {
-      window.removeEventListener('keydown', onDragEscapeCapture, true)
-      window.removeEventListener('keydown', onWinKeyDown)
-      window.removeEventListener('keyup', onWinKeyUp)
-      window.removeEventListener('blur', onWinBlur)
-    }
-  }, [
+  useCanvasKeys({
     arrangeMode,
-    where,
+    pictureBoard,
+    pictures,
     canvas,
     pages,
     following,
@@ -1396,82 +1059,29 @@ export const CanvasEditor = memo(function CanvasEditor({
     setSelection,
     deleteFrames,
     revealFrame,
-  ])
+    root,
+    stage,
+    guidesRef,
+    marqueeRef,
+    drag,
+    atFit,
+    spaceHeldRef,
+    setSpaceHeld,
+    setPanning,
+    setDraggingFrames,
+  })
 
-  // The page in the middle of the view, for the faces of the user's other devices.
-  const lastViewed = useRef<string | null>(null)
-  useEffect(() => {
-    if (!onViewPage) return
-    const timer = setInterval(() => {
-      const { x, y, z } = camera.current
-      const cx = (view.current.width / 2 - x) / z
-      const cy = (view.current.height / 2 - y) / z
-      const page = pages.find((p) => contains(p, cx, cy))?.id ?? shownKey ?? null
-      if (page !== lastViewed.current) {
-        lastViewed.current = page
-        onViewPage(page)
-      }
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [pages, shownKey, onViewPage])
-
-  // Where each agent's pointer rests: on the element its write changed, else on its page.
-  const agentPages = useMemo(() => {
-    const out = new Map<string, CanvasPage>()
-    for (const agent of agents) {
-      const focus = agent.focus
-      if (!focus) continue
-      const page = pages.find((p) => (focus.page ? p.id === focus.page : p.file === focus.path))
-      if (page) out.set(agent.sessionId, page)
-    }
-    return out
-  }, [agents, pages])
-  const locateKey = agents
-    .map(
-      (a) =>
-        `${a.sessionId}:${a.focus?.path}:${a.focus?.offset}:${live.has(agentPages.get(a.sessionId)?.id ?? '')}`,
-    )
-    .join('|')
-  useEffect(() => {
-    let current = true
-    for (const agent of agents) {
-      const page = agentPages.get(agent.sessionId)
-      const offset = agent.focus?.offset
-      const frame = page && editorFrames.current.get(page.id)
-      if (!page || offset === null || offset === undefined || !frame) continue
-      void frame.locate(offset).then((box) => {
-        if (current) setLocated((was) => ({ ...was, [agent.sessionId]: box }))
-      })
-    }
-    return () => {
-      current = false
-    }
-    // Located again when an agent's focus or its page's frame changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locateKey])
-
-  const pointerAt = useCallback(
-    (agent: CanvasAgent): { x: number; y: number; box: Box | null } | null => {
-      const page = agentPages.get(agent.sessionId)
-      if (!page) return null
-      const box = agent.focus?.offset != null ? (located[agent.sessionId] ?? null) : null
-      if (box) {
-        const inPage = {
-          x: page.x + box.x,
-          y: page.y + box.y,
-          width: box.width,
-          height: box.height,
-        }
-        return {
-          x: inPage.x + Math.min(inPage.width * 0.6, inPage.width - 4),
-          y: inPage.y + inPage.height * 0.6,
-          box: inPage,
-        }
-      }
-      return { x: page.x + 28, y: page.y + 24, box: null }
-    },
-    [agentPages, located],
-  )
+  const { agentPages, pointerAt, writingPages, writingMarks, drawing } = useCanvasPresence({
+    agents,
+    states,
+    camera,
+    view,
+    pages,
+    shownKey,
+    onViewPage,
+    live,
+    editorFrames,
+  })
 
   // Following an agent keeps its frame in view across canvas pages without opening it.
   const followed = following ? agents.find((a) => a.sessionId === following) : undefined
@@ -1517,15 +1127,6 @@ export const CanvasEditor = memo(function CanvasEditor({
     event.stopPropagation()
   }
 
-  const clearDragVisuals = (held: DragState | null): void => {
-    if (held?.kind === 'frames') {
-      for (const node of held.nodes) node.style.translate = ''
-      renderGuides(guidesRef.current, [])
-    } else if (held?.kind === 'marquee' && marqueeRef.current) {
-      marqueeRef.current.hidden = true
-    }
-  }
-
   const onPointerDown = (event: React.PointerEvent): void => {
     if (event.button !== 0 && event.button !== 1) return
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -1561,55 +1162,15 @@ export const CanvasEditor = memo(function CanvasEditor({
         }
         return
       }
-      const { page } = under
-      const already = shownSelection.includes(page.id)
-      let nextIds: string[]
-      let collapseTo: string | undefined
-      let toggleOff: string | undefined
-      if (event.shiftKey || (pictureBoard && (event.metaKey || event.ctrlKey))) {
-        if (already) {
-          // Wait until pointerup to toggle off, so Shift-dragging an already-selected frame
-          // locks the drag axis instead of deselecting it first.
-          nextIds = [...shownSelection]
-          toggleOff = page.id
-        } else {
-          nextIds = [...shownSelection, page.id]
-          setSelection(nextIds)
-        }
-      } else if (already) {
-        nextIds = [...shownSelection]
-        if (shownSelection.length > 1) collapseTo = page.id
-      } else {
-        nextIds = [page.id]
-        setSelection(nextIds)
-      }
-      const idSet = new Set(nextIds)
-      const origins = pages
-        .filter((p) => idSet.has(p.id))
-        .map((p) => ({ id: p.id, x: p.x, y: p.y, width: p.width, height: p.height }))
-      const bounds = unionBoxes(origins)
-      if (!bounds) {
-        drag.current = null
-        return
-      }
-      const others = pages
-        .filter((p) => !idSet.has(p.id))
-        .map((p) => ({ x: p.x, y: p.y, width: p.width, height: p.height }))
-      drag.current = {
-        kind: 'frames',
+      drag.current = startFrameDrag(
+        under.page,
+        pages,
+        shownSelection,
+        setSelection,
         sx,
         sy,
-        moved: false,
-        ids: nextIds,
-        origins,
-        bounds,
-        others,
-        nodes: [],
-        dx: 0,
-        dy: 0,
-        collapseTo,
-        toggleOff,
-      }
+        event.shiftKey || (pictureBoard && (event.metaKey || event.ctrlKey)),
+      )
       return
     }
 
@@ -1668,36 +1229,7 @@ export const CanvasEditor = memo(function CanvasEditor({
         setDraggingFrames(true)
         followMoved.current?.()
       }
-      const z = camera.current.z
-      let rawDx = (sx - held.sx) / z
-      let rawDy = (sy - held.sy) / z
-      let snapAxis: SnapAxis = 'both'
-      if (event.shiftKey) {
-        snapAxis = dominantAxis(rawDx, rawDy)
-        const locked = constrainAxis(rawDx, rawDy)
-        rawDx = locked.x
-        rawDy = locked.y
-      }
-      const movedBox: Box = {
-        x: held.bounds.x + rawDx,
-        y: held.bounds.y + rawDy,
-        width: held.bounds.width,
-        height: held.bounds.height,
-      }
-      let dx = rawDx
-      let dy = rawDy
-      if (event.metaKey || event.ctrlKey || held.others.length === 0) {
-        renderGuides(guidesRef.current, [])
-      } else {
-        const snapped = snapBox(movedBox, held.others, SNAP_SCREEN_PX / z, { axis: snapAxis })
-        dx = rawDx + snapped.dx
-        dy = rawDy + snapped.dy
-        renderGuides(guidesRef.current, snapped.guides)
-      }
-      held.dx = Math.round(dx)
-      held.dy = Math.round(dy)
-      const translate = `${held.dx}px ${held.dy}px`
-      for (const node of held.nodes) node.style.translate = translate
+      previewFrameDrag(held, sx, sy, camera.current.z, event, guidesRef.current)
       return
     }
 
@@ -1707,23 +1239,7 @@ export const CanvasEditor = memo(function CanvasEditor({
         held.moved = true
         followMoved.current?.()
       }
-      const nowCanvas = toCanvas(sx, sy)
-      const rect = marqueeRect(held.start, nowCanvas)
-      const el = marqueeRef.current
-      if (el) {
-        el.hidden = false
-        el.style.left = `${rect.x}px`
-        el.style.top = `${rect.y}px`
-        el.style.width = `${rect.width}px`
-        el.style.height = `${rect.height}px`
-      }
-      const hits = selectInMarquee(pages, held.start, nowCanvas)
-      const next = held.prior.length > 0 ? [...new Set([...held.prior, ...hits])] : hits
-      const key = next.join('\0')
-      if (key !== held.lastKey) {
-        held.lastKey = key
-        setSelection(next)
-      }
+      previewMarquee(held, pages, toCanvas(sx, sy), marqueeRef.current, setSelection)
       return
     }
 
@@ -1749,10 +1265,12 @@ export const CanvasEditor = memo(function CanvasEditor({
     drag.current = null
     setPanning(false)
     setDraggingFrames(false)
-    clearDragVisuals(held)
+    clearDragVisuals(held, guidesRef.current, marqueeRef.current)
     if (!held) return
     if (held.kind === 'frames') {
       if (held.moved) {
+        if (!arrangeMode || pages.some((p) => held.ids.includes(p.id) && !frameActions(p).move))
+          return
         const ops = buildMoveOps(held.origins, held.dx, held.dy)
         if (ops.length > 0) {
           atFit.current = false
@@ -1776,7 +1294,7 @@ export const CanvasEditor = memo(function CanvasEditor({
     drag.current = null
     setPanning(false)
     setDraggingFrames(false)
-    clearDragVisuals(held)
+    clearDragVisuals(held, guidesRef.current, marqueeRef.current)
   }
 
   const onDoubleClick = (event: React.MouseEvent): void => {
@@ -1793,37 +1311,10 @@ export const CanvasEditor = memo(function CanvasEditor({
     layout.pages.length === 0 &&
     layout.notes.length === 0 &&
     (doc!.canvases.length === 0 || doc!.canvases.some((c) => c.id === shownKey))
-  const { failed: failedFrames, forget: forgetFailed } = useFailedFrames(url)
-  // Retry loads a failed frame again, in a new frame.
-  const [retries, setRetries] = useState<ReadonlyMap<string, number>>(() => new Map())
-  const retryFrame = (p: { id: string; file: string }) => {
-    forgetFailed(p.file)
-    setRetries((was) => new Map(was).set(p.id, (was.get(p.id) ?? 0) + 1))
-  }
   const selectedPages = pages.filter((p) => shownSelection.includes(p.id))
   const flashedPage = flash ? pages.find((p) => p.id === flash.id) : undefined
   const selectedBox = unionBoxes(selectedPages)
   const soleSelected = selectedPages.length === 1 ? selectedPages[0]!.id : null
-  const writingPages = new Set([
-    ...(agents
-      .filter((a) => a.doing && a.doing !== 'read')
-      .map((a) => agentPages.get(a.sessionId)?.id)
-      .filter(Boolean) as string[]),
-    ...(states?.held.keys() ?? []),
-  ])
-  // A frame whose file the host answered with an error: it says why in its place.
-  const faultOf = (p: { file: string }): number | null =>
-    !isBlank(p) ? (failedFrames.get(p.file) ?? null) : null
-  const faults = new Set(pages.filter((p) => faultOf(p) !== null).map((p) => p.id))
-  // The Pages card marks every held or writing frame with its agent's colored mark badge.
-  const writingMarks = states
-    ? new Map([...states.held].map(([id, w]) => [id, w.badge]))
-    : undefined
-  const drawing = new Map<string, CanvasAgent>()
-  for (const a of agents) {
-    const p = agentPages.get(a.sessionId)
-    if (a.doing === 'draw' && p) drawing.set(p.id, a)
-  }
   const openedPage = opened ? pages.find((p) => p.id === opened.id) : undefined
   const openedAt = focusedPage ? pages.indexOf(focusedPage) : -1
 
@@ -2031,7 +1522,7 @@ export const CanvasEditor = memo(function CanvasEditor({
                   <FrameActs
                     artifactId={artifactId}
                     frame={p}
-                    readOnly={readOnly}
+                    readOnly={!frameActions(p, { readOnly }).move}
                     editMode={arrangeMode}
                     tweaks={frameParams.has(p.id)}
                     actions={actions}
@@ -2044,7 +1535,9 @@ export const CanvasEditor = memo(function CanvasEditor({
                       toggleTweaks(true)
                     }}
                     onRename={(name) => updateFrameProps(p, { name })}
-                    onDelete={arrangeMode ? () => deleteFrames([p.id]) : undefined}
+                    onDelete={
+                      arrangeMode && frameActions(p).remove ? () => deleteFrames([p.id]) : undefined
+                    }
                   />
                 )}
                 {!acted && states?.held.get(p.id) && (
@@ -2139,7 +1632,11 @@ export const CanvasEditor = memo(function CanvasEditor({
                 faulted={pages.filter((p) => faults.has(p.id) && !shownSelection.includes(p.id))}
                 actions={actions}
                 agent={ask?.agent ?? null}
-                onTidy={arrangeMode ? () => tidyFrames(shownSelection) : undefined}
+                onTidy={
+                  arrangeMode && canArrange(selectedPages)
+                    ? () => tidyFrames(shownSelection)
+                    : undefined
+                }
               />
             )}
           <div className="ui-agc k-ce-agents">
@@ -2306,7 +1803,7 @@ export const CanvasEditor = memo(function CanvasEditor({
             page={tweakPage ?? null}
             params={tweakPage ? (frameParams.get(tweakPage.id) ?? null) : null}
             frameOf={() => (tweakPage ? (editorFrames.current.get(tweakPage.id) ?? null) : null)}
-            readOnly={readOnly}
+            readOnly={readOnly || !!tweakPage?.locked}
             editMode={arrangeMode}
             selectionCount={shownSelection.length}
             canvasSave={canvas.saveState}
@@ -2361,7 +1858,7 @@ export const CanvasEditor = memo(function CanvasEditor({
                 save: canvas.saveState,
                 onRetrySave: () => void canvas.saveNow(),
                 onAddFrame: addFrame,
-                canTidy: pages.length > 1,
+                canTidy: canArrange(selectedPages.length > 1 ? selectedPages : pages),
                 onTidy: () => tidyFrames(shownSelection.length > 1 ? shownSelection : undefined),
               }
             : null

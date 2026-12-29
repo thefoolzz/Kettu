@@ -22,28 +22,41 @@ const clamp = (n: number) => Math.min(1, Math.max(0, n))
 
 // Use the same normalized light field for the bounded preview and the full-size export.
 // Source-atop keeps the original alpha, including semitransparent hair and brush edges.
-function illuminate(
+function addLight(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-  image: HTMLImageElement,
   light: Light,
+  shadow: boolean,
   style: CSSStyleDeclaration,
 ) {
   const { width, height } = ctx.canvas
   const x = light.x * width
   const y = light.y * height
   const radius = (Math.max(width, height) * light.spread) / 100
-  ctx.clearRect(0, 0, width, height)
-  ctx.drawImage(image, 0, 0, width, height)
   ctx.save()
   ctx.globalCompositeOperation = 'source-atop'
   const falloff = ctx.createRadialGradient(x, y, 0, x, y, radius)
   falloff.addColorStop(0, style.getPropertyValue(`--picture-light-${light.tone}`))
   falloff.addColorStop(0.72, 'transparent')
-  falloff.addColorStop(1, style.getPropertyValue('--picture-light-shadow'))
+  if (shadow) falloff.addColorStop(1, style.getPropertyValue('--picture-light-shadow'))
   ctx.globalAlpha = light.power / 200
   ctx.fillStyle = falloff
   ctx.fillRect(0, 0, width, height)
   ctx.restore()
+}
+
+const fillInitial: Light = { x: 0.78, y: 0.65, tone: 'cool', power: 0, spread: 80 }
+function illuminate(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  image: HTMLImageElement,
+  main: Light,
+  fill: Light,
+  style: CSSStyleDeclaration,
+) {
+  const { width, height } = ctx.canvas
+  ctx.clearRect(0, 0, width, height)
+  ctx.drawImage(image, 0, 0, width, height)
+  if (main.power) addLight(ctx, main, true, style)
+  if (fill.power) addLight(ctx, fill, false, style)
 }
 
 export function Lighting({
@@ -54,6 +67,7 @@ export function Lighting({
   preview,
   reviewing,
   ask,
+  generate,
 }: {
   image: HTMLImageElement
   overlay: HTMLDivElement
@@ -62,9 +76,29 @@ export function Lighting({
   reviewing: boolean
   preview: (load: () => Promise<ArrayBuffer>, label: string) => void
   ask?: (prompt: string) => void
+  generate?: { price: string; send: (prompt: string) => void }
 }) {
   const { t } = useTranslation('artifacts')
-  const [light, setLight] = useState<Light>(initial)
+  const [main, setMain] = useState(initial)
+  const [fill, setFill] = useState(fillInitial)
+  const [source, setSource] = useState<'keyLight' | 'fillLight'>('keyLight')
+  const light = source === 'keyLight' ? main : fill
+  const setLight = source === 'keyLight' ? setMain : setFill
+  const lit = main.power > 0 || fill.power > 0
+  const describe = (key: 'pictures.lightPrompt' | 'pictures.fillPrompt', lamp: Light) =>
+    t(key, {
+      tone: t(`pictures.tones.${lamp.tone}`),
+      x: Math.round(100 * lamp.x),
+      y: Math.round(100 * lamp.y),
+      power: lamp.power,
+      spread: lamp.spread,
+    })
+  const prompt = [
+    describe('pictures.lightPrompt', main.power ? main : fill),
+    main.power && fill.power ? describe('pictures.fillPrompt', fill) : '',
+  ]
+    .join(' ')
+    .trim()
   const canvas = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ id: number; start: Light; box: DOMRect } | null>(null)
   const { naturalWidth: width, naturalHeight: height } = image
@@ -73,10 +107,10 @@ export function Lighting({
     const ctx = canvas.current?.getContext('2d')
     if (!ctx) return
     const id = requestAnimationFrame(() =>
-      illuminate(ctx, image, light, getComputedStyle(canvas.current!)),
+      illuminate(ctx, image, main, fill, getComputedStyle(canvas.current!)),
     )
     return () => cancelAnimationFrame(id)
-  }, [image, light, overlay, reviewing])
+  }, [image, main, fill, overlay, reviewing])
   const move = (event: PointerEvent) => {
     if (drag.current?.id !== event.pointerId) return
     const { box } = drag.current
@@ -145,18 +179,35 @@ export function Lighting({
           </button>,
           overlay,
         )}
-      <SegmentedControl
-        size="small"
-        aria-label={t('pictures.temperature')}
-        className="w-full"
-        value={light.tone}
-        segments={temperatures.map((tone) => ({
-          value: tone,
-          label: t(`pictures.tones.${tone}`),
-          disabled,
-        }))}
-        onChange={(tone) => setLight({ ...light, tone })}
-      />
+      <PictureRow>
+        <SegmentedControl
+          size="small"
+          aria-label={t('pictures.lightSource')}
+          value={source}
+          className="flex-1"
+          onChange={setSource}
+          segments={[
+            { value: 'keyLight', label: t('pictures.keyLight'), disabled },
+            {
+              value: 'fillLight',
+              label: t('pictures.fillLight') + ' ' + fill.power + '%',
+              disabled,
+            },
+          ]}
+        />
+        <SegmentedControl
+          size="small"
+          aria-label={t('pictures.temperature')}
+          className="flex-1"
+          value={light.tone}
+          segments={temperatures.map((tone) => ({
+            value: tone,
+            label: t(`pictures.tones.${tone}`),
+            disabled,
+          }))}
+          onChange={(tone) => setLight({ ...light, tone })}
+        />
+      </PictureRow>
       <PictureRow className="gap-x-5 px-1">
         {(['power', 'spread'] as const).map((control) => (
           <PictureRange
@@ -175,42 +226,42 @@ export function Lighting({
           className="mr-auto"
           size="sm"
           variant="ghost"
-          disabled={disabled || light === initial}
-          onClick={() => setLight(initial)}
+          disabled={disabled || (main === initial && fill === fillInitial)}
+          onClick={() => {
+            setMain(initial)
+            setFill(fillInitial)
+            setSource('keyLight')
+          }}
         >
           {t('pictures.reset')}
         </Button>
-        {ask && (
+        {generate && (
           <Button
             size="sm"
-            variant="ghost"
-            disabled={disabled || !light.power}
-            onClick={() =>
-              ask(
-                t('pictures.lightPrompt', {
-                  tone: t(`pictures.tones.${light.tone}`),
-                  x: Math.round(100 * light.x),
-                  y: Math.round(100 * light.y),
-                  power: light.power,
-                  spread: light.spread,
-                }),
-              )
-            }
+            variant="secondary"
+            disabled={disabled || !lit}
+            onClick={() => generate.send(prompt)}
           >
+            <PaneIcon icon={AiMagicIcon} />
+            {t('pictures.lightAI')} · {generate.price}
+          </Button>
+        )}
+        {ask && (
+          <Button size="sm" variant="ghost" disabled={disabled || !lit} onClick={() => ask(prompt)}>
             <PaneIcon icon={AiMagicIcon} />
             {t('pictures.lightInChat')}
           </Button>
         )}
         <Button
           size="sm"
-          disabled={disabled || !light.power}
+          disabled={disabled || !lit}
           onClick={() =>
             preview(async () => {
               checkSize(width, height)
               const surface = new OffscreenCanvas(width, height)
               const ctx = surface.getContext('2d')
               if (!ctx) throw new Error(t('media.pictureUnread', { ns: 'session' }))
-              illuminate(ctx, image, light, getComputedStyle(canvas.current!))
+              illuminate(ctx, image, main, fill, getComputedStyle(canvas.current!))
               return encode(surface)
             }, t('pictures.relight'))
           }

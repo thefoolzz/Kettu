@@ -7,6 +7,7 @@ export interface CanvasState {
   zoom: number
   /** Whether the camera shows every page as Zoom to fit left it, not zoomed or moved since. */
   fitted: boolean
+  pictureHistory?: 'single' | 'selected' | 'pick' | null
   selected: number
   focused: number | null
   count: number
@@ -20,6 +21,7 @@ export interface CanvasCommands {
   /** Zooms to 100% around the view's middle. */
   actualSize(): void
   focus(index: number | null): void
+  comparePicture?(): void
 }
 
 /** The canvas's state and commands for the controls around it; the view attaches its commands. */
@@ -54,6 +56,7 @@ export class CanvasControls {
       next.y === this.state.y &&
       next.zoom === this.state.zoom &&
       next.fitted === this.state.fitted &&
+      next.pictureHistory === this.state.pictureHistory &&
       next.selected === this.state.selected &&
       next.focused === this.state.focused &&
       next.count === this.state.count

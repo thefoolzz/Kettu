@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { open, unlink } from 'node:fs/promises'
 import path from 'node:path'
 
+export const MEDIA_REQUEST_TIMEOUT_MS = 190_000
+
 export async function saveMedia(
   folder: string,
   prefix: 'speech' | 'image',

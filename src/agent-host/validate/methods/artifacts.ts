@@ -28,6 +28,7 @@ import {
   offset,
 } from '../artifacts'
 import { artifactPathProblem, DISK_FILE_BYTES, VERSION_BYTES } from '@shared/artifact-files'
+import { pictureCommand } from '../picture-jobs'
 import { PICTURE_BATCH } from '@shared/artifact-pictures'
 import { checkedPng } from '../../artifacts/picture-input'
 import { invalidParams } from '../../errors'
@@ -158,6 +159,7 @@ function checkedDiagramPictures(value: unknown): DiagramExportPictures {
 export function artifactsValidators(platform: Platform): ValidatorsOf<'artifacts'> {
   const { artifact } = requestShapes(platform)
   return {
+    'artifacts.pictureJobs': pictureCommand,
     'artifacts.writePictures': (params) => {
       const o = fields(params)
       if (o.op === 'replace') {

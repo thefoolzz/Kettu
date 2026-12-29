@@ -732,6 +732,7 @@ function claudeServers(servers: readonly McpServer[]): Record<string, McpServerC
         : {
             type: server.type,
             url: server.url,
+            ...(server.toolTimeoutMs && { timeout: server.toolTimeoutMs }),
             headers: Object.fromEntries(server.headers.map((h) => [h.name, h.value])),
           },
     ]),

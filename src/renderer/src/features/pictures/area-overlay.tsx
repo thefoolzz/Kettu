@@ -16,6 +16,7 @@ export interface AreaActions {
   describe?: () => void
   cutout?: () => void
   erase?: () => void
+  erasePrice?: string
   clear: () => void
   adjust: () => void
   multiple: boolean
@@ -162,10 +163,16 @@ export function AreaOverlay({
             <PaneIcon icon={ScissorRectangleIcon} />
           </PanelButton>
         )}
-        {actions.erase && (
-          <PanelButton size="icon-xs" label={t('pictures.erase')} onClick={actions.erase}>
-            <PaneIcon icon={EraserAutoIcon} />
-          </PanelButton>
+        {actions.erase && actions.erasePrice ? (
+          <Button size="xs" variant="ghost" onClick={actions.erase}>
+            {t('pictures.eraseShort') + actions.erasePrice}
+          </Button>
+        ) : (
+          actions.erase && (
+            <PanelButton size="icon-xs" label={t('pictures.erase')} onClick={actions.erase}>
+              <PaneIcon icon={EraserAutoIcon} />
+            </PanelButton>
+          )
         )}
         <PanelButton
           size="icon-xs"

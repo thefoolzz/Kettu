@@ -444,7 +444,10 @@ export function learnLocalResultSessions(method: string, result: unknown): void 
 /** Extracts the session ID parameter driving strict session routing, or null if not session-routed. */
 export function sessionIdForStrictMethod(method: string, params: unknown): string | null {
   const fields = (params ?? {}) as Record<string, unknown>
-  if (method === 'artifacts.writePictures' && typeof fields.sessionId === 'string')
+  if (
+    (method === 'artifacts.pictureJobs' || method === 'artifacts.writePictures') &&
+    typeof fields.sessionId === 'string'
+  )
     return fields.sessionId
   if (
     method.startsWith('artifacts.') ||

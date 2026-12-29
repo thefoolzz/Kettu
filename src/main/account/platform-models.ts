@@ -87,7 +87,13 @@ function readModels(data: unknown, token: string, imageToken: string) {
           entry.image_capabilities ??
           (entry.id === IMAGE_MODEL ? DEFAULT_IMAGE_CAPABILITIES : undefined)
         if (isImageCapabilities(capabilities))
-          images.push({ id: entry.id, version: entry.version, capabilities })
+          images.push({
+            id: entry.id,
+            version: entry.version,
+            capabilities,
+            ...(Number.isSafeInteger(entry.image_price_micro_cny) &&
+              entry.image_price_micro_cny >= 0 && { priceMicroCny: entry.image_price_micro_cny }),
+          })
       }
       if (entry.id === 'deepseek-tts' && entry.protocol === 'speech') speech.tts = entry.version
       if (entry.id === 'deepseek-asr' && entry.protocol === 'transcription')

@@ -84,6 +84,14 @@ export class PlatformProviders {
     return { origin: this.catalog.origin, ...this.catalog.image }
   }
 
+  // A price or credential refresh does not change the tool a session loaded at startup.
+  imageToolRevision(): string {
+    const models = this.catalog?.image?.models ?? []
+    return JSON.stringify(
+      models.map(({ id, version, capabilities }) => [id, version, capabilities]),
+    )
+  }
+
   speech() {
     if (!this.catalog?.speech) return null
     return { origin: this.catalog.origin, ...this.catalog.speech }

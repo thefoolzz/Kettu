@@ -1,3 +1,7 @@
+import { IMAGE_EDIT_BYTES } from '@shared/generated-image'
+import type { DraftAttachment } from '@renderer/stores/attachments'
+import { enablePictures, updateStudio } from '@renderer/stores/picture-jobs'
+import type { PictureInput } from '@shared/picture-jobs'
 import { PICTURE_BATCH, type CanvasPicture } from '@shared/artifact-pictures'
 import { ATTACHMENT_LIMIT, PROMPT_BYTES } from '@shared/attachments'
 import { SELECTED_IMAGES_HEADER } from '@shared/prompt-blocks'
@@ -10,7 +14,8 @@ import { block, boundary } from '@renderer/features/artifacts/anchors'
 import { prepareImage } from '@renderer/features/session/composer/image-work'
 import { pictureFile } from '@renderer/features/session/media/picture-source'
 import type { ViewerItem } from '@renderer/features/session/media/viewer-items'
-import { errorMessage, host } from '@renderer/lib/host'
+import { createPictureBoard } from './picture-writes'
+import { errorMessage } from '@renderer/lib/host'
 import { i18n } from '@renderer/lib/i18n'
 import {
   setPaneSelection,
@@ -55,19 +60,44 @@ export async function prepareSet(files: readonly File[]): Promise<CanvasPicture[
   return pictures
 }
 
+export async function prepareLocalPictures(items: DraftAttachment[], forModel: boolean) {
+  const files: File[] = []
+  for (const { attachment, name, original, scaled } of items) {
+    if (!attachment || (scaled && !original)) throw new Error(i18n.t('artifacts:studio.reselect'))
+    files.push(
+      original
+        ? new File([original], name, { type: original.type })
+        : await pictureFile({
+            source: { kind: 'attachment', attachment },
+            sessionId: null,
+            projectPath: null,
+            name,
+          }),
+    )
+  }
+  const pictures = await prepareSet(files)
+  if (forModel && pictures.reduce((total, p) => total + p.png.byteLength, 0) > IMAGE_EDIT_BYTES)
+    throw new Error(i18n.t('artifacts:studio.inputLimit'))
+  return pictures
+}
+
 export async function createSet(sessionId: string, items: ViewerItem[]) {
   const session = useSessionsStore.getState().byId[sessionId]
   if (!session) throw new Error(i18n.t('session:media.pictureGone'))
   const files: File[] = []
   for (const item of items)
     files.push(await readItem({ sessionId, projectPath: session.projectPath }, item))
-  const pictures = await prepareSet(files)
+  const { id } = await writeSet(sessionId, await prepareSet(files))
+  openSessionWithArtifact(sessionId, session.projectPath, id)
+  return id
+}
+
+export function writeSet(sessionId: string, pictures: CanvasPicture[]) {
   const title =
     pictures.length === 1
       ? pictures[0]!.name
       : i18n.t('artifacts:pictures.set', { name: pictures[0]!.name.slice(0, 64) })
-  const { id } = await host('artifacts.writePictures', { op: 'create', sessionId, title, pictures })
-  openSessionWithArtifact(sessionId, session.projectPath, id)
+  return createPictureBoard(sessionId, title, pictures)
 }
 
 function annotationPlan(drawing: Drawing) {
@@ -82,7 +112,7 @@ function annotationPlan(drawing: Drawing) {
   }
 }
 
-async function annotations(
+export async function annotations(
   file: File,
   drawing: Drawing,
   files: File[],
@@ -135,11 +165,30 @@ async function annotations(
   return marks
 }
 
-type PictureRequest = Pick<ViewerRequest, 'sessionId' | 'projectPath' | 'reference'>
+type PictureRequest = Pick<ViewerRequest, 'sessionId' | 'projectPath' | 'reference' | 'references'>
 
 // The built-in gateway accepts 1.5 MB of JSON. Leave 500 KB for history, tools and text
 // after base64 expansion. Only the copies sent to chat share this allowance.
 const PLATFORM_PICTURE_BYTES = 750_000
+
+export async function expandedLayers(
+  file: File,
+  box: ReturnType<typeof expansion>,
+  width: number,
+  height: number,
+) {
+  checkSize(box.width, box.height)
+  if (box.width < width || box.height < height)
+    throw new Error(i18n.t('artifacts:studio.sizeError'))
+  const canvas = new OffscreenCanvas(box.width, box.height)
+  const ctx = canvas.getContext('2d')!
+  const image = await createImageBitmap(file)
+  ctx.drawImage(image, box.left, box.top)
+  image.close()
+  const padded = await encode(canvas)
+  ctx.fillRect(box.left, box.top, width, height)
+  return { padded, mask: await encode(canvas) }
+}
 
 /** A board pick follows the selection; explicit annotations are prepared before leaving the viewer. */
 export async function selectPictures(
@@ -150,8 +199,12 @@ export async function selectPictures(
   inline = false,
   expand?: Expansion,
   combine = false,
+  exactSize?: string,
 ) {
   const { sessionId, reference } = request
+  const refs = request.references ?? (reference ? [{ ...reference, role: 'style' as const }] : [])
+  const extra = refs.filter((r) => !targets.some((p) => p.key === r.key))
+  const inputs: PictureInput[] = []
   const first = targets[0]?.source
   if (!sessionId || !first) return
   const session = useSessionsStore.getState().byId[sessionId]
@@ -164,7 +217,12 @@ export async function selectPictures(
     pictures: {
       id: boundary(names),
       names: asReference ? [] : names,
-      reference: asReference ? names.join(' · ') : (reference?.name ?? undefined),
+      reference: refs.length
+        ? refs.map((r) => i18n.t(`artifacts:studio.${r.role}`) + ' · ' + r.name).join(' / ')
+        : asReference
+          ? names.join(' · ')
+          : undefined,
+      exactSize: expand?.size ?? exactSize,
       marks: 0,
       output: asReference || combine ? 'new' : 'edit',
       versions: new Map(
@@ -186,7 +244,7 @@ export async function selectPictures(
   let bytes = 0
   let marks = 0
   const managed = session.provider && isPlatformProvider(session.provider.providerId)
-  let count = targets.length + (reference && !asReference ? 1 : 0)
+  let count = targets.length + extra.length
   for (const item of targets) {
     const drawing = drawings?.get(item.key)
     if (!drawing) continue
@@ -226,9 +284,28 @@ export async function selectPictures(
           name: names[index],
         }),
       )
+      const source = item.source
+      const input: PictureInput | undefined =
+        source.kind === 'picture'
+          ? {
+              source: {
+                id: source.id,
+                frame: source.frame,
+                version: source.version,
+                hash: source.hash,
+              },
+              role: asReference
+                ? (refs.find((r) => r.key === item.key)?.role ?? 'style')
+                : 'target',
+            }
+          : undefined
+      if (input) inputs.push(input)
       if (expand) {
         const { width, height } = original
         const box = expansion(width, height, expand)
+        if (input && expand.size) {
+          Object.assign(input, await expandedLayers(file, box, width, height))
+        }
         lines.push(
           i18n.t('artifacts:pictures.expandPlacement', {
             ...box,
@@ -245,15 +322,49 @@ export async function selectPictures(
           const regions = drawing.regions.map((r) => r.steps).filter((steps) => steps.length)
           if (regions.length) masks.set(item.key, regions)
         }
+        if (input && input.role === 'target' && !combine && !expand) {
+          const regions = drawing.regions.filter((r) => r.steps.length)
+          const { separateHints } = annotationPlan(drawing)
+          const maskIndex = separateHints ? regions.length : 0
+          if (regions.length) input.mask = await layers[maskIndex]!.arrayBuffer()
+          const guides = layers.filter((_, i) => !regions.length || i !== maskIndex)
+          if (guides.length) input.guides = await Promise.all(guides.map((f) => f.arrayBuffer()))
+          const hint = regions
+            .map(
+              (r, i) =>
+                r.text.trim() &&
+                (separateHints ? 'Guide ' + (i + 1) + ' (transparent area): ' : '') + r.text.trim(),
+            )
+            .filter(Boolean)
+          if (drawing.ink.length)
+            hint.push(
+              'The last guide is an annotation layer. Follow its strokes and arrows for placement. Do not reproduce them.',
+            )
+          if (hint.length) input.hint = hint.join('\n')
+        }
         const { width, height } = original.scaled ?? original
         for (const layer of layers) await append(layer, Math.max(width, height))
       }
     }
     if (!current()) return
-    if (reference && !asReference) {
+    for (const reference of extra) {
+      const source = reference.source
+      if (source.kind === 'picture')
+        inputs.push({
+          source: {
+            id: source.id,
+            frame: source.frame,
+            version: source.version,
+            hash: source.hash,
+          },
+          role: reference.role,
+        })
       await append(await readItem(request, reference))
       lines.push(
-        i18n.t('artifacts:pictures.referenceHint', { index: images.length, name: reference.name }),
+        i18n.t('artifacts:pictures.referenceHint', {
+          index: images.length,
+          name: i18n.t(`artifacts:studio.${reference.role}`) + ' · ' + reference.name,
+        }),
       )
     }
     if (!current()) return
@@ -262,7 +373,13 @@ export async function selectPictures(
     bytes += new TextEncoder().encode(hints).byteLength + 2
     const ready: PictureSelection = {
       ...picked,
-      pictures: { ...picked.pictures, marks, masks, ready: { thumb, images, hints, bytes } },
+      pictures: {
+        ...picked.pictures,
+        marks,
+        masks,
+        inputs: inputs.length === targets.length + extra.length ? inputs : undefined,
+        ready: { thumb, images, hints, bytes },
+      },
     }
     setPaneSelection(ready)
     if (drawings && !inline) {
@@ -300,21 +417,27 @@ export async function focusPictureChat(
   prompt?: string,
   expand?: Expansion,
   combine = false,
+  references?: ViewerRequest['references'],
+  exactSize?: string,
 ) {
   const session = useSessionsStore.getState().byId[sessionId]
   if (!session) return
   const { projectPath } = session
   revealComposer(sessionId, projectPath, artifactId)
   const ready = await selectPictures(
-    { sessionId, projectPath, reference },
+    { sessionId, projectPath, reference, references },
     targets,
     drawings,
     reference?.key === targets[0]?.key,
     true,
     expand,
     combine,
+    exactSize,
   )
   if (!ready || useArtifactsStore.getState().paneSelection !== ready) return false
+  if (expand && !expand.size) updateStudio(sessionId, { mode: undefined })
+  else enablePictures(sessionId, ready.pictures.id)
+  requestAnimationFrame(() => emitAppEvent({ kind: 'focus-composer', sessionId }))
   if (prompt)
     emitAppEvent({ kind: 'insert-into-composer', sessionId, text: prompt, picturePrompt: true })
   return true

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { ViewerItem } from '@renderer/features/session/media/viewer-items'
 
-export type PictureMode = 'select' | 'draw' | 'crop' | 'history' | 'relight' | 'keyOut'
+export type PictureMode = 'select' | 'draw' | 'crop' | 'history' | 'relight' | 'keyOut' | 'upscale'
 
 /** What the media viewer opens on, and whose items it steps through. */
 export interface ViewerRequest {
@@ -15,6 +15,7 @@ export interface ViewerRequest {
   items?: ViewerItem[]
   multiple?: boolean
   reference?: ViewerItem
+  references?: (ViewerItem & { role: import('@shared/picture-jobs').ReferenceRole })[]
   edit?: PictureMode
   /** The item's place, which the item grows from; focus returns to what had it before. */
   from: HTMLElement | null

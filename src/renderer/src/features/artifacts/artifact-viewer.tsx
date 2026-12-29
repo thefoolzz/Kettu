@@ -148,7 +148,7 @@ import { useDiagram } from './use-diagram'
 import { useEditedDiagram } from './use-edited-diagram'
 import { staticCanvas, useCanvasDoc } from './use-canvas-doc'
 import { clampSize, useDocActions } from './use-doc-actions'
-import { isPictureBoard } from './picture-board'
+import { isPictureBoard } from '@shared/picture-board'
 import { useDocByline } from './use-doc-byline'
 import { useOpenArtifactLink, useOpenDiagram } from './use-open-diagram'
 import { noteAuthor } from './use-present-agents'
@@ -432,7 +432,10 @@ export default function ArtifactViewer(place: ViewerPlace) {
   }, [asked, isDeck, isDocument, deck])
   // A canvas's page and a web page's file are the viewer's own to show.
   const docShownNow = !!shown?.doc
-  const pictureBoard = useMemo(() => isPictureBoard(shown), [shown])
+  const pictureBoard = useMemo(
+    () => !!shown?.doc && !!shown.sums && isPictureBoard(shown.doc, shown.sums),
+    [shown],
+  )
   useEffect(() => {
     if (!walkAsk) return
     if (docShownNow && (walkAsk.page !== undefined || walkAsk.start)) {

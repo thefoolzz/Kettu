@@ -8,6 +8,7 @@ import { BRIDGE_UPGRADE } from '../mcp-router/router'
 import { LineTransport } from '../mcp-router/transports'
 import { SERVICE_NAME } from '../service-name'
 import type { LogFn } from '../storage'
+import { MEDIA_REQUEST_TIMEOUT_MS } from './save-media'
 
 /** Builds Kettu's HTTP or stdio-bridge MCP server entry (URL and token stay strictly in env for stdio). */
 export function buildServiceEntry(params: {
@@ -46,6 +47,9 @@ export function buildServiceEntry(params: {
       type: 'http',
       name: SERVICE_NAME,
       url,
+      // Media tools can appear after sign-in. Let the host return the file or receipt
+      // before the harness closes an otherwise idle request.
+      toolTimeoutMs: MEDIA_REQUEST_TIMEOUT_MS + 20_000,
       headers: [
         { name: 'Authorization', value: `Bearer ${token}` },
         ...(toolsRevision > 0

@@ -5,6 +5,7 @@
 // client closes it. Everything for one artifact runs in turn, so a version and an operation never
 // interleave.
 
+import { isPictureBoard } from '@shared/picture-board'
 import { append } from '@shared/append'
 import {
   applyCanvasOps,
@@ -215,7 +216,10 @@ export class LiveCanvases {
     const file = found.files.find((f) => f.path === CANVAS_FILE)
     if (!file) return null
     try {
-      return parseCanvasDoc((await this.store.bytes(found, file)).toString('utf8'))
+      const doc = parseCanvasDoc((await this.store.bytes(found, file)).toString('utf8'))
+      if (!doc.board && isPictureBoard(doc, new Set(found.files.map((f) => f.path))))
+        doc.board = 'pictures'
+      return doc
     } catch (error) {
       if (error instanceof CanvasError) {
         throw canvasHostError(

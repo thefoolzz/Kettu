@@ -19,6 +19,8 @@ export interface DraftAttachment {
   /** The image's own pixel size, and the size it is scaled to when it is too large. */
   pixels: { width: number; height: number } | null
   scaled: { width: number; height: number } | null
+  /** Local working source when chat needed a smaller copy. Never serialized with the draft. */
+  original?: Blob
   error: string | null
   /** Failed because the host no longer holds its record, as when a kept draft outlived it. */
   gone?: boolean

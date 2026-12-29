@@ -29,8 +29,10 @@ function amount(
 }
 export const cost = (r: Procurement, m: Meter) =>
   amount(r.costIn, r.costOut, r.costCached, r.costWrite, m)
-export const charge = (r: Rate, m: Meter) =>
-  amount(r.input, r.output, r.cached, r.write, m, r.multiplier)
+export const charge = (
+  r: Pick<Rate, 'input' | 'output' | 'cached' | 'write' | 'multiplier'>,
+  m: Meter,
+) => amount(r.input, r.output, r.cached, r.write, m, r.multiplier)
 
 export function costLimit(r: Procurement, input: number, output: number) {
   return amount(Math.max(r.costIn, r.costCached, r.costWrite), r.costOut, 0, 0, {

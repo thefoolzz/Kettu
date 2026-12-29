@@ -384,6 +384,7 @@ describe('desktop media tool permissions', () => {
     expect(await list()).toEqual(expect.arrayContaining(names))
     const [server] = service.servers('s1', '/repo', 'core')
     if (server?.type !== 'http') throw new Error('No server')
+    expect(server.toolTimeoutMs).toBeGreaterThan(190_000)
     for (const name of names) {
       expect(server.autoAllow).not.toContain(name)
       expect(server.autoModeAllow).not.toContain(name)
