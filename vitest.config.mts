@@ -52,6 +52,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    globalSetup: process.platform === 'darwin' ? ['tools/testing/macos-temp.mts'] : [],
     // Refuses requests to other computers; every project below takes it in.
     setupFiles: ['tools/testing/setup.mts'],
     // A wait ends as soon as its condition holds, so a long one costs a passing test nothing and
