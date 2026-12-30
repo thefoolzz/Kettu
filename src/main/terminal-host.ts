@@ -21,7 +21,7 @@ import {
 
 const log = createLogger('terminal-host')
 const TERMINAL_HOST_IDLE_MS = 5 * 60 * 1000
-const TERMINAL_HOST_EXEC_ARGV = ['--max-old-space-size=256']
+const TERMINAL_HOST_EXEC_ARGV = ['--max-old-space-size=256', '--expose-gc']
 const IDLE_PROBE_TIMEOUT_MS = 2_000
 
 export interface TerminalHostDeps {
@@ -52,6 +52,8 @@ export class TerminalHost {
   private authCommands: string[] = []
   private readonly busyRequests = new Map<number, (result: BusyQueryResult<BusyTerminal>) => void>()
   private nextBusyId = 1
+  private readonly idleChecks = new Map<number, (idle: boolean) => void>()
+  private nextIdleCheckId = 1
   private readonly calls = new Map<number, (answer: TerminalCallAnswer) => void>()
   private readonly pending: { callId: number; call: TerminalCall }[] = []
   private readonly pendingDevicePorts: {
@@ -60,6 +62,7 @@ export class TerminalHost {
     port: MessagePortMain
   }[] = []
   private readonly activeDevicePorts = new Set<number>()
+  private activeTerminals = 0
   private nextDevicePortId = 1
   private nextCall = 1
 
@@ -71,6 +74,7 @@ export class TerminalHost {
       serviceName: 'Kettu Terminal Host',
       execArgv: TERMINAL_HOST_EXEC_ARGV,
       idleTimeoutMs: TERMINAL_HOST_IDLE_MS,
+      allowIdleWithClients: true,
       isIdle: () => this.canIdleStop(),
       initMessage: () => ({
         type: 'terminal-host:init',
@@ -86,16 +90,20 @@ export class TerminalHost {
       shutdownMessage: { type: 'terminal-host:shutdown' },
       readyType: 'terminal-host:ready',
       stoppedType: 'terminal-host:stopped',
+      alive: { ask: { type: 'terminal-host:alive' }, answer: 'terminal-host:alive' },
       onMessage: (message) => this.receive(message, deps),
       onReady: () => {
         this.flushPending()
         deps.onReady?.()
       },
       onExit: (_clean, reason) => {
+        this.activeTerminals = 0
         for (const resolve of this.busyRequests.values()) {
           resolve({ ok: false, reason: 'unavailable' })
         }
         this.busyRequests.clear()
+        for (const resolve of this.idleChecks.values()) resolve(false)
+        this.idleChecks.clear()
         if (reason === 'idle') {
           const queuedPortIds = new Set(this.pendingDevicePorts.map((item) => item.devicePortId))
           for (const portId of [...this.activeDevicePorts]) {
@@ -262,6 +270,7 @@ export class TerminalHost {
   /** Checks that zero live terminals (busy or idle) remain before allowing idle shutdown. */
   private canIdleStop(): Promise<boolean> {
     if (
+      this.activeTerminals > 0 ||
       this.calls.size > 0 ||
       this.pending.length > 0 ||
       this.busyRequests.size > 0 ||
@@ -271,34 +280,21 @@ export class TerminalHost {
     ) {
       return Promise.resolve(false)
     }
-    const { port1, port2 } = new MessageChannelMain()
-    if (!this.host.postSilent({ type: 'terminal-host:connect', windowId: -1 }, [port1])) {
-      port1.close()
-      port2.close()
-      return Promise.resolve(false)
-    }
+    // Query idle state over the existing parent control channel instead of allocating a fresh
+    // MessageChannelMain pair (avoids native MessagePortMain / ExternalEntityTable churn).
+    const requestId = this.nextIdleCheckId++
     return new Promise((resolve) => {
-      let settled = false
       const finish = (idle: boolean): void => {
-        if (settled) return
-        settled = true
+        if (!this.idleChecks.delete(requestId)) return
         clearTimeout(timer)
-        port2.close()
         resolve(idle)
       }
       const timer = setTimeout(() => finish(false), IDLE_PROBE_TIMEOUT_MS)
       timer.unref?.()
-      port2.on('message', ({ data }) => {
-        const msg = data as { type?: unknown; id?: unknown; result?: unknown } | null
-        if (msg?.type === 'response' && msg.id === 1) {
-          finish(Array.isArray(msg.result) && msg.result.length === 0)
-        } else if (msg?.type === 'error' && msg.id === 1) {
-          finish(false)
-        }
-      })
-      port2.on('close', () => finish(false))
-      port2.start()
-      port2.postMessage({ type: 'request', id: 1, method: 'terminals.list', params: {} })
+      this.idleChecks.set(requestId, finish)
+      if (!this.host.postSilent({ type: 'terminal-host:idle-check', requestId })) {
+        finish(false)
+      }
     })
   }
 
@@ -339,6 +335,18 @@ export class TerminalHost {
       const { sessionId, durationMs } = message
       if (typeof sessionId === 'string' && Number.isSafeInteger(durationMs) && durationMs >= 0) {
         deps.onHandedBack?.(sessionId, durationMs)
+      }
+      return
+    }
+    if (message.type === 'terminal-host:idle-status') {
+      const resolve = this.idleChecks.get(message.requestId)
+      if (resolve) resolve(message.idle === true)
+      return
+    }
+    if (message.type === 'terminal-host:activity') {
+      if (Number.isSafeInteger(message.activeCount) && message.activeCount >= 0) {
+        this.activeTerminals = message.activeCount
+        this.host.touch()
       }
       return
     }

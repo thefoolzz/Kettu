@@ -404,7 +404,7 @@ export function DelegateAgentMentionItem({
               ? {
                   label: agent.inheritedMode.name,
                   tone:
-                    isFullAccessMode(agent.inheritedMode.id) ||
+                    isFullAccessMode(agent.inheritedMode.id, agent.id) ||
                     isUnrestrictedSandboxMode(agent.inheritedMode.id)
                       ? 'text-danger'
                       : 'text-tertiary',
@@ -450,7 +450,7 @@ export function DelegateAgentMentionItem({
 }
 
 /** Highlights case-insensitive substring matches of `query` in the fox match tint. */
-function HighlightSubstring({ text, query }: { text: string; query?: string }) {
+export function HighlightSubstring({ text, query }: { text: string; query?: string }) {
   const needle = query?.trim()
   if (!needle) return text
   const lower = text.toLowerCase()
@@ -521,7 +521,7 @@ export function BrowseSessionsMentionItem({
 }
 
 /** Title line of a second-level `@` view: the way back, its name, the typed query and its keys. */
-function BrowseHeader({
+export function BrowseHeader({
   id,
   title,
   query,

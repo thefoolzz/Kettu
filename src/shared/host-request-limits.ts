@@ -256,9 +256,11 @@ export const HOST_REQUEST_LIMITS: Readonly<Record<HostMethod, number | null>> = 
   'sessions.unwatch': HOST_MS,
   'sessions.show': HOST_MS,
   'sessions.prompt': AGENT_MS,
+  'sessions.send': AGENT_MS,
   'sessions.checkSend': HOST_MS,
   'sessions.attachEarly': AGENT_MS,
   'sessions.cancel': AGENT_MS,
+  'sessions.goalAction': AGENT_MS,
   'sessions.runningWork': HOST_MS,
   'sessions.usages': HOST_MS,
   'sessions.idleRelease': HOST_MS,
@@ -329,6 +331,7 @@ export const HOST_REQUEST_LIMITS: Readonly<Record<HostMethod, number | null>> = 
   'sessions.restoreUnqueued': HOST_MS,
   'sessions.discardUnqueued': HOST_MS,
   'sessions.steer': AGENT_MS,
+  'sessions.interruptSteer': AGENT_MS,
   'sessions.sendOriginal': HOST_MS,
   'sessions.retryEmpty': HOST_MS,
   'sessions.sendNow': AGENT_MS,
@@ -452,6 +455,9 @@ export const HOST_REQUEST_LIMITS: Readonly<Record<HostMethod, number | null>> = 
   'bots.listTargets': HOST_MS,
   'bots.checkFolder': HOST_MS,
   'bots.handoff': AGENT_MS,
+  'bots.agentHandoff': AGENT_MS,
+  'bots.agentHandoffResult': HOST_MS,
+  'bots.agentHandoffFollowUp': AGENT_MS,
   'bots.detachSession': HOST_MS,
   'bots.copyAsMySession': AGENT_MS,
   'bots.channelsList': HOST_MS,
@@ -865,6 +871,7 @@ export const HOST_REQUEST_LIMITS: Readonly<Record<HostMethod, number | null>> = 
   'migration.cancelScan': HOST_MS,
   'migration.inspectOffline': AGENT_MS,
   'migration.apply': NONE,
+  'migration.cancelApply': HOST_MS,
 }
 
 /** How long to wait for `method`'s answer; null to wait as long as it takes. */

@@ -15,14 +15,15 @@ import { isHiddenSidebarPageActive, partitionSidebarPages } from '@shared/sideba
 import { newSession, resolveCurrentNewSessionDraft } from '@renderer/app/actions'
 import { Icon, type AppShellProps, type ShellNavItem } from '@renderer/components/affect/app-shell'
 import { useLocalMarketplaceSummary } from '@renderer/features/marketplace/hooks'
-import { useInboxBadge } from '@renderer/features/inbox/senders-model'
+import { openLocalMarketplaceInbox } from '@renderer/features/marketplace/needs-inbox-store'
+import { useOverviewNavBadge } from '@renderer/features/overview/overview-model'
 import { useRemoteDesktopAvailability } from '@renderer/features/remote-desktop/remote-desktop-availability'
 import {
   runningRoutinesCount,
   strongestSignal,
   signalText,
 } from '@renderer/features/routines/model'
-import { useShownRoutines } from '@renderer/features/routines/window-routines'
+import { useOnlineShownRoutines } from '@renderer/features/routines/window-routines'
 import { useSidebarPages, type SidebarPageEntry } from '@renderer/features/slots/sidebar-slot'
 import { useThemeComponent, useThemeLayout } from '@renderer/features/theme-components/hooks'
 import { ThemedControl } from '@renderer/features/theme-components/themed-control'
@@ -83,7 +84,7 @@ export function useSidebarNavModel(): SidebarNavModel {
   const labels = { newSession: t('nav.newSession'), more: t('nav.more') }
   const pages = useSidebarPages()
   const routines = useRoutinesRow()
-  const inboxBadge = useInboxBadge()
+  const overviewBadge = useOverviewNavBadge()
   const remoteDesktop = useRemoteDesktopAvailability()
   const marketplaceSummary = useLocalMarketplaceSummary()
   const marketplaceSignal = deriveSidebarMarketplaceSignal(marketplaceSummary)
@@ -95,11 +96,9 @@ export function useSidebarNavModel(): SidebarNavModel {
     return pages.find((page) => page.shows(s.main))?.key ?? null
   })
   const openMarketplaceSmart = () => {
-    if (current !== 'marketplace') {
-      if (marketplaceSummary.attentionCount > 0 || marketplaceSummary.updateCount > 0) {
-        openMarketplace({ tab: 'installed' })
-        return
-      }
+    if (marketplaceSummary.attentionCount > 0 || marketplaceSummary.updateCount > 0) {
+      openLocalMarketplaceInbox()
+      return
     }
     openMarketplace()
   }
@@ -144,8 +143,8 @@ export function useSidebarNavModel(): SidebarNavModel {
     activeSidebarPage,
     moreActive,
     newSessionDraftKey,
-    overviewWaiting: inboxBadge.handOffs,
-    overviewUnread: inboxBadge.unread,
+    overviewWaiting: overviewBadge.waiting,
+    overviewUnread: overviewBadge.unread,
     routineSignal: routines.signal,
     routineRunningCount: routines.runningCount,
     routines: { end: routines.end, name: routines.name },
@@ -297,16 +296,21 @@ export function useSidebarNav(): Pick<AppShellProps, 'nav' | 'active' | 'onNavig
       ),
     },
     ...visiblePages.map((page) => {
-      const { key: id, label, icon } = page
+      const { key: id, icon } = page
+      const label = page.title ?? page.label
       const { end, ariaLabel, detail } = endOf(page)
       return {
         id,
         label,
         icon,
         end,
-        ariaLabel,
+        ariaLabel: ariaLabel ?? page.title,
         wrap: (row: ReactElement) => (
-          <NavMenu row={draw(row, { id, label, icon }, end, detail)} page={page} />
+          <NavMenu
+            row={draw(row, { id, label, icon }, end, detail)}
+            page={page}
+            tooltip={page.hostLabel ? label : undefined}
+          />
         ),
       }
     }),
@@ -379,7 +383,7 @@ function useRoutinesRow(): {
   runningCount: number
 } {
   const { t: tr } = useTranslation('routines')
-  const routines = useShownRoutines()
+  const routines = useOnlineShownRoutines()
   const signal = strongestSignal(routines)
   const runningCount = runningRoutinesCount(routines)
   if (!signal) return { end: undefined, name: undefined, signal: null, runningCount }

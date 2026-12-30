@@ -68,6 +68,7 @@
     "heldOutside": "This session is still open in a terminal. Exit it there with /exit and try again, or fork a copy to carry on in Kettu.",
     "cannotList": "{{agent}} cannot list its sessions",
     "notInAgent": "{{agent}} has no such session for this folder. It may have been deleted.",
+    "internalNotResumable": "This {{agent}} internal session (subagent or review) cannot be natively resumed.",
     "configBetweenTurns": "{{option}} changes between turns",
     "providerHandoffWhileRunning": "Switching across protocols or between official login and a model provider requires handing off to a new native session. Wait for the current turn to finish or start a new session.",
     "ultracodeDescription": "Workflows for big tasks",
@@ -274,6 +275,10 @@
   "notice": {
     "pluginRouted": "{{plugin}} sent this turn to {{to}}",
     "pluginHeld": "{{plugin}} held your message",
+    "toolLoopAborted": {
+      "title": "Stopped repeating tool loop",
+      "description": "Stopped this turn after {{count}} consecutive identical `{{tool}}` calls with identical results (limit: {{cap}})."
+    },
     "commitsSaved": {
       "title_one": "Kept 1 commit of the deleted worktree",
       "title_other": "Kept {{count}} commits of the deleted worktree",
@@ -366,6 +371,7 @@
     },
     "effortLowered": {
       "title": "Effort lowered from {{from}} to {{to}}",
+      "titleChanged": "Effort changed from {{from}} to {{to}}",
       "titleCleared": "Effort {{from}} is no longer available",
       "description": "This model currently does not list {{from}}. Kettu will restore {{from}} automatically if the model offers it again."
     },
@@ -460,6 +466,10 @@
       "key": "A value it needs is not filled in. Fill it in on the server’s page in the Marketplace, then restart the session.",
       "signIn": "It needs you to sign in. Sign in on the server’s page in the Marketplace, then restart the session.",
       "failed": "{{server}} did not connect",
+      "workflowFallback": {
+        "title": "{{agent}} did not connect to Kettu MCP",
+        "description": "Kettu MCP did not connect over HTTP in this session, so report_step was unavailable. Future sessions on {{agent}} will use the stdio bridge; retry this step to open a fresh session."
+      },
       "held": {
         "title_one": "{{server}}: 1 tool is held back",
         "title_other": "{{server}}: {{count}} tools are held back",
@@ -508,7 +518,6 @@
       "title": "Approved workflow “{{name}}” {{version}}",
       "description": "This session is in Full access, so the version this agent brought in was approved without asking."
     },
-    "backgroundEnded": "Background task ended",
     "restarted": {
       "title": "Session restarted",
       "fewer_one": "{{count}} tool fewer",
@@ -594,7 +603,10 @@
     "botRoleEdit": "Wants to update the role of Bot {{name}}",
     "botTargetAccess": "{{bot}} wants access to {{host}}",
     "botHandoffAsk": "{{bot}} wants to hand work to {{to}}",
-    "botSshAccess": "{{bot}} wants access to the server {{server}}"
+    "botSshAccess": "{{bot}} wants access to the server {{server}}",
+    "notDone": "Not done: {{text}}",
+    "changedFiles_one": "Changed {{count}} file",
+    "changedFiles_other": "Changed {{count}} files"
   },
   "routines": {
     "busy": "This routine already has a run working",
@@ -862,7 +874,6 @@
       "uv": "Install uv from docs.astral.sh/uv, then reload the environment in Settings.",
       "opencode": "Install OpenCode, or choose its binary in Settings › Harnesses.",
       "pi": "Install pi with `npm install -g --ignore-scripts @earendil-works/pi-coding-agent` or the installer at pi.dev.",
-      "minimax": "Install MiniMax Code in Settings › Harnesses, or choose its program there.",
       "cursor": "Install Cursor, or choose its binary in Settings › Harnesses.",
       "kimi": "Install Kimi Code with Install.",
       "amp": "Install Amp, or choose its binary in Settings › Harnesses.",
@@ -1337,6 +1348,18 @@
       "loginDescription": "Signs in to Devin on this computer"
     }
   },
+  "doubao": {
+    "auth": {
+      "login": "Sign in with a Doubao account",
+      "loginDescription": "Runs `doubao login` in a terminal to scan the QR code"
+    }
+  },
+  "gitlabDuo": {
+    "auth": {
+      "config": "Sign in with GitLab",
+      "configDescription": "Runs `duo config edit` in a terminal to set your GitLab instance URL and personal access token (or use `glab auth login` / `GITLAB_TOKEN`)"
+    }
+  },
   "trae": {
     "auth": {
       "personal": "Sign in with a TRAE account",
@@ -1717,6 +1740,27 @@
       "workspaceWriteDescription": "Changes files in the project; asks before going outside it",
       "fullAccess": "Full access",
       "fullAccessDescription": "Runs anything without asking"
+    },
+    "agentPreset": {
+      "name": "Agent preset",
+      "description": "Choose the agent's tools and how it works for new sessions",
+      "locked": "Fixed after the session starts; start a new session to use another preset.",
+      "group": {
+        "builtIn": "Built-in",
+        "custom": "Custom"
+      },
+      "builtIn": {
+        "standard": "Standard mode",
+        "standardDescription": "Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.",
+        "chat": "Chat mode",
+        "chatDescription": "A conversation close to DeepSeek Chat on the web. Searches the web and reads links as needed, without reading or changing files or running commands.",
+        "ptc": "PTC mode",
+        "ptcDescription": "Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.",
+        "minimal": "Minimal mode",
+        "minimalDescription": "Uses a terminal and image reading, with context compaction. Useful for testing and comparing basic performance.",
+        "cordis": "Creator mode",
+        "cordisDescription": "Customize DeepSeek Harness through conversation by writing plugins or combining tools and prompts into custom presets."
+      }
     },
     "model": "Model",
     "effort": {
@@ -3091,7 +3135,9 @@
     "fileTooLarge": "The file is larger than {{mb}} MB.",
     "scheduleUnsupported": "Kettu does not support its schedule: {{schedule}}",
     "scriptProjectMissing": "Its project is not in Kettu: {{path}}",
-    "scriptInvalid": "Kettu cannot save this script: {{reason}}"
+    "scriptInvalid": "Kettu cannot save this script: {{reason}}",
+    "memoryFull_one": "This Bot's memory is full, so “{{title}}” was not imported.",
+    "memoryFull_other": "This Bot's memory is full, so {{count}} entries were not imported, from “{{title}}” on."
   },
   "bot": {
     "external": {

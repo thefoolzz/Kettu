@@ -294,15 +294,6 @@
   --keychain-prompt-default: var(--control-on);
   --keychain-prompt-default-ink: var(--canvas);
   --keychain-prompt-default-ring: rgb(from var(--keychain-prompt-default) r g b / 28%);
-  /* Drawn over a picture or a clip, the same in both themes: a clip's play button and its glyph,
-     the white of its time and bar, the shade under them, a grid's +N and a preview's Open pill. */
-  --media-control: rgb(from var(--canvas) r g b / 92%);
-  --media-control-ink: var(--night);
-  --media-foreground: var(--canvas);
-  --media-track: rgb(from var(--canvas) r g b / 30%);
-  --media-shade: rgb(from var(--scrim) r g b / 55%);
-  --media-badge: rgb(from var(--scrim) r g b / 65%);
-  --media-overlay: rgb(from var(--scrim) r g b / 72%);
   /* A toast, a card of the page: its surface, text and meaning colors in each theme. */
   --toast: #ffffff;
   --toast-foreground: #383838;
@@ -488,6 +479,12 @@
   --brand-aurora-ink: #ffffff;
   --brand-aurora-ticket: #00cc77;
   --brand-aurora-ticket-ink: #04150d;
+  --brand-mkt-bg: light-dark(#eef3fd, #10172b);
+  --brand-mkt-ink: light-dark(#0d1328, #f4f7ff);
+  --brand-mkt-sub: light-dark(#475372, #9aa8c7);
+  --brand-mkt-accent: light-dark(#1c4ed8, #7cb3ff);
+  --brand-mkt-green: light-dark(#059669, #4ade80);
+  --brand-mkt-go-ink: #0d1328;
   --brand-opencode-fill: #e6e5e6;
   /* Pi keeps its three colors in both variants. */
   --brand-pi-coral: #f09082;
@@ -519,6 +516,9 @@
   --brand-cortex: #29b5e8;
   --brand-dimcode: #70c70e;
   --brand-dirac: #f59e0b;
+  --brand-doubao-blue: #1e37fc;
+  --brand-doubao-mint: #37e1be;
+  --brand-doubao-violet: #a569ff;
   --brand-fast-agent: #ffb52e;
   --brand-fast-agent-tile: #082c34;
   --brand-gemini-1: #217bfe;
@@ -1341,13 +1341,6 @@
     --diagram-label-bg: #141416;
     --mark: oklch(0.8 0.13 88 / 32%);
     --checker: rgb(230 236 245 / 7%);
-    --media-control: rgb(from var(--canvas) r g b / 92%);
-    --media-control-ink: var(--night);
-    --media-foreground: var(--canvas);
-    --media-track: rgb(from var(--canvas) r g b / 30%);
-    --media-shade: rgb(from var(--scrim) r g b / 55%);
-    --media-badge: rgb(from var(--scrim) r g b / 65%);
-    --media-overlay: rgb(from var(--scrim) r g b / 72%);
     /* 暗色悬停提示与划词悬浮条语义色：与 prefers-color-scheme: dark 保持一致。 */
     --tooltip-bg: #2c2c30;
     --tooltip-fg: #f4f4f5;
@@ -2096,13 +2089,6 @@
   --diagram-label-bg: #141416;
   --mark: oklch(0.8 0.13 88 / 32%);
   --checker: rgb(230 236 245 / 7%);
-  --media-control: rgb(from var(--canvas) r g b / 92%);
-  --media-control-ink: var(--night);
-  --media-foreground: var(--canvas);
-  --media-track: rgb(from var(--canvas) r g b / 30%);
-  --media-shade: rgb(from var(--scrim) r g b / 55%);
-  --media-badge: rgb(from var(--scrim) r g b / 65%);
-  --media-overlay: rgb(from var(--scrim) r g b / 72%);
   /* 暗色悬停提示与划词悬浮条语义色：与 prefers-color-scheme: dark 保持一致。 */
   --tooltip-bg: #2c2c30;
   --tooltip-fg: #f4f4f5;
@@ -2971,6 +2957,16 @@
    its own, such as the theme previews in Settings, resolves them against its own values. */
 :root,
 [data-theme] {
+  /* Drawn over a picture or a clip, the same in both themes: a clip's play button and its glyph,
+     the white of its time and bar, the shade under them, a grid's +N and a preview's Open pill. */
+  --media-control: rgb(from var(--canvas) r g b / 92%);
+  --media-control-ink: var(--night);
+  --media-foreground: var(--canvas);
+  --media-track: rgb(from var(--canvas) r g b / 30%);
+  --media-shade: rgb(from var(--scrim) r g b / 55%);
+  --media-badge: rgb(from var(--scrim) r g b / 65%);
+  --media-overlay: rgb(from var(--scrim) r g b / 72%);
+
   /* An artifact's states: the orange of an agent writing a piece, the warning of a piece that
      cannot show, the amber dot of a computer being reached, and the band of light over a wait,
      a sheen of the text's own color so it reads over light and dark pictures alike. */

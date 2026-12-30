@@ -56,6 +56,8 @@ export type HarnessId =
   | 'kiro'
   | 'trae'
   | 'deveco'
+  | 'doubao'
+  | 'gitlab-duo'
   // What an agent a plugin adds runs on: each has a program of its own, so this id alone names no
   // harness that starts. A plugin's questions to a model provider are recorded under it too.
   | 'plugin'
@@ -117,6 +119,8 @@ export const HARNESS_IDS: readonly HarnessId[] = [
   'kiro',
   'trae',
   'deveco',
+  'doubao',
+  'gitlab-duo',
   'plugin',
   'external',
   'fake-agent',
@@ -297,8 +301,13 @@ export const FULL_ACCESS_MODES: readonly string[] = [
   'bypass_permissions',
 ]
 
-export function isFullAccessMode(value: string | undefined): boolean {
-  return value !== undefined && FULL_ACCESS_MODES.includes(value)
+export function isFullAccessMode(value: string | undefined, agent?: AgentId): boolean {
+  if (value === undefined) return false
+  if (agent !== undefined && harnessOf(agent) === 'kimi') {
+    if (value === 'auto') return true
+    if (value === 'yolo') return false
+  }
+  return FULL_ACCESS_MODES.includes(value)
 }
 
 /** Permission modes that disable the sandbox while still asking for approval. */

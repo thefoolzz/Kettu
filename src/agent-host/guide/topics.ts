@@ -276,9 +276,9 @@ Use \`request_decision\` when the user must choose between 2-4 visible options (
 ## Posting non-blocking messages to Inbox (\`post_inbox\`)
 
 Use \`post_inbox\` to surface a structured, non-blocking message in the sidebar's **Inbox** page (Chinese UI: "收件箱"; distinct from Settings › Remote Access › File Inbox / 文件收件箱) without blocking your turn or inflating the approval badge:
-- **Never** call \`post_inbox\` after an ordinary turn to send routine progress recaps ("finished" or "updated N files")—normal completions already post to Inbox automatically when needed.
+- Finished turns do not post to Inbox automatically (the sidebar already marks them with a dot). **Never** call \`post_inbox\` after an ordinary turn to send routine progress recaps ("finished" or "updated N files").
 - Call \`post_inbox\` only when human attention, sign-off, or a decision is genuinely needed:
-  - \`hand_off\`: an external step only the user can complete (e.g. submitting a build or confirming a third-party action), with optional \`link\` (\`http://\` or \`https://\`), \`suggestions\` quick replies, and \`context\`.
+  - \`hand_off\`: an external step only the user can complete (e.g. submitting a build or confirming a third-party action), with optional \`link\` (\`http://\` or \`https://\`), \`suggestions\` quick replies, and \`context\`. When you have **two or more independent things** for the user to decide in one message (such as triaging several unrelated issues or feedback items), pass \`items\` (each with \`id\`, \`title\`, optional \`tag\`, optional Markdown \`context\`, and \`choices\` with \`id\`, \`title\`, and at most one \`recommended: true\`); never use \`items\` when there is only one thing to decide.
   - \`default_chosen\`: you chose a sensible default (\`recommended: true\`) and kept working, while offering alternatives (\`options\`, optionally with \`preview\`, \`pros\`, \`cons\`) so the user can keep the default silently or switch.
   - \`report\`: an explicit request for the user to review or accept a major deliverable (with \`facts\` and \`artifacts\`), never an automatic or routine progress notification.
   - \`failed\`: a non-blocking failure recovery item from unattended work, with optional recovery \`options\` (\`pros\` / \`cons\`).
@@ -339,7 +339,7 @@ After you took a session over from another agent, \`read_session_history\` also 
 
 ## Tidying up
 
-\`rename_session\`, \`mark_session_read\`, \`archive_session\`, \`archive_completed_subsessions\`, and \`unarchive_session\` work locally or on a paired \`host\`. Use \`mark_session_read\` after consuming a long-lived child session's output to clear its unread badge without archiving it, or omit \`id\` locally to keep your own session read when the current turn finishes normally; it is idempotent when already read and refuses sessions waiting for user input/permission or requiring error attention. Do not archive every finished top-level user session automatically—only archive one when appropriate (for example when tidying up or when the user asks), respecting the user's session archive settings (finished Bot work sessions stay in the sidebar unless the user enabled auto-archiving for them, and regular sessions stay while "Allow agents to archive sessions" is off). That switch does not affect ordinary delegated sub-sessions you started: archive them once you have their result (\`archive_session\`, \`archive_completed_subsessions\`, or \`start_session(replaces=...)\`; call \`stop_session\` first if still running). Use \`unarchive_session\` (idempotent when already unarchived) to restore an archived session found via \`list_sessions(include_archived: true)\`.`
+\`rename_session\`, \`mark_session_read\`, \`archive_session\`, \`archive_completed_subsessions\`, and \`unarchive_session\` work locally or on a paired \`host\`. Use \`mark_session_read\` after consuming a long-lived child session's output to clear its unread badge without archiving it, or omit \`id\` locally to keep your own session read when the current turn finishes normally; it is idempotent when already read and refuses sessions waiting for user input/permission or requiring error attention. Never self-archive a top-level user session unless the user explicitly asked in this conversation to archive it when finished (and "Allow agents to archive sessions" is on); when they did ask, call \`archive_session\` with \`summary\` covering all three parts—what was done (\`title\` + \`done\`), deliverables/outputs (\`outputs\`), and what was not done (\`not_done\`)—so Kettu writes the Inbox summary first and archives only after the turn finishes cleanly. Sub-session summaries go only to the parent session and never to the user's Inbox. Finished Bot work sessions follow Settings › Bots › Work sessions › Auto-archive finished Bot work sessions. That switch does not affect ordinary delegated sub-sessions you started: archive them once you have their result (\`archive_session\`, \`archive_completed_subsessions\`, or \`start_session(replaces=...)\`; call \`stop_session\` first if still running). Use \`unarchive_session\` (idempotent when already unarchived) to restore an archived session found via \`list_sessions(include_archived: true)\`.`
 }
 
 /** A workflow an agent can copy, which the tests check the format accepts. */
@@ -979,10 +979,12 @@ export const SKILL_SPECS: readonly SkillSpec[] = [
       '(ROLE.md), Bot memory (layer `bot`, priority `project > bot > global`), external channel ' +
       'switchboard (Telegram/Feishu/GitHub/Routine), offline pending queue, and work ledger.\n\n' +
       '- Bots are peers: both regular sessions and a Bot main conversation (or work session) ' +
-      'can discover Bots with `list_bots` and pass one job to another Bot with ' +
-      "`handoff_to_bot`, like a ticket: only that job's answer and files come back, never the " +
-      "other Bot's memory, space or chats. The Bot works on each job in a session of its own; " +
-      'send follow-ups for a job with `send_message` to that session while it works, and hand a ' +
+      'can discover Bots across this computer and paired online computers with `list_bots` and ' +
+      'pass one job to another Bot with `handoff_to_bot` (passing optional `host` to disambiguate ' +
+      "when the same `@handle` exists on more than one host), like a ticket: only that job's " +
+      "answer and files come back, never the other Bot's memory, space or chats. The Bot works " +
+      'on each job in a session of its own; send follow-ups for a job with `send_message` ' +
+      '(including `host` for a paired computer) to that session while it works, and hand a ' +
       'new job off again. Work the user started (in person or in their own ' +
       'Routine) may be passed on again, but never back to a Bot already on its chain. Work from ' +
       'outside (group chats, comments, email, webhooks) may be passed on too; when it may only ' +
@@ -1029,6 +1031,12 @@ export const SKILL_SPECS: readonly SkillSpec[] = [
       "(else the project's type check, related tests and build), then calls `report_delivery`; " +
       'Kettu shows the delivery card in the chat that handed the work out, its answer says what ' +
       'to do next, and Kettu removes the worktree once the change is merged or discarded.\n' +
+      '- `ROLE.md` inheritance boundary: the Bot main chat receives full `ROLE.md`, whereas ' +
+      'work sub-sessions never inherit coordinator/triage/orchestration rules. Worktree work ' +
+      'sessions receive extracted code-change delivery and check rules, and any explicit ' +
+      '`## Work Rules` or `## Coding Rules` section in `ROLE.md` is propagated to all Bot work ' +
+      'sub-sessions (including read-only, `worktree: false`, extra-folder, and workspace work ' +
+      'sessions).\n' +
       '- In granted projects, session ownership and permissions follow the Project: in an ' +
       'owner-direct Bot main chat with a non-`read` grant, a Bot can list, inspect, `send_message` ' +
       '(including `now: true` interrupts), `switch_session_agent`, `stop_session`, `rename_session`, `archive_session`, ' +
@@ -1102,9 +1110,10 @@ export const SKILL_SPECS: readonly SkillSpec[] = [
     name: 'kettu-genui',
     topic: 'genui',
     description: () =>
-      'Render an interactive UI card inline in the conversation (configurator, live calculator, ' +
-      'filterable table, chart, multi-field form) using render_ui, or make a card replies can ' +
-      'draw again with save_card.',
+      'Use render_ui only when a turn genuinely needs a blocking interactive control or an ' +
+      'in-place updating widget (live configurator, calculator, filterable table), or save_card ' +
+      'when the user asks to save a reply card. Prefer plain Markdown or built-in ui blocks for ' +
+      'ordinary replies.',
     body: (flags) => {
       const artifactsOn = groupOn(flags, 'artifacts')
       const canArtifact = toolOn(flags, 'artifacts', 'create_artifact')
@@ -1120,8 +1129,11 @@ export const SKILL_SPECS: readonly SkillSpec[] = [
               : ''
       return (
         '# Kettu in-session GenUI (`render_ui`)\n\n' +
-        'Use `render_ui` when a live interactive control inside the conversation serves the user ' +
-        `better than a wall of Markdown text${artifactsOn ? ' or a separate full-page artifact' : ''}:\n` +
+        'Default to plain Markdown. Use `render_ui` sparingly — only when the turn truly needs a ' +
+        'blocking interactive control or an in-place updating widget that serves the user clearly ' +
+        `better than Markdown, a built-in \`ui\` block${artifactsOn ? ', or a separate full-page artifact' : ''}. ` +
+        'Never use `render_ui` for routine summaries, files edited in this turn (Kettu shows the ' +
+        'turn diff natively), duplicate views of data already shown, or internal self-check screenshots:\n' +
         '- **Tier-1 (`mode: "spec"`, default)**: native parameter configurators, live calculators, ' +
         'filterable/selectable tables, bar/line/donut charts, and structured forms. Works natively ' +
         'across Desktop, Web, iOS, and Android with zero HTML boilerplate.\n' +

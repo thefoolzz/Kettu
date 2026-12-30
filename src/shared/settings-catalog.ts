@@ -6,6 +6,7 @@ import { defaultAgentChoice, defaultAgentPatch } from './agent-availability'
 import { isFullAccessMode, isUnrestrictedSandboxMode, takesOptionalPermissionModes } from './agents'
 import { atLimitEntries } from './settings-catalog-at-limit'
 import { compactEntries } from './settings-catalog-compact'
+import { guardrailEntries } from './settings-catalog-guardrail'
 import { IN_APP_TOAST_DURATIONS } from './attention-toast'
 import { AUTOFIX_FAILURES_MAX, AUTOFIX_FAILURES_MIN } from './autofix'
 import { BUNDLED_CLAUDE, bundledSetting } from './bundled-claude'
@@ -87,6 +88,7 @@ import { onSystem, type SettingSystem } from './settings-systems'
 import { NO_WIDER_THAN_AUTO, type PluginAccess } from './settings-plugins'
 import {
   CUSTOMIZABLE_SHORTCUT_MAP,
+  DEFAULT_STOP_SESSION_SHORTCUT,
   resolveShortcut,
   type CustomizableShortcutId,
 } from './shortcuts'
@@ -636,6 +638,7 @@ const ENTRIES = {
     part: 'host',
     kind: 'info',
   },
+  ...guardrailEntries,
   'general.localize-upstream-titles': {
     section: 'conversation',
     row: 'localize-upstream-titles',
@@ -965,9 +968,9 @@ const ENTRIES = {
     ...flag('thread', 'promptCacheExpiryNotice', (file) => file.thread.promptCacheExpiryNotice),
   },
   'conversation.auto-archive-finished-bot-work': {
-    section: 'workflows',
+    section: 'bots',
     row: 'auto-archive-finished-bot-work',
-    group: 'agents.bots.group',
+    group: 'bots.groups.work',
     name: 'conversation.autoArchiveFinishedBotWork.name',
     description: 'conversation.autoArchiveFinishedBotWork.description',
     keywords: 'conversation.autoArchiveFinishedBotWork.keywords',
@@ -1400,7 +1403,7 @@ const ENTRIES = {
       'appearance',
       'sidebarArrangement',
       (file) => file.appearance.sidebarArrangement,
-      choices(SIDEBAR_ARRANGEMENTS, (mode) => `appearance.sidebarArrangement.${mode}`),
+      choices(SIDEBAR_ARRANGEMENTS, (mode) => `appearance.sidebarArrangement.${mode}.name`),
     ),
   },
   'appearance.sidebar-overview': sidebarPage('overview'),
@@ -1460,6 +1463,17 @@ const ENTRIES = {
     part: 'desktop',
     access: 'change',
     ...flag('appearance', 'backgroundMotion', (file) => file.appearance.backgroundMotion),
+  },
+  'appearance.new-session-glow': {
+    section: 'appearance',
+    row: 'new-session-glow',
+    group: 'appearance.groups.motion',
+    name: 'appearance.newSessionGlow.name',
+    description: 'appearance.newSessionGlow.description',
+    keywords: 'appearance.newSessionGlow.keywords',
+    part: 'desktop',
+    access: 'change',
+    ...flag('appearance', 'newSessionGlow', (file) => file.appearance.newSessionGlow),
   },
   'appearance.trust-in-kettu-look': {
     section: 'appearance',
@@ -2951,9 +2965,8 @@ const ENTRIES = {
     on: isAgent,
   },
   'agents.bots-manage': {
-    section: 'workflows',
+    section: 'bots',
     row: 'bots-manage',
-    group: 'agents.bots.group',
     name: 'agents.bots.manage.name',
     description: 'agents.bots.manage.description',
     keywords: 'agents.bots.keywords',
@@ -2961,9 +2974,9 @@ const ENTRIES = {
     kind: 'list',
   },
   'agents.bots-max-concurrent': {
-    section: 'workflows',
+    section: 'bots',
     row: 'bots-max-concurrent',
-    group: 'agents.bots.group',
+    group: 'bots.groups.work',
     name: 'agents.bots.maxConcurrent.name',
     description: 'agents.bots.maxConcurrent.description',
     keywords: 'agents.bots.keywords',
@@ -2977,9 +2990,9 @@ const ENTRIES = {
     patch: (value) => ({ bots: { maxConcurrent: value === null ? null : Number(value) } }),
   },
   'agents.bots-allow-handoff': {
-    section: 'workflows',
+    section: 'bots',
     row: 'bots-allow-handoff',
-    group: 'agents.bots.group',
+    group: 'bots.groups.work',
     name: 'agents.bots.allowHandoff.name',
     description: 'agents.bots.allowHandoff.description',
     keywords: 'agents.bots.keywords',
@@ -3322,6 +3335,16 @@ const ENTRIES = {
     part: 'host',
     kind: 'path',
     get: (file) => file.git.worktreeRoot,
+  },
+  'git.bots-on-current-branch': {
+    section: 'git',
+    row: 'bots-on-current-branch',
+    group: 'git.groups.worktrees',
+    name: 'git.botsOnCurrentBranch.name',
+    description: 'git.botsOnCurrentBranch.description',
+    keywords: 'git.botsOnCurrentBranch.keywords',
+    part: 'host',
+    kind: 'info',
   },
   'git.autofix-max-failures': {
     section: 'git',
@@ -3931,6 +3954,16 @@ const ENTRIES = {
     part: 'desktop',
     kind: 'action',
   },
+  'advanced.record-perf': {
+    section: 'advanced',
+    row: 'record-perf',
+    group: 'advanced.groups.data',
+    name: 'advanced.perfRecord.name',
+    description: 'advanced.perfRecord.description',
+    keywords: 'advanced.perfRecord.keywords',
+    part: 'host',
+    kind: 'action',
+  },
   'advanced.detailed-records': {
     section: 'advanced',
     row: 'detailed-records',
@@ -4245,6 +4278,17 @@ const ENTRIES = {
     systems: ['darwin'],
     get: (file) => file.shortcuts?.captureAreaGlobal ?? false,
   },
+  'shortcuts.stopSession': {
+    section: 'shortcuts',
+    row: 'shortcut-stopSession',
+    group: 'shortcuts.groups.sessions',
+    name: 'shortcuts.items.stopSession.name',
+    description: 'shortcuts.items.stopSession.description',
+    keywords: 'shortcuts.items.stopSession.keywords',
+    part: 'desktop',
+    kind: 'info',
+    get: (file) => file.shortcuts?.stopSession ?? DEFAULT_STOP_SESSION_SHORTCUT,
+  },
   'shortcuts.newSession': customShortcut('newSession'),
   'shortcuts.newSessionNoProject': customShortcut('newSessionNoProject'),
   'shortcuts.searchSessions': customShortcut('searchSessions'),
@@ -4260,6 +4304,7 @@ const ENTRIES = {
   'shortcuts.toggleSwarm': customShortcut('toggleSwarm'),
   'shortcuts.focusComposer': customShortcut('focusComposer'),
   'shortcuts.sideChat': customShortcut('sideChat'),
+  'shortcuts.newSideChat': customShortcut('newSideChat'),
   'shortcuts.toggleTerminal': customShortcut('toggleTerminal'),
   'shortcuts.gitCommit': customShortcut('gitCommit'),
   'shortcuts.gitCommitAndPush': customShortcut('gitCommitAndPush'),
@@ -4480,41 +4525,4 @@ export function sameValue(a: SettingScalar, b: SettingScalar): boolean {
   return a === b || ((a === null || a === '') && (b === null || b === ''))
 }
 
-/** Merges patches in order, the later winning key by key, lists, fonts and proxy configs replaced whole. */
-export function mergePatches(patches: readonly SettingsPatch[]): SettingsPatch {
-  const merged: Record<string, unknown> = {}
-  for (const patch of patches) {
-    for (const [section, value] of Object.entries(patch)) {
-      const held = merged[section]
-      merged[section] =
-        isRecord(held) && isRecord(value) && section !== 'proxy'
-          ? deepMerge(held, value, section)
-          : value
-    }
-  }
-  return merged as SettingsPatch
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function deepMerge(
-  a: Record<string, unknown>,
-  b: Record<string, unknown>,
-  parentKey?: string,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...a }
-  for (const [key, value] of Object.entries(b)) {
-    const held = out[key]
-    // Discriminated union proxy configs must replace whole so switching modes leaves no stale fields.
-    // The fonts too, or a font set back to the theme's would stay.
-    const replaceWhole =
-      (parentKey === 'browser' && key === 'proxy') ||
-      (parentKey === 'appearance' && key === 'fonts') ||
-      parentKey === 'agentProxies'
-    out[key] =
-      !replaceWhole && isRecord(held) && isRecord(value) ? deepMerge(held, value, key) : value
-  }
-  return out
-}
+export { mergePatches } from './settings-patches'

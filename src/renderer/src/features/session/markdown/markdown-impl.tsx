@@ -35,6 +35,17 @@ import { useTranslation } from 'react-i18next'
 import { githubIssueUrl } from '@shared/git'
 import { parseInlineCodeWebUrl } from '@shared/inline-code-url'
 import { fenceBareJson } from '@shared/markdown-bare-json'
+import {
+  BoundedTextLruCache,
+  MARKDOWN_BLOCKS_CACHE_CHARS,
+  MARKDOWN_BLOCKS_CACHE_ENTRIES,
+  MARKDOWN_CHUNKS_CACHE_CHARS,
+  MARKDOWN_CHUNKS_CACHE_ENTRIES,
+  MARKDOWN_PREPROCESS_CACHE_CHARS,
+  MARKDOWN_PREPROCESS_CACHE_ENTRIES,
+  MARKDOWN_SLICES_CACHE_CHARS,
+  MARKDOWN_SLICES_CACHE_ENTRIES,
+} from '@shared/markdown-cache'
 import { resolveMarkdownContainCutoff, syncMarkdownChunkAttributes } from '@shared/markdown-chunks'
 import type { IconGapProps } from '@shared/markdown-icon-link-gap'
 import { remoteImageLabel } from '@shared/markdown-image-label'
@@ -49,11 +60,17 @@ import {
 import { Kbd } from '@renderer/components/ui/kbd'
 import { AgentFileLink, FileLink, OutsideFileLink } from '@renderer/features/files/file-link'
 import {
+  FileRefPendingEffect,
+  FileRefsSnapshotContext,
+  mightBeOutsideOrAgentPath,
   PreviewFileContext,
   ProjectPathContext,
+  resolveFileRefInSnapshot,
+  UNPROVIDED_FILE_REFS,
   useAgentFileRef,
   useFileRef,
   useOutsideFile,
+  type FileRef,
 } from '@renderer/features/files/file-refs'
 import { PreviewImage } from '@renderer/features/files/preview-image'
 import { useProjectRepository } from '@renderer/features/git/gh-reference-data'
@@ -74,7 +91,7 @@ import { HAN } from '@renderer/lib/han'
 import { cn } from '@renderer/lib/utils'
 import { usePrefersReducedMotion } from '@renderer/stores/settings'
 import { Blockquote } from './alert'
-import { parseMarkdownBlocks, splitIntoChunks } from './chunks'
+import { parseMarkdownBlocks, splitIntoChunks, type Chunks } from './chunks'
 import { codeThemeInput, useCodeThemes, type CodeThemes } from './code-themes'
 import { InlineImage } from './inline-image'
 import { TOO_LARGE_IMAGE } from './inline-images'
@@ -82,7 +99,7 @@ import { localImageTarget, parseImageDimension, pictureRun, spacedImages } from 
 import { ArtifactLink } from './artifact-link'
 import { INCOMPLETE_LINK, localTarget, unopenedTarget } from './local-links'
 import { bareReferenceNumber } from './github-refs'
-import { preprocessMarkdown } from './preprocess'
+import { preprocessMarkdown, type PreprocessedMarkdown } from './preprocess'
 import {
   loadDisplayTexValidator,
   loadedDisplayTexValidator,
@@ -187,15 +204,16 @@ function UnlistedRef({ children }: { children: ReactNode }) {
   )
 }
 
-/** A link: a project file, or a web link with its site's icon. */
-export function Link(props: ComponentProps<'a'> & ExtraProps & IconGapProps) {
-  const raw = typeof props.href === 'string' ? props.href : ''
-  const gap = iconGapProps(props)
-  const local = localTarget(raw)
-  const href = local ?? raw
-  const file = useFileRef(href, true)
-  const own = useAgentFileRef(local)
-  const outside = useOutsideFile(file || own ? null : local, true)
+function renderLinkBody(
+  props: ComponentProps<'a'> & ExtraProps & IconGapProps,
+  raw: string,
+  gap: IconGapProps,
+  local: string | null,
+  href: string,
+  file: (FileRef & { projectPath: string }) | null,
+  own: ReturnType<typeof useAgentFileRef>,
+  outside: ReturnType<typeof useOutsideFile>,
+) {
   const labelText = textOf(props.children)
   if (file) {
     const customLabel = shouldPreserveFileLinkLabel(labelText, {
@@ -291,6 +309,66 @@ export function Link(props: ComponentProps<'a'> & ExtraProps & IconGapProps) {
   )
 }
 
+function LocalLinkFallback({
+  props,
+  raw,
+  gap,
+  local,
+  href,
+}: {
+  props: ComponentProps<'a'> & ExtraProps & IconGapProps
+  raw: string
+  gap: IconGapProps
+  local: string
+  href: string
+}) {
+  const own = useAgentFileRef(local)
+  const outside = useOutsideFile(own ? null : local, true)
+  return renderLinkBody(props, raw, gap, local, href, null, own, outside)
+}
+
+function StandaloneLink(props: ComponentProps<'a'> & ExtraProps & IconGapProps) {
+  const raw = typeof props.href === 'string' ? props.href : ''
+  const gap = iconGapProps(props)
+  const local = localTarget(raw)
+  const href = local ?? raw
+  const file = useFileRef(href, true)
+  if (!file && local !== null && mightBeOutsideOrAgentPath(local)) {
+    return <LocalLinkFallback props={props} raw={raw} gap={gap} local={local} href={href} />
+  }
+  return renderLinkBody(props, raw, gap, local, href, file, null, null)
+}
+
+/** A link: a project file, or a web link with its site's icon. */
+export function Link(props: ComponentProps<'a'> & ExtraProps & IconGapProps) {
+  const snapshot = useContext(FileRefsSnapshotContext)
+  if (snapshot === UNPROVIDED_FILE_REFS) {
+    return <StandaloneLink {...props} />
+  }
+  const raw = typeof props.href === 'string' ? props.href : ''
+  const gap = iconGapProps(props)
+  const local = localTarget(raw)
+  const href = local ?? raw
+  const lookup = resolveFileRefInSnapshot(href, true, snapshot)
+  const pending = lookup.unindexedInlineRoots !== '' || lookup.pendingLinkChecks !== ''
+  const body =
+    !lookup.ref && local !== null && mightBeOutsideOrAgentPath(local) ? (
+      <LocalLinkFallback props={props} raw={raw} gap={gap} local={local} href={href} />
+    ) : (
+      renderLinkBody(props, raw, gap, local, href, lookup.ref, null, null)
+    )
+  if (!pending) return body
+  return (
+    <>
+      <FileRefPendingEffect
+        unindexedInlineRoots={lookup.unindexedInlineRoots}
+        pendingLinkChecks={lookup.pendingLinkChecks}
+      />
+      {body}
+    </>
+  )
+}
+
 /**
  * An image: a local file from the media scheme, in the Files pane's preview a project file found
  * from the previewed file's folder, a remote one as a link to it named by its alt text, since the
@@ -362,11 +440,7 @@ function canBeInlineCodeRef(text: string): boolean {
   return !/\s/.test(trimmed) || SPACED_PATH.test(trimmed)
 }
 
-function InlineCodeRef({ raw, className }: { raw: string; className?: string }) {
-  const file = useFileRef(raw)
-  const outside = useOutsideFile(file ? null : raw)
-  if (file) return <FileLink file={file} />
-  if (outside) return <OutsideFileLink file={outside} />
+function renderPlainInlineCode(raw: string, className?: string) {
   const webUrl = parseInlineCodeWebUrl(raw)
   if (webUrl !== null) {
     return (
@@ -382,6 +456,47 @@ function InlineCodeRef({ raw, className }: { raw: string; className?: string }) 
   )
   const threadRef = parseInlineThreadRef(raw)
   return threadRef ? <SessionRef target={threadRef} fallback={code} /> : code
+}
+
+function OutsideInlineCodeRef({ raw, className }: { raw: string; className?: string }) {
+  const outside = useOutsideFile(raw)
+  if (outside) return <OutsideFileLink file={outside} />
+  return renderPlainInlineCode(raw, className)
+}
+
+function StandaloneInlineCodeRef({ raw, className }: { raw: string; className?: string }) {
+  const file = useFileRef(raw)
+  if (file) return <FileLink file={file} />
+  if (mightBeOutsideOrAgentPath(raw)) {
+    return <OutsideInlineCodeRef raw={raw} className={className} />
+  }
+  return renderPlainInlineCode(raw, className)
+}
+
+function InlineCodeRef({ raw, className }: { raw: string; className?: string }) {
+  const snapshot = useContext(FileRefsSnapshotContext)
+  if (snapshot === UNPROVIDED_FILE_REFS) {
+    return <StandaloneInlineCodeRef raw={raw} className={className} />
+  }
+  const lookup = resolveFileRefInSnapshot(raw, false, snapshot)
+  const pending = lookup.unindexedInlineRoots !== '' || lookup.pendingLinkChecks !== ''
+  const body = lookup.ref ? (
+    <FileLink file={lookup.ref} />
+  ) : mightBeOutsideOrAgentPath(raw) ? (
+    <OutsideInlineCodeRef raw={raw} className={className} />
+  ) : (
+    renderPlainInlineCode(raw, className)
+  )
+  if (!pending) return body
+  return (
+    <>
+      <FileRefPendingEffect
+        unindexedInlineRoots={lookup.unindexedInlineRoots}
+        pendingLinkChecks={lookup.pendingLinkChecks}
+      />
+      {body}
+    </>
+  )
 }
 
 /**
@@ -465,8 +580,15 @@ function Paragraph(props: ComponentProps<'p'> & ExtraProps) {
 }
 
 function ListItem({ children, ...props }: ComponentProps<'li'> & ExtraProps) {
+  const taskChecked = props.node?.children?.some(
+    (child) =>
+      child.type === 'element' &&
+      child.tagName === 'input' &&
+      child.properties?.type === 'checkbox' &&
+      Boolean(child.properties?.checked),
+  )
   return (
-    <DefaultListItem {...props}>
+    <DefaultListItem {...props} data-task-checked={taskChecked ? 'true' : undefined}>
       {children}
       <MediaUnder node={props.node} />
     </DefaultListItem>
@@ -644,56 +766,194 @@ function useBareJson(
   return shown ? fenced : null
 }
 
-/** Preprocessed markdown (`fenceInlineSvg` + `fenceBracketMath` + `fenceBareMath`), reusing settled prefixes while streaming. */
+interface CachedPreprocess {
+  output: string
+  needsValidator: boolean
+  validated: boolean
+}
+
+// Bounded cross-switch LRU caches for settled (non-live) Markdown transforms so unmounting and
+// re-entering a session skips regex preprocessing, chunk splitting, and block parsing in O(1).
+const settledPreprocessCache = new BoundedTextLruCache<CachedPreprocess>({
+  maxEntries: MARKDOWN_PREPROCESS_CACHE_ENTRIES,
+  maxChars: MARKDOWN_PREPROCESS_CACHE_CHARS,
+})
+const settledChunksCache = new BoundedTextLruCache<string[]>({
+  maxEntries: MARKDOWN_CHUNKS_CACHE_ENTRIES,
+  maxChars: MARKDOWN_CHUNKS_CACHE_CHARS,
+})
+const settledSlicesHardCache = new BoundedTextLruCache<readonly SettledMarkdownSlice[]>({
+  maxEntries: MARKDOWN_SLICES_CACHE_ENTRIES,
+  maxChars: MARKDOWN_SLICES_CACHE_CHARS,
+})
+const settledSlicesSoftCache = new BoundedTextLruCache<readonly SettledMarkdownSlice[]>({
+  maxEntries: MARKDOWN_SLICES_CACHE_ENTRIES,
+  maxChars: MARKDOWN_SLICES_CACHE_CHARS,
+})
+const settledBlocksCache = new BoundedTextLruCache<string[]>({
+  maxEntries: MARKDOWN_BLOCKS_CACHE_ENTRIES,
+  maxChars: MARKDOWN_BLOCKS_CACHE_CHARS,
+})
+const settledSpacedImagesCache = new BoundedTextLruCache<string>({
+  maxEntries: MARKDOWN_BLOCKS_CACHE_ENTRIES,
+  maxChars: MARKDOWN_BLOCKS_CACHE_CHARS,
+})
+
+// Small bounded cross-remount caches for actively streaming replies, keyed by append-only
+// `textLineage` token and cleared as soon as streaming ends, so LRU-evicted streaming sessions
+// resume incrementally instead of rescanning from offset 0 on remount.
+const MAX_LIVE_CACHE_ENTRIES = 12
+const livePreprocessCache = new Map<symbol, { rawHtml: boolean; result: PreprocessedMarkdown }>()
+const liveChunksCache = new Map<symbol, Chunks>()
+
+function rememberLive<V>(cache: Map<symbol, V>, key: symbol, value: V): void {
+  cache.delete(key)
+  cache.set(key, value)
+  if (cache.size > MAX_LIVE_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+}
+
+function canResumeAppendPrefix(prev: string, next: string): boolean {
+  if (next.length < prev.length) return false
+  if (prev.length === 0) return true
+  return (
+    next.charCodeAt(0) === prev.charCodeAt(0) &&
+    next.charCodeAt(prev.length - 1) === prev.charCodeAt(prev.length - 1)
+  )
+}
+
+const computeSettledChunks = (text: string): string[] => splitIntoChunks(text).chunks
+const computeSettledSlicesHard = (text: string): readonly SettledMarkdownSlice[] =>
+  splitLongSettledChunk(text, { hardBreaks: true })
+const computeSettledSlicesSoft = (text: string): readonly SettledMarkdownSlice[] =>
+  splitLongSettledChunk(text, { hardBreaks: false })
+const parseSettledMarkdownBlocks = (text: string): string[] =>
+  settledBlocksCache.getOrCompute(text, parseMarkdownBlocks)
+
+function getSettledPreprocessed(
+  markdown: string,
+  validator: DisplayTexValidator | undefined,
+): CachedPreprocess {
+  const cached = settledPreprocessCache.get(markdown)
+  if (cached && (!cached.needsValidator || cached.validated || validator === undefined)) {
+    return cached
+  }
+  const result = preprocessMarkdown(markdown, false, undefined, false, validator)
+  const entry: CachedPreprocess = {
+    output: result.output,
+    needsValidator: result.bareMath.needsValidator,
+    validated: validator !== undefined,
+  }
+  const weight =
+    result.output === markdown ? markdown.length : markdown.length + result.output.length
+  settledPreprocessCache.set(markdown, entry, weight)
+  return entry
+}
+
+/** Preprocessed markdown (`fenceInlineSvg` + `fenceBracketMath` + `fenceBareMath`), reusing settled prefixes while streaming and LRU-caching settled text across mounts. */
 function usePreprocessedMarkdown(
   markdown: string,
   live: boolean,
   appendEpoch: number,
+  rawHtml: boolean,
+  textLineage?: symbol,
 ): { output: string; appendEpoch: number } {
   const [validator, setValidator] = useState<DisplayTexValidator | null>(loadedDisplayTexValidator)
-  const [state, setState] = useState(() => ({
-    inputEpoch: appendEpoch,
-    outputEpoch: 0,
-    result: preprocessMarkdown(markdown, live, undefined, false, validator ?? undefined),
-  }))
   const activeValidator = validator ?? undefined
-  let currentResult = state.result
-  let currentOutputEpoch = state.outputEpoch
-  if (
-    state.result.markdown !== markdown ||
-    state.result.live !== live ||
-    state.inputEpoch !== appendEpoch ||
-    state.result.bareMath.validate !== activeValidator
-  ) {
-    const validatorChanged = state.result.bareMath.validate !== activeValidator
-    const trustedAppend =
-      !validatorChanged &&
-      state.inputEpoch === appendEpoch &&
-      markdown.length >= state.result.markdown.length
-    const result = preprocessMarkdown(
-      markdown,
-      live,
-      trustedAppend ? state.result : undefined,
-      trustedAppend,
-      activeValidator,
-    )
-    const outputEpoch =
-      trustedAppend &&
-      !result.svg.active &&
-      !result.math.active &&
-      !result.bareMath.active &&
-      !result.tableMath.active &&
-      !state.result.svg.active &&
-      !state.result.math.active &&
-      !state.result.bareMath.active &&
-      !state.result.tableMath.active
-        ? state.outputEpoch
-        : state.outputEpoch + 1
-    currentResult = result
-    currentOutputEpoch = outputEpoch
-    setState({ inputEpoch: appendEpoch, outputEpoch, result })
+  const [liveState, setLiveState] = useState(() => {
+    if (!live || !rawHtml) return null
+    const cached = textLineage ? livePreprocessCache.get(textLineage) : undefined
+    const canResume =
+      cached !== undefined &&
+      cached.rawHtml === rawHtml &&
+      cached.result.live === true &&
+      cached.result.bareMath.validate === activeValidator &&
+      canResumeAppendPrefix(cached.result.markdown, markdown)
+    return {
+      inputEpoch: appendEpoch,
+      outputEpoch: 0,
+      rawHtml,
+      result: preprocessMarkdown(
+        markdown,
+        true,
+        canResume ? cached.result : undefined,
+        canResume,
+        activeValidator,
+      ),
+    }
+  })
+
+  let output = markdown
+  let outputEpoch = appendEpoch
+  let bareMathNeedsValidator = false
+  let latestLiveResult: PreprocessedMarkdown | null = null
+
+  if (rawHtml && !live) {
+    const settled = getSettledPreprocessed(markdown, activeValidator)
+    output = settled.output
+    outputEpoch = 0
+    bareMathNeedsValidator = settled.needsValidator
+  } else if (rawHtml && live) {
+    let current = liveState
+    if (
+      current === null ||
+      !current.rawHtml ||
+      current.result.markdown !== markdown ||
+      current.result.live !== true ||
+      current.inputEpoch !== appendEpoch ||
+      current.result.bareMath.validate !== activeValidator
+    ) {
+      const prevResult = current?.result ?? null
+      const validatorChanged = !prevResult || prevResult.bareMath.validate !== activeValidator
+      const trustedAppend =
+        current !== null &&
+        prevResult !== null &&
+        !validatorChanged &&
+        current.rawHtml &&
+        current.inputEpoch === appendEpoch &&
+        markdown.length >= prevResult.markdown.length
+      const result = preprocessMarkdown(
+        markdown,
+        true,
+        trustedAppend ? prevResult : undefined,
+        trustedAppend,
+        activeValidator,
+      )
+      const nextOutputEpoch =
+        current === null
+          ? 0
+          : trustedAppend &&
+              !result.svg.active &&
+              !result.math.active &&
+              !result.bareMath.active &&
+              !result.tableMath.active &&
+              !prevResult.svg.active &&
+              !prevResult.math.active &&
+              !prevResult.bareMath.active &&
+              !prevResult.tableMath.active
+            ? current.outputEpoch
+            : current.outputEpoch + 1
+      current = { inputEpoch: appendEpoch, outputEpoch: nextOutputEpoch, rawHtml, result }
+      setLiveState(current)
+    }
+    output = current.result.output
+    outputEpoch = current.outputEpoch
+    bareMathNeedsValidator = current.result.bareMath.needsValidator
+    latestLiveResult = current.result
   }
-  const needsValidator = currentResult.bareMath.needsValidator && validator === null
+
+  useEffect(() => {
+    if (!textLineage) return
+    if (live && rawHtml && latestLiveResult) {
+      rememberLive(livePreprocessCache, textLineage, { rawHtml, result: latestLiveResult })
+    } else if (!live) {
+      livePreprocessCache.delete(textLineage)
+    }
+  }, [textLineage, live, rawHtml, latestLiveResult])
+
+  const needsValidator = rawHtml && bareMathNeedsValidator && validator === null
   useEffect(() => {
     if (!needsValidator) return
     let mounted = true
@@ -706,26 +966,53 @@ function usePreprocessedMarkdown(
       mounted = false
     }
   }, [needsValidator])
-  return { output: currentResult.output, appendEpoch: currentOutputEpoch }
+  return { output, appendEpoch: outputEpoch }
 }
 
-/** The text's chunks, kept from the previous render while the text only grows. */
-function useChunks(markdown: string, appendEpoch: number): string[] {
-  const [split, setSplit] = useState(() => ({
-    markdown,
-    appendEpoch,
-    ...splitIntoChunks(markdown),
-  }))
-  if (split.markdown === markdown && split.appendEpoch === appendEpoch) return split.chunks
-  const trustedAppend =
-    split.appendEpoch === appendEpoch && markdown.length >= split.markdown.length
-  const next = {
-    markdown,
-    appendEpoch,
-    ...splitIntoChunks(markdown, split, trustedAppend),
+/** The text's chunks, LRU-cached when settled and reused incrementally while streaming. */
+function useChunks(
+  markdown: string,
+  appendEpoch: number,
+  live: boolean,
+  textLineage?: symbol,
+): string[] {
+  const [split, setSplit] = useState(() => {
+    if (!live) return null
+    const cached = textLineage ? liveChunksCache.get(textLineage) : undefined
+    // Verify settled prefixes via `trustedAppend = false` on cross-mount resume so any active
+    // preprocessing fence rewrite at the tail stays safe while settled chunks reuse in O(n) memcmp.
+    return { markdown, appendEpoch, ...splitIntoChunks(markdown, cached, false) }
+  })
+  let currentSplit = split
+  if (
+    live &&
+    (currentSplit === null ||
+      currentSplit.markdown !== markdown ||
+      currentSplit.appendEpoch !== appendEpoch)
+  ) {
+    const trustedAppend =
+      currentSplit !== null &&
+      currentSplit.appendEpoch === appendEpoch &&
+      markdown.length >= currentSplit.markdown.length
+    currentSplit = {
+      markdown,
+      appendEpoch,
+      ...splitIntoChunks(markdown, currentSplit ?? undefined, trustedAppend),
+    }
+    setSplit(currentSplit)
   }
-  setSplit(next)
-  return next.chunks
+  useEffect(() => {
+    if (!textLineage) return
+    if (live && currentSplit) {
+      rememberLive(liveChunksCache, textLineage, currentSplit)
+    } else if (!live) {
+      liveChunksCache.delete(textLineage)
+    }
+  }, [textLineage, live, currentSplit])
+  if (!live) {
+    return settledChunksCache.getOrCompute(markdown, computeSettledChunks)
+  }
+  return currentSplit!.chunks
 }
 
 // Display math blocks increment a message-wide CSS `equation` counter; `content-visibility: auto`
@@ -750,6 +1037,7 @@ function MarkdownImpl({
   components: customComponents,
   remarkPlugins: customRemarkPlugins,
   hardBreaks = true,
+  rawHtml = true,
   bareJson = false,
   progressive = false,
   windowed = false,
@@ -771,20 +1059,25 @@ function MarkdownImpl({
   const rootRef = useRef<HTMLDivElement>(null)
   const json = useBareJson(smoothText, bareJson && !activeStreaming && !live, rootRef)
   // The block does not continue the text it replaces, so nothing kept from that is reused.
+  const activeLineage = json === null ? textLineage : undefined
   const preprocessed = usePreprocessedMarkdown(
     json ?? smoothText,
     live,
     json === null ? appendEpoch : -1 - appendEpoch,
+    rawHtml,
+    activeLineage,
   )
-  const rawChunks = useChunks(preprocessed.output, preprocessed.appendEpoch)
+  const rawChunks = useChunks(preprocessed.output, preprocessed.appendEpoch, live, activeLineage)
   const progressiveEnabled = progressive !== false
   const chunks = useMemo<readonly SettledMarkdownSlice[]>(() => {
     if (live || !progressiveEnabled) {
       return rawChunks.map((text) => ({ text, continued: false }))
     }
+    const sliceCache = hardBreaks ? settledSlicesHardCache : settledSlicesSoftCache
+    const computeSlice = hardBreaks ? computeSettledSlicesHard : computeSettledSlicesSoft
     const out: SettledMarkdownSlice[] = []
     for (const chunk of rawChunks) {
-      const split = splitLongSettledChunk(chunk, { hardBreaks })
+      const split = sliceCache.getOrCompute(chunk, computeSlice)
       for (const slice of split) out.push(slice)
     }
     return out
@@ -951,7 +1244,11 @@ const Chunk = memo(function Chunk({
       customRemarkPlugins ? [...baseRemarkPlugins, ...customRemarkPlugins] : baseRemarkPlugins,
     [baseRemarkPlugins, customRemarkPlugins],
   )
-  const source = useMemo(() => spacedImages(markdown), [markdown])
+  const source = useMemo(
+    () =>
+      live ? spacedImages(markdown) : settledSpacedImagesCache.getOrCompute(markdown, spacedImages),
+    [markdown, live],
+  )
   const hasDisplayMath = useMemo(() => DISPLAY_MATH_RE.test(markdown), [markdown])
   const [mountedWith, setMountedWith] = useState<string | null>(() => (reveal ? markdown : null))
   if (mountedWith !== null && (!reveal || mountedWith !== markdown)) {
@@ -968,7 +1265,7 @@ const Chunk = memo(function Chunk({
           mode="streaming"
           parseIncompleteMarkdown={live}
           remend={REMEND}
-          parseMarkdownIntoBlocksFn={parseMarkdownBlocks}
+          parseMarkdownIntoBlocksFn={live ? parseMarkdownBlocks : parseSettledMarkdownBlocks}
           isAnimating={live}
           animated={reveal ? REVEAL : false}
           BlockComponent={RevealBlock}

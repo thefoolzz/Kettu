@@ -46,7 +46,7 @@ import type {
 } from '@shared/thread'
 import type { ProtocolBridgeSupervisor } from '../bridge'
 import type { AgentProviderManager } from '../providers/manager'
-import type { AgentInboxKind } from '@shared/agent-inbox'
+import type { AgentInboxFinished, AgentInboxItem, AgentInboxKind } from '@shared/agent-inbox'
 import type { CreateAgentInboxItemInput, ResolveAgentInboxOptions } from '../inbox/store'
 import type { AgentOptionsStore } from '../agent-options'
 import type { Attachments } from '../attachments'
@@ -61,6 +61,7 @@ import type { CommandExpansion } from '../commands/service'
 import type { FoundRole } from '../roles/service'
 import type { applyTurnUndo } from '../turn-undo'
 import type { GitServiceApi } from '../git/api'
+import type { Exec } from '../git/exec'
 import type { SessionWatch } from '../plugin-runtime/session-watch'
 import type { ProjectHooksAnswers } from '../project-hooks'
 import type { ProjectMcpAnswers } from '../project-mcp'
@@ -248,6 +249,8 @@ export interface SessionEvents {
       soundScenario?: NotificationSoundScenario
       /** What the title and body are made of, for a device that writes them itself. */
       parts?: AttentionParts
+      /** Inbox summary item opened when clicking an auto-archive completion notification. */
+      inboxItemId?: string
     },
   ): void
   /** Away-only plan-limit notification scoped to one session (takeover, wait, stop, or resume). */
@@ -285,6 +288,7 @@ export interface SessionMcp {
     suggests: ServiceSuggestMode,
     plan?: boolean,
     bridge?: boolean,
+    version?: string | null,
   ): McpServer[]
   /** Whether the local stdio MCP bridge helper binary is available on this host. */
   hasBridge?(): boolean
@@ -307,6 +311,7 @@ export interface SessionMcp {
     /** The servers of the session's folder the user let start, which Kettu runs as well. */
     project: readonly FolderServer[],
     aside: boolean,
+    version?: string | null,
   ): McpServer[] | Promise<McpServer[]>
   /**
    * What the library hands the record's agent now, each server by name with a digest of how it
@@ -344,6 +349,7 @@ export interface SessionMcp {
     plan?: boolean,
     record?: SessionRecord,
     sessionId?: string,
+    version?: string | null,
   ): string
   /** Whether every built-in tool is off for the session, so nothing may point the agent to one. */
   builtinsOff?(sessionId: string): boolean
@@ -730,14 +736,18 @@ export interface SessionManagerDeps {
     sessionId: string,
     options?: { chatId?: string },
   ): Promise<string | null>
-  /** The hidden block for a Bot's work session: how its change is checked and delivered. */
+  /** The hidden block for a Bot's worktree work session: how its change is checked and delivered. */
   botWorkContext?(botId: string, sessionId: string): Promise<string | null>
+  /** Explicit `ROLE.md` work/coding rules for a non-worktree Bot work session, if any. */
+  botWorkRulesContext?(botId: string, sessionId: string): Promise<string | null>
   /** 按候选 handle 解析普通会话当前可见的真实 Bot，用于注入隐藏的句中提及交接引导。 */
   botMentionTargets?(sessionId: string, handles: readonly string[]): Promise<BotMentionTarget[]>
   /** Whether `sessionId` is a Bot main session with active in-flight dispatched work. */
   botMainHasActiveWork?(sessionId: string): boolean
   /** Whether `sessionId` is currently answering a cross-Bot or `@handle` hand-off turn. */
   botMainServingHandoff?(sessionId: string): boolean
+  /** Whether `sessionId` is a Bot chat bound to an external channel (group or direct DM). */
+  botMainChannelChat?(sessionId: string): boolean
   /**
    * Local `bot_work` session IDs whose work belonged to `sessionId` (or was handed off from it)
    * and has settled/reported back, so user continuation can resolve residual auto inbox cards.
@@ -829,16 +839,32 @@ export interface SessionManagerDeps {
   }
   /** Non-blocking Agent inbox store hooks for auto reports, blob retention, and deletion cleanup. */
   agentInbox?: {
+    get?(id: string): AgentInboxItem | null
     hasTurnItem(sessionId: string, turnId: string, kinds?: readonly AgentInboxKind[]): boolean
     add(input: CreateAgentInboxItemInput): void
     blobHashesForSession(sessionId: string): Set<string>
     resolveOpenForSessions?(sessionIds: readonly string[], options?: ResolveAgentInboxOptions): void
+    updateAutoArchiveSummaryMeta?(
+      id: string,
+      meta: { finished?: AgentInboxFinished; sessionArchived?: boolean },
+    ): void
+    setSessionArchived?(sessionIds: readonly string[], archived: boolean): void
+    resolveOpenFailuresForScope?(
+      scope: { routineId?: string; botId?: string; projectPath?: string },
+      options?: {
+        excludeSessionTurn?: { sessionId: string; turnId: string }
+        label?: string
+        outcome?: string
+      },
+    ): void
     removeForSessions(sessionIds: readonly string[]): void
   }
   /** Whether the Inbox sender behind `record` is muted (suppresses unread dot). */
   isSessionMuted?(record: Pick<SessionRecord, 'id' | 'routine' | 'task' | 'bot'>): boolean
   /** Optional turn-undo executor override for deterministic lifecycle concurrency tests. */
   applyTurnUndo?: typeof applyTurnUndo
+  /** Shared hardened git command executor used by turn undo to verify live Git status. */
+  gitExec?: Exec
   timings?: Partial<SessionTimings>
   now?: () => number
 }

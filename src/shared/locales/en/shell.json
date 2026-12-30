@@ -102,6 +102,9 @@
     "wheelZoom": "Zoom over a conversation",
     "wheel": "Scroll",
     "showShortcuts": "This list",
+    "filesSearch": "Find file in workspace",
+    "newBrowserTab": "New browser tab",
+    "devTools": "Toggle browser DevTools",
     "close": "Close tab or leave session",
     "quit": "Quit Kettu",
     "previousSession": "Previous session",
@@ -120,7 +123,7 @@
     "addFiles": "Add files or photos",
     "addMenu": "Open the + menu",
     "captureArea": "Capture an area to the composer",
-    "stashPrompt": "Stash draft or toggle stashed list",
+    "stashPrompt": "Stash draft or open stashed drafts",
     "toggleTerminal": "Show or hide the terminal",
     "newTerminal": "New terminal",
     "askSelection": "Ask about the selection",
@@ -135,7 +138,8 @@
       "terminal": "Terminal",
       "git": "Git"
     },
-    "sideChat": "Open or hide the side chat"
+    "sideChat": "Hide or restore side chat windows",
+    "newSideChat": "New side chat"
   },
   "topBar": {
     "showSidebar": "Show sidebar",
@@ -158,7 +162,7 @@
       "search": "Search",
       "activity": "Activity",
       "new-session": "New creation",
-      "overview": "Inbox",
+      "overview": "Overview",
       "all-history": "History",
       "terminal": "Terminal",
       "settings": "Settings"
@@ -177,7 +181,7 @@
     },
     "places": {
       "newSession": "New creation",
-      "overview": "Inbox",
+      "overview": "Overview",
       "usage": "Usage",
       "routines": "Routines",
       "newRoutine": "New routine",
@@ -207,17 +211,29 @@
   },
   "surfaces": {
     "tabs": "Side panel tabs",
-    "add": "Open in the side panel",
+    "add": "New tab",
+    "newTab": "New tab",
     "recording": "Recording",
     "kinds": {
       "terminal": "Terminals",
       "browser": "Pages",
       "devices": "Devices",
+      "side": "Side chats",
       "panes": "Panels"
     },
     "empty": {
       "title": "Open in the side panel",
       "text": "Everything open beside the session sits in one row of tabs. What the agent opens shows here too."
+    },
+    "cards": {
+      "noChanges": "No changes",
+      "resumeSide": "Resume a side chat",
+      "off": {
+        "noProject": "No project",
+        "firstMessage": "Send a message",
+        "noDevices": "Needs an SDK",
+        "otherHost": "This computer only"
+      }
     },
     "unavailable": {
       "noProjectTitle": "No project selected",
@@ -228,6 +244,7 @@
     "list": {
       "terminal": "Terminal",
       "browser": "Page",
+      "side": "Side chat",
       "devices": "Mobile device",
       "files": "Files",
       "git": "Git",

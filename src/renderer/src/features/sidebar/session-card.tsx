@@ -1,6 +1,7 @@
 import {
   Alert02Icon,
   AlertCircleIcon,
+  Chatting01Icon,
   CheckmarkCircle02Icon,
   Clock01Icon,
   GitBranchIcon,
@@ -36,7 +37,7 @@ import { hostOfSession, sessionTitle } from '@renderer/stores/sessions'
 import { useWebHostStore } from '@renderer/stores/web-host'
 import { CardOutputs } from './card-outputs'
 import { resolveSessionCardAttribution } from './host-pill-model'
-import { backgroundText, hasNamedBackground, type RowStatus } from './row-status'
+import { backgroundText, hasNamedBackground, sideStatusLabel, type RowStatus } from './row-status'
 import type { SessionCache } from './session-cache'
 import { useModelName } from './use-model-name'
 import { useOutputs } from './use-outputs'
@@ -185,8 +186,13 @@ function State({
     return (
       <span className="flex min-w-0 items-center gap-1.5">
         <span className="mx-0.5 size-2 shrink-0 rounded-full bg-attention-dot shadow-[0_0_0_3px_var(--attention-halo)]" />
+        {status.sideOrigin === 'waiting' && (
+          <Glyph icon={Chatting01Icon} size={12} className="shrink-0 text-tertiary" />
+        )}
         <span className="truncate font-medium text-secondary">
-          {t('indicator.waiting', { count: status.waiting })}
+          {status.sideOrigin === 'waiting'
+            ? sideStatusLabel(t, 'waiting', status.waiting)
+            : t('indicator.waiting', { count: status.waiting })}
         </span>
       </span>
     )
@@ -225,17 +231,20 @@ function State({
     )
   }
   if (status.running || status.starting) {
-    const waitingModel = status.running && summary.phase === 'waiting_model'
+    const fromSide = status.sideOrigin === 'running' || status.sideOrigin === 'starting'
+    const waitingModel = !fromSide && status.running && summary.phase === 'waiting_model'
     const attempt = summary.modelWait?.attempt
-    const label = waitingModel
-      ? attempt !== undefined
-        ? t('indicator.retryingModel', { attempt })
-        : t(
-            modelWaitKind(summary.modelWait) === 'preparing'
-              ? 'indicator.preparingNext'
-              : 'indicator.waitingModel',
-          )
-      : t(status.running ? 'indicator.running' : 'indicator.starting')
+    const label = fromSide
+      ? sideStatusLabel(t, status.sideOrigin!, status.waiting)
+      : waitingModel
+        ? attempt !== undefined
+          ? t('indicator.retryingModel', { attempt })
+          : t(
+              modelWaitKind(summary.modelWait) === 'preparing'
+                ? 'indicator.preparingNext'
+                : 'indicator.waitingModel',
+            )
+        : t(status.running ? 'indicator.running' : 'indicator.starting')
     return (
       <span
         className="flex min-w-0 items-center gap-1.5"
@@ -244,6 +253,7 @@ function State({
         <TurnDots
           phase={waitingModel ? 'waiting_model' : status.running ? 'working' : 'thinking'}
         />
+        {fromSide && <Glyph icon={Chatting01Icon} size={12} className="shrink-0 text-tertiary" />}
         <span className="truncate font-medium text-secondary">{label}</span>
       </span>
     )
@@ -272,6 +282,17 @@ function State({
       <span className="flex min-w-0 items-center gap-1.5">
         <Glyph icon={Clock01Icon} size={13} className="shrink-0 text-warning" />
         <span className="truncate font-medium text-secondary tabular-nums">{label}</span>
+      </span>
+    )
+  }
+  if (status.sideOrigin === 'unread' && status.unread && !status.failed) {
+    return (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="mx-0.5 size-1.5 shrink-0 rounded-full bg-(--status-dot-unread)" />
+        <Glyph icon={Chatting01Icon} size={12} className="shrink-0 text-tertiary" />
+        <span className="truncate font-medium text-secondary">
+          {sideStatusLabel(t, 'unread', 0)}
+        </span>
       </span>
     )
   }

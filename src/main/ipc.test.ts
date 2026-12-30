@@ -429,6 +429,7 @@ describe('mayUse', () => {
       'genui:open-plugin-frame',
       'genui:close-frame',
       'island:retry',
+      'island:displays',
     ]) {
       expect(mayUse(eventFrom(contents), channel)).toBe(false)
     }
@@ -460,6 +461,8 @@ describe('mayUse', () => {
       'remote-desktop:write-clipboard',
       'screen-window:target',
       'screen-window:taken',
+      'screen-window:failed',
+      'screen-window:last-frame',
       'screen-window:give-back',
       'screen-window:close-own',
     ]) {
@@ -676,6 +679,8 @@ describe('browser find and DevTools IPC validation', () => {
     expect(mayUse(eventFrom(contents), 'window:color-mode')).toBe(false)
     expect(mayUse(eventFrom(contents), 'app:quit-shortcut')).toBe(false)
     expect(mayUse(eventFrom(contents), 'app:set-unsaved-guards')).toBe(false)
+    expect(mayUse(eventFrom(contents), 'app:set-pending-flush')).toBe(false)
+    expect(mayUse(eventFrom(contents), 'app:flush-before-quit-done')).toBe(false)
     expect(mayUse(eventFrom(contents), 'app:set-git-menu')).toBe(false)
   })
 
@@ -684,6 +689,8 @@ describe('browser find and DevTools IPC validation', () => {
     expect(mayUse(eventFrom(mainContents), 'window:color-mode')).toBe(true)
     expect(mayUse(eventFrom(mainContents), 'app:quit-shortcut')).toBe(true)
     expect(mayUse(eventFrom(mainContents), 'app:set-unsaved-guards')).toBe(true)
+    expect(mayUse(eventFrom(mainContents), 'app:set-pending-flush')).toBe(true)
+    expect(mayUse(eventFrom(mainContents), 'app:flush-before-quit-done')).toBe(true)
     expect(mayUse(eventFrom(mainContents), 'app:set-git-menu')).toBe(true)
 
     const panelContents = new FakeContents()
@@ -693,6 +700,8 @@ describe('browser find and DevTools IPC validation', () => {
     expect(mayUse(eventFrom(panelContents), 'window:color-mode')).toBe(false)
     expect(mayUse(eventFrom(panelContents), 'app:quit-shortcut')).toBe(false)
     expect(mayUse(eventFrom(panelContents), 'app:set-unsaved-guards')).toBe(false)
+    expect(mayUse(eventFrom(panelContents), 'app:set-pending-flush')).toBe(false)
+    expect(mayUse(eventFrom(panelContents), 'app:flush-before-quit-done')).toBe(false)
     expect(mayUse(eventFrom(panelContents), 'app:set-git-menu')).toBe(false)
 
     const overlayContents = new FakeContents()
@@ -700,6 +709,8 @@ describe('browser find and DevTools IPC validation', () => {
     expect(mayUse(eventFrom(overlayContents), 'window:color-mode')).toBe(false)
     expect(mayUse(eventFrom(overlayContents), 'app:quit-shortcut')).toBe(false)
     expect(mayUse(eventFrom(overlayContents), 'app:set-unsaved-guards')).toBe(false)
+    expect(mayUse(eventFrom(overlayContents), 'app:set-pending-flush')).toBe(false)
+    expect(mayUse(eventFrom(overlayContents), 'app:flush-before-quit-done')).toBe(false)
     expect(mayUse(eventFrom(overlayContents), 'app:set-git-menu')).toBe(false)
   })
 

@@ -8,7 +8,6 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { AnimatePresence } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { isActivelyRunning, type SessionSummary } from '@shared/agent-host'
@@ -24,12 +23,7 @@ import { lazyPart } from '@renderer/components/lazy-part'
 import { PartBoundary } from '@renderer/components/part-boundary'
 import { PausedTitle } from '@renderer/components/paused-title'
 import { useToastFloor } from '@renderer/components/ui/toast'
-import {
-  BotGrantedFoldersContext,
-  ProjectPathContext,
-  WorkspaceFoldersContext,
-  useBotGrantedFileRoots,
-} from '@renderer/features/files/file-refs'
+import { ProjectFileRefsProvider, useBotGrantedFileRoots } from '@renderer/features/files/file-refs'
 import { sessionWorkspaceRoots } from '@renderer/features/files/multi-root'
 import { missingProgram } from '@renderer/features/agents/harness-problem'
 import { harnessAtFault } from '@renderer/features/agents/problem-fix'
@@ -41,13 +35,15 @@ import { SHEET_INSIDE_RADIUS } from '@renderer/features/shell/sheet'
 import { BarGroup, BarRoom, TopBar } from '@renderer/features/shell/top-bar'
 import { useSideChat } from '@renderer/features/side-window/side-context'
 import { useLoadedSides } from '@renderer/features/side-window/use-sides'
-import { EachVisit } from '@renderer/features/split/each-visit'
+import { EachVisit, VisitPresence } from '@renderer/features/split/each-visit'
 import { PaneContext, usePane } from '@renderer/features/split/pane-context'
 import { StepSentBack } from '@renderer/features/tasks/step-crumb'
 import { ProjectConfigSkippedBanner } from './project-config-banner'
 import { RestartBanner } from './restart-banner'
 import { useScrollbarGutter } from '@renderer/hooks/use-scrollbar-gutter'
 import { errorMessage, host, resolveSessionHost } from '@renderer/lib/host'
+import { dispatchGoalAction } from '@renderer/lib/remote-session-compat'
+import { scheduleAfterPaintIdle } from '@renderer/lib/idle-defer'
 import { isMac, isWeb } from '@renderer/lib/platform'
 import { usesModelProviders } from '@renderer/features/agents/readiness'
 import { useMissingCopy } from '@renderer/features/settings/harness-install'
@@ -113,6 +109,8 @@ import { BotWorkBar } from './bot-work-bar'
 import { SubagentBar } from './subagent-bar'
 import { Thread } from './thread'
 import { ThreadWidthGrips } from './thread-width-grips'
+import { isPlainEscapeEvent } from '@shared/shortcuts'
+import { handleStopSessionKey, resetStopSessionArm } from './stop-session-shortcut'
 import { awaitsAnswer } from './turn-phase'
 import { useSessionView } from './use-thread'
 import { useWaitingPause } from './use-waiting-pause'
@@ -363,9 +361,11 @@ function SessionBody({
   const running = (status === 'running' && !waitingBackground) || status === 'awaiting_permission'
   // Keep every active workspace root's file index fresh while this session is shown, even when
   // the Files pane is closed, so newly generated reply file links resolve and expose context menus.
+  // Register live tracking immediately, but defer initial `files.list` / freshness hydration until
+  // after first paint + idle so switching sessions never fights the opening frame for IPC or CPU.
   useEffect(() => {
     const roots = workspaceRootsKey.split('\0').filter(Boolean)
-    const stops = roots.map((root) => keepFilesFresh(root))
+    const stops = roots.map((root) => keepFilesFresh(root, { deferInitial: true }))
     return () => {
       for (const stop of stops) stop()
     }
@@ -376,11 +376,17 @@ function SessionBody({
     const roots = workspaceRootsKey.split('\0').filter(Boolean)
     const turnEnded = wasRunningRef.current && !running
     wasRunningRef.current = running
-    for (const root of roots) {
-      if (running) ensureFiles(root)
-      else if (turnEnded) refreshFiles(root)
-      else ensureFreshFiles(root)
+    if (roots.length === 0) return
+    if (turnEnded) {
+      for (const root of roots) refreshFiles(root)
+      return
     }
+    return scheduleAfterPaintIdle(() => {
+      for (const root of roots) {
+        if (running) ensureFiles(root)
+        else ensureFreshFiles(root)
+      }
+    })
   }, [workspaceRootsKey, running])
   const fail = useCallback((e: unknown) => setActionError(errorMessage(e)), [])
   // Settings › Agents of the host the agent is on.
@@ -445,7 +451,7 @@ function SessionBody({
       onAppEvent((event) => {
         if (event.kind !== 'reveal-entry' || event.sessionId !== sessionId) return
         const root = sessionRootRef.current
-        if (!root) return
+        if (!root || root.closest('[inert]')) return
         const selector = `[data-entry-id="${CSS.escape(event.entryId)}"]`
         const scroll = () => {
           const el = root.querySelector<HTMLElement>(selector)
@@ -492,9 +498,12 @@ function SessionBody({
     syncSessionStopping(sessionId, running, turnStartedAt)
   }, [sessionId, running, turnStartedAt])
 
+  const activeGoal = summary.goal?.status === 'active' && !away && !sessionIsArchived && !isBotWork
+
   useEscapeToCancel({
     sessionId,
     running: !!session && running && canCancelTurn,
+    activeGoal: !!session && activeGoal && canCancelTurn,
     focused,
     hostId,
     projectPath: folder,
@@ -698,36 +707,34 @@ function SessionBody({
             composerGutterRef={composerGutterRef}
           >
             <div className="ks-session-stage__main flex min-h-0 min-w-0 flex-1 flex-col">
-              <ProjectPathContext value={folder}>
-                <WorkspaceFoldersContext value={workspaceFolders}>
-                  <BotGrantedFoldersContext
-                    value={botGrantedFolders.length > 0 ? botGrantedFolders : null}
-                  >
-                    {/* The drop zone covers the thread and leaves the composer in view. */}
-                    <div
-                      className="ks-session-stage__body relative flex min-h-0 flex-1 flex-col"
-                      data-thread-body={sessionId}
-                    >
-                      {summary.task && <StepSentBack summary={summary} />}
-                      {!archived && !away && !sessionIsArchived && !archivedProject && (
-                        <ProjectConfigSkippedBanner
-                          sessionId={sessionId}
-                          skipped={session?.projectConfigSkipped}
-                        />
-                      )}
-                      {!archived && !away && !sessionIsArchived && !archivedProject && (
-                        <RestartBanner summary={summary} session={session} />
-                      )}
-                      {body}
-                      <DropOverlay
-                        shown={drop.over}
-                        starting={status === 'starting'}
-                        agentName={name}
-                      />
-                    </div>
-                  </BotGrantedFoldersContext>
-                </WorkspaceFoldersContext>
-              </ProjectPathContext>
+              <ProjectFileRefsProvider
+                projectPath={folder}
+                workspaceFolders={workspaceFolders}
+                botGrantedFolders={botGrantedFolders.length > 0 ? botGrantedFolders : null}
+              >
+                {/* The drop zone covers the thread and leaves the composer in view. */}
+                <div
+                  className="ks-session-stage__body relative flex min-h-0 flex-1 flex-col"
+                  data-thread-body={sessionId}
+                >
+                  {summary.task && <StepSentBack summary={summary} />}
+                  {!archived && !away && !sessionIsArchived && !archivedProject && (
+                    <ProjectConfigSkippedBanner
+                      sessionId={sessionId}
+                      skipped={session?.projectConfigSkipped}
+                    />
+                  )}
+                  {!archived && !away && !sessionIsArchived && !archivedProject && (
+                    <RestartBanner summary={summary} session={session} />
+                  )}
+                  {body}
+                  <DropOverlay
+                    shown={drop.over}
+                    starting={status === 'starting'}
+                    agentName={name}
+                  />
+                </div>
+              </ProjectFileRefsProvider>
               {/* Leaves the width the column's scrollbar and floating rail take, so the composer centres on the thread. */}
               <div
                 ref={composerGutterRef}
@@ -783,7 +790,8 @@ function SessionBody({
                         )
                       ) : isBotWork ? (
                         <BotWorkBar summary={summary} />
-                      ) : sessionIsArchived ? (
+                      ) : sessionIsArchived &&
+                        (archivedBar !== undefined || summary.botMoved === true) ? (
                         archivedBar !== undefined ? (
                           archivedBar
                         ) : (
@@ -796,26 +804,30 @@ function SessionBody({
                         <WorktreeGoneComposer />
                       ) : session ? (
                         // Its menus and its tray, grown upward, open over the thread above it.
-                        <div className="relative z-10 flex min-h-0 flex-col has-aria-expanded:z-20">
+                        // Keeping <Composer key={sessionId}> mounted across auto-archive and manual
+                        // archive preserves half-typed drafts and prevents scroll/focus jumps.
+                        <div className="relative z-10 flex min-h-0 flex-col gap-2 has-aria-expanded:z-20">
+                          {sessionIsArchived && summary.autoArchived == null && (
+                            <ArchivedComposer key="archived-bar" sessionId={sessionId} />
+                          )}
                           {/* An agent removed or turned off: the session goes on with another one. */}
                           {hasCustomComposer ? (
                             composer
                           ) : (
-                            <EachVisit>
-                              <Composer
-                                key={sessionId}
-                                sessionId={sessionId}
-                                agentName={name}
-                                mustSwitch={agentRemoved || agentOff}
-                                swarmWorker={swarmDirect && swarmMember ? swarmMember : undefined}
-                                trayState={stateRow}
-                                onImageModeChange={setImageMode}
-                                trayAgentId={summary.agentId}
-                                trayHostId={hostId}
-                                trayShowComputer={computer}
-                                trayShowBackground={!showFloatingBoard && !swarmDirect}
-                              />
-                            </EachVisit>
+                            <Composer
+                              key={sessionId}
+                              sessionId={sessionId}
+                              agentName={name}
+                              mustSwitch={agentRemoved || agentOff}
+                              archivedRestore={sessionIsArchived}
+                              swarmWorker={swarmDirect && swarmMember ? swarmMember : undefined}
+                              trayState={sessionIsArchived ? null : stateRow}
+                              onImageModeChange={setImageMode}
+                              trayAgentId={summary.agentId}
+                              trayHostId={hostId}
+                              trayShowComputer={computer}
+                              trayShowBackground={!showFloatingBoard && !swarmDirect}
+                            />
                           )}
                         </div>
                       ) : (
@@ -837,7 +849,7 @@ function SessionBody({
             </div>
           </FloatingBoardStage>
         </PaneContext>
-        <AnimatePresence>
+        <VisitPresence>
           {lit && (
             <SurfaceLight
               key="computer"
@@ -846,7 +858,7 @@ function SessionBody({
               radius={SHEET_INSIDE_RADIUS}
             />
           )}
-        </AnimatePresence>
+        </VisitPresence>
         <EachVisit>
           <Announcer summary={summary} name={name} />
         </EachVisit>
@@ -857,19 +869,21 @@ function SessionBody({
   )
 }
 
-const SideWindow = lazyPart(() => import('@renderer/features/side-window/side-window'))
+const SideFloats = lazyPart(() => import('@renderer/features/side-window/side-floats'))
 
-/** The side chats of the session on screen, and their window while it is open. */
+/** The side chats of the session on screen, and their floating windows while any are open. */
 function SideChats({ sessionId, connected }: { sessionId: string; connected: boolean }) {
   useLoadedSides(sessionId, connected)
-  const open = useSideWindow(sessionId, (window) => window.open)
-  if (!open) return null
+  const hasOpen = useSideWindow(
+    sessionId,
+    (window) =>
+      window.floats.length > 0 || window.pending.length > 0 || window.cannotAskHome === 'float',
+  )
+  if (!hasOpen) return null
   return (
-    <div className="ks-side-area">
-      <PartBoundary>
-        <SideWindow sessionId={sessionId} />
-      </PartBoundary>
-    </div>
+    <PartBoundary>
+      <SideFloats sessionId={sessionId} />
+    </PartBoundary>
   )
 }
 
@@ -965,6 +979,7 @@ function usePermissionKeys(
 function useEscapeToCancel({
   sessionId,
   running,
+  activeGoal,
   focused,
   hostId,
   projectPath,
@@ -974,6 +989,7 @@ function useEscapeToCancel({
 }: {
   sessionId: string
   running: boolean
+  activeGoal: boolean
   focused: boolean
   hostId: string | null
   projectPath: string | null
@@ -982,22 +998,40 @@ function useEscapeToCancel({
   containerRef: RefObject<HTMLElement | null>
 }): void {
   useEffect(() => {
-    if (!running || !focused) return
+    if ((!running && !activeGoal) || !focused) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.defaultPrevented) return
       // 处于视频等 HTML 全屏态时，首次按 Esc 仅用于退出全屏，不取消会话或拒绝审批卡。
       if (document.fullscreenElement) return
       if (isSessionOverlayOpen(containerRef.current)) return
       const target = event.target
-      // The composer handles its own Esc; other fields keep theirs.
+      // The composer handles its own Esc and Stop shortcut; other fields keep theirs.
       if (isEditable(target)) return
-      if (firstWaiting(sessionId)) {
+      if (
+        target instanceof Element &&
+        target.closest('[data-terminal], [data-bottom-terminal], [data-code-editor]') !== null
+      ) {
+        return
+      }
+      const hasWaitingCard = Boolean(firstWaiting(sessionId))
+      if (isPlainEscapeEvent(event) && hasWaitingCard) {
         event.preventDefault()
         pressWaitingCard(sessionId, 'escape', event.repeat)
         return
       }
-      // One Escape does one thing: this one is not also taken as leaving the sidebar's Activity.
+      const outcome = handleStopSessionKey(event, sessionId, { hasWaitingCard })
+      if (outcome === 'arm') {
+        event.preventDefault()
+        return
+      }
+      if (outcome !== 'stop') return
+      // One Stop key does one thing: this one is not also taken as leaving the sidebar's Activity.
       event.preventDefault()
+      if (activeGoal && useSessionsStore.getState().byId[sessionId]?.goal?.status === 'active') {
+        void dispatchGoalAction(sessionId, 'pause').catch(onError)
+        return
+      }
+      if (!running) return
       cancelTurnWithRestore({
         sessionId,
         hostId,
@@ -1008,6 +1042,19 @@ function useEscapeToCancel({
       })
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [sessionId, running, focused, hostId, projectPath, allowRestore, onError, containerRef])
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      resetStopSessionArm()
+    }
+  }, [
+    sessionId,
+    running,
+    activeGoal,
+    focused,
+    hostId,
+    projectPath,
+    allowRestore,
+    onError,
+    containerRef,
+  ])
 }

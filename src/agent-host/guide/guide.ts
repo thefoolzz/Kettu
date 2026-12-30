@@ -251,7 +251,7 @@ export function guidePrompt(
     uses.push(['show the user a page, report or document', ['artifacts']])
   }
   if (topicVisible('genui')) {
-    uses.push(['render an interactive UI card inline in the conversation', ['genui']])
+    uses.push(['render a blocking or live-updating interactive UI widget inline', ['genui']])
   }
   if (topicVisible('sessions')) {
     uses.push(['hand work to another session or agent', ['sessions']])
@@ -267,7 +267,7 @@ export function guidePrompt(
   const surfacePairs: [string, GuideTopic][] = [
     ["Kettu's browser", 'browser'],
     ['a phone device', 'devices'],
-    ['a terminal', 'terminals'],
+    ['a visible terminal tab in Kettu', 'terminals'],
     ["the user's desktop apps", 'computer'],
   ]
   const activeSurfaces = surfacePairs.filter(([, topic]) => topicVisible(topic))
@@ -315,6 +315,10 @@ export function guidePrompt(
         'AGENTS.md) and user preferences always take precedence when they specify a different ' +
         'verification workflow.'
       : ''
+  const terminalNote = topicVisible('terminals')
+    ? 'Use your own shell for ordinary one-shot commands (such as git log or rg); they do not ' +
+      `need ${skills ? `the ${skillName('terminals')} skill` : `the terminals topic of ${GUIDE_TOOL}`}.`
+    : ''
   const diagrams =
     'Kettu draws mermaid and svg code blocks in replies as diagrams: draw a flowchart or any other ' +
     'diagram with one of them, never as ASCII art or box-drawing characters.'
@@ -343,7 +347,7 @@ export function guidePrompt(
     : list
       ? `${intro}, and its ${GUIDE_TOOL} tool says when and how to use them. Read the matching topic with it before you ${list}.${skillsHint}`
       : `${intro}.${skillsHint}`
-  return `${[head, reach, check, diagrams].filter(Boolean).join(' ')}${cards}`
+  return `${[head, terminalNote, reach, check, diagrams].filter(Boolean).join(' ')}${cards}`
 }
 
 /** 分级列表折叠在网关后面的能力组清单（仅包含当前有效启用的分组）。 */
@@ -541,8 +545,9 @@ export function serviceInstructions(
       : []),
     ...(isGuideGroupEnabled('genui', flags)
       ? [
-          'In-session GenUI: render_ui renders interactive configurators, calculators, tables, charts or ' +
-            `forms inline in the thread (passive or blocking until submit).${topicSuffix('genui')}`,
+          'In-session GenUI: use render_ui sparingly for blocking or live-updating interactive ' +
+            'configurators, calculators, or forms when plain Markdown and ui blocks are not ' +
+            `enough.${topicSuffix('genui')}`,
         ]
       : []),
     ...(sessionsOn ? [sessionsLine()] : []),

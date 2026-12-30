@@ -2,7 +2,6 @@
 // OpenCode 进程级 `OPENCODE_CONFIG_CONTENT` 注入镜像，以及会话静态直连启动参数装配。
 
 import os from 'node:os'
-import path from 'node:path'
 import type {
   AgentDefaultProviderChoice,
   AgentProviderBinding,
@@ -24,6 +23,7 @@ import type { Platform } from '@shared/platform'
 import {
   defaultProviderModelId,
   freeProviderName,
+  isModelMissingUpstream,
   isPlatformProvider,
   providerModelsCleared,
   type ModelProvider,
@@ -44,7 +44,7 @@ import { PlatformProviders } from './platform'
 import { receiptHeaders } from './turn-receipts'
 import { claudeCatalog } from './bundled-claude'
 import type { ProviderLibrary } from './library'
-import { getEnv, type Env } from '../find-command'
+import type { Env } from '../find-command'
 import {
   buildOpenCodeProviderEntry,
   buildSessionProviderLaunch,
@@ -68,10 +68,15 @@ import {
 } from './adapters'
 import { noteLightLaunch, runLightLaunch, type LightLaunchParams } from './light-launches'
 import type { ProviderUserContext } from './acp-launch'
-import { managedProviderKey, validateModelId } from './backup'
+import {
+  managedProviderKey,
+  resolveManagedModelBinding,
+  stripManagedProviderPrefix,
+  validateModelId,
+} from './backup'
 import { codexWindow, resolveBindingContextWindow } from './binding-window'
 import { listedModelId } from './disguised-ids'
-import { geminiProviderHome } from './gemini-home'
+import { withHarnessHome } from './gemini-home'
 import type { CodexTerminalCatalogs } from './codex-terminal-catalog'
 import { providerGoneError, unconfirmedKeyError } from './library'
 import type { ProviderLibraryPort } from './port'
@@ -362,7 +367,8 @@ export class AgentProviderManager {
       const candidateId = trimmed.startsWith(prefix) ? trimmed.slice(prefix.length).trim() : trimmed
       if (!candidateId) return null
       const modelMeta = provider.models.find(
-        (m) => m.id === candidateId && (!requireEnabled || (m.enabled && !m.missingUpstream)),
+        (m) =>
+          m.id === candidateId && (!requireEnabled || (m.enabled && !isModelMissingUpstream(m))),
       )
       if (!modelMeta) return null
       if (resolveProviderRoute(harnessId, provider, binding, modelMeta).kind === 'unavailable') {
@@ -389,6 +395,21 @@ export class AgentProviderManager {
       }
     }
     return null
+  }
+
+  /** Resolves a synthetic `kettu_<slug>/<model>` identifier to its bound provider and bare model. */
+  resolveManagedModelKeySync(
+    agentId: AgentId,
+    rawModel: string,
+  ): { providerId: string; model: string } | null {
+    const harnessId = this.deps.agents.harnessOf(agentId)
+    if (!harnessId || !supportsModelProviders(harnessId)) return null
+    return resolveManagedModelBinding({
+      harnessId,
+      rawModel,
+      bindings: this.getConfig(agentId).bindings,
+      getProviderSync: this.port.getProviderSync?.bind(this.port),
+    })
   }
 
   /**
@@ -761,9 +782,9 @@ export class AgentProviderManager {
     if (fromBinding) return fromBinding
 
     const orderedModels = [
-      ...provider.models.filter((m) => m.enabled && !m.missingUpstream),
-      ...provider.models.filter((m) => !m.enabled && !m.missingUpstream),
-      ...provider.models.filter((m) => m.missingUpstream),
+      ...provider.models.filter((m) => m.enabled && !isModelMissingUpstream(m)),
+      ...provider.models.filter((m) => !m.enabled && !isModelMissingUpstream(m)),
+      ...provider.models.filter((m) => isModelMissingUpstream(m)),
     ]
     for (const model of orderedModels) {
       const hit = attempt(model.id)
@@ -1682,8 +1703,11 @@ export class AgentProviderManager {
       providerId: params.providerId,
       mainModel: params.model,
     }
+    const normalizedParamModel = params.model
+      ? stripManagedProviderPrefix(params.providerId, params.model)
+      : ''
     const resolvedModel =
-      params.model ||
+      normalizedParamModel ||
       binding.mainModel ||
       provider.models.find((m) => m.enabled)?.id ||
       provider.models[0]?.id ||
@@ -1710,7 +1734,8 @@ export class AgentProviderManager {
         throw new Error(`No API key is stored for ${provider.name}`)
       }
 
-      const launch = await this.withHarnessHome(
+      const launch = await withHarnessHome(
+        this.deps,
         params.agentId,
         harnessId,
         buildSessionProviderLaunch({
@@ -1783,7 +1808,8 @@ export class AgentProviderManager {
     }
     let launch: SessionProviderLaunchSpec
     try {
-      launch = await this.withHarnessHome(
+      launch = await withHarnessHome(
+        this.deps,
         params.agentId,
         harnessId,
         buildSessionProviderLaunch({
@@ -2065,59 +2091,6 @@ export class AgentProviderManager {
       env: this.deps.agents.envOf(agentId),
       platform: this.deps.platform,
       configDir: this.deps.agents.configDirOf(agentId),
-    }
-  }
-
-  /** Gemini CLI on a provider runs with a home of Kettu's own, so it never writes the user's settings. */
-  private async withHarnessHome(
-    agentId: AgentId,
-    harnessId: HarnessId,
-    launch: SessionProviderLaunchSpec,
-    projectTrusted?: boolean,
-  ): Promise<SessionProviderLaunchSpec> {
-    if (harnessId !== 'gemini') return launch
-    if (!this.deps.harnessHomes) {
-      throw new Error('Gemini CLI cannot use a model provider on this host')
-    }
-    const agentEnv = this.deps.agents.envOf(agentId)
-    const userHome =
-      getEnv(agentEnv, 'GEMINI_CLI_HOME', this.deps.platform)?.trim() ||
-      this.deps.home ||
-      os.homedir()
-    const held = projectTrusted === false
-    const safeAgentId = agentId.replace(/[^\w.~-]/g, '_')
-    const root = path.join(
-      this.deps.harnessHomes,
-      'gemini',
-      held ? `${safeAgentId}-held` : safeAgentId,
-    )
-    const home = await geminiProviderHome(
-      root,
-      userHome,
-      launch.env.GEMINI_MODEL,
-      held
-        ? { platform: this.deps.platform, ignoreLocalEnv: true, enforceFolderTrust: true }
-        : { platform: this.deps.platform },
-    )
-    // For trusted folders, point Gemini CLI directly at the user's real trustedFolders.json so
-    // trust updates apply immediately even on Windows where file symlinks fall back to copyFile.
-    // For untrusted (held) folders, leave GEMINI_CLI_TRUSTED_FOLDERS_PATH unset so folderConfigOff's
-    // empty trust list stays in effect.
-    const existingTrustedPath =
-      getEnv(launch.env, 'GEMINI_CLI_TRUSTED_FOLDERS_PATH', this.deps.platform)?.trim() ||
-      getEnv(agentEnv, 'GEMINI_CLI_TRUSTED_FOLDERS_PATH', this.deps.platform)?.trim()
-    const p = this.deps.platform === 'win32' ? path.win32 : path.posix
-    return {
-      ...launch,
-      env: {
-        ...launch.env,
-        GEMINI_CLI_HOME: home,
-        ...(held || existingTrustedPath
-          ? {}
-          : {
-              GEMINI_CLI_TRUSTED_FOLDERS_PATH: p.join(userHome, '.gemini', 'trustedFolders.json'),
-            }),
-      },
     }
   }
 

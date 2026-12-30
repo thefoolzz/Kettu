@@ -8,12 +8,14 @@ import {
   AGENT_INBOX_DEFAULT_LATER_MS,
   AGENT_INBOX_LIMITS,
   defaultAgentInboxAnswerLabel,
+  resolveSubItemAnswerLabel,
   sameAgentInboxSender,
   type AgentInboxAnswer,
   type AgentInboxArchiveReportsParams,
   type AgentInboxItem,
   type AgentInboxSender,
 } from '@shared/agent-inbox'
+import { cutText } from '@shared/whole-text'
 import {
   agentInboxHostKey,
   AgentInboxPageLoad,
@@ -30,6 +32,7 @@ import {
   type OverviewLoadResult,
 } from '@shared/home-inbox'
 import { errorCode, errorMessage, hostAt, learnAgentInboxHost } from '@renderer/lib/host'
+import { sessionArchived, useSessionsStore } from '@renderer/stores/sessions'
 
 const UNSUPPORTED_RPC_RE = /\bunknown method\b|\bnot implemented\b|\bmethod not found\b/i
 
@@ -191,29 +194,113 @@ export const useAgentInboxStore = create<AgentInboxStore>()((set, get) => ({
   async answer(id, answer, label) {
     const prev = get().byId[id]
     const hostId = get().hosts[id] ?? null
+    const trimmedLabel = label?.trim()
+    const wireLabel = trimmedLabel
+      ? trimmedLabel.length > AGENT_INBOX_LIMITS.maxLabelChars
+        ? `${cutText(trimmedLabel, AGENT_INBOX_LIMITS.maxLabelChars - 1)}…`
+        : trimmedLabel
+      : undefined
+    const isSubstantive = typeof answer === 'object'
+    const sessionIsArchived = Boolean(
+      prev &&
+      (sessionArchived(useSessionsStore.getState().byId, prev.sessionId) ||
+        prev.sessionArchived === true),
+    )
     if (prev) {
       const at = Date.now()
-      const optimistic: AgentInboxItem = {
-        ...prev,
-        status: 'done',
-        unread: false,
-        laterAt: undefined,
-        updatedAt: at,
-        done: {
-          answer,
-          at,
-          label: label?.trim() || defaultAgentInboxAnswerLabel(prev, answer),
-          ...(prev.artifacts && prev.artifacts.length > 0 ? { artifacts: prev.artifacts } : {}),
-        },
+      let optimistic: AgentInboxItem
+      if (typeof answer === 'object' && answer.items && answer.items.length > 0 && prev.items) {
+        const answersById = new Map(answer.items.map((entry) => [entry.itemId, entry]))
+        const nextItems = prev.items.map((sub) => {
+          const entry = answersById.get(sub.id)
+          if (!entry) return sub
+          const text = entry.text?.trim()
+          return {
+            ...sub,
+            answered: {
+              ...(entry.choiceId !== undefined ? { choiceId: entry.choiceId } : {}),
+              ...(text ? { text } : {}),
+              label: resolveSubItemAnswerLabel(sub, entry),
+              at,
+            },
+          }
+        })
+        const allAnswered = nextItems.every((sub) => sub.answered !== undefined)
+        optimistic = allAnswered
+          ? {
+              ...prev,
+              items: nextItems,
+              status: 'done',
+              unread: false,
+              laterAt: undefined,
+              ...(isSubstantive && sessionIsArchived ? { sessionArchived: undefined } : {}),
+              updatedAt: at,
+              done: {
+                answer,
+                at,
+                label: wireLabel ?? defaultAgentInboxAnswerLabel(prev, answer),
+                ...(prev.artifacts && prev.artifacts.length > 0
+                  ? { artifacts: prev.artifacts }
+                  : {}),
+              },
+            }
+          : {
+              ...prev,
+              items: nextItems,
+              unread: false,
+              laterAt: undefined,
+              ...(isSubstantive && sessionIsArchived ? { sessionArchived: undefined } : {}),
+              updatedAt: at,
+            }
+      } else {
+        optimistic = {
+          ...prev,
+          status: 'done',
+          unread: false,
+          laterAt: undefined,
+          ...(isSubstantive && sessionIsArchived ? { sessionArchived: undefined } : {}),
+          updatedAt: at,
+          done: {
+            answer,
+            at,
+            label: wireLabel ?? defaultAgentInboxAnswerLabel(prev, answer),
+            ...(prev.artifacts && prev.artifacts.length > 0 ? { artifacts: prev.artifacts } : {}),
+          },
+        }
       }
       set((state) => applyAgentInboxEvent(state, hostId, { item: optimistic }))
     }
-    try {
-      const { item } = await hostAt(hostId, 'agentInbox.answer', {
+    const callAnswer = () =>
+      hostAt(hostId, 'agentInbox.answer', {
         id,
         answer,
-        ...(label ? { label } : {}),
+        ...(wireLabel ? { label: wireLabel } : {}),
       })
+    try {
+      let item: AgentInboxItem
+      try {
+        ;({ item } = await callAnswer())
+      } catch (firstErr) {
+        const code = errorCode(firstErr)
+        const msg = errorMessage(firstErr)
+        const sessionMissing =
+          prev !== undefined && !useSessionsStore.getState().byId[prev.sessionId]
+        const legacyArchivedRefusal =
+          isSubstantive &&
+          (sessionIsArchived || sessionMissing) &&
+          prev !== undefined &&
+          code === 'unavailable' &&
+          /no longer available/i.test(msg)
+        if (!legacyArchivedRefusal) throw firstErr
+        // Older host without auto-unarchive in `agentInbox.answer`: restore first, then retry.
+        // If unarchive fails (e.g. session was genuinely deleted), surface the original error.
+        try {
+          await hostAt(hostId, 'sessions.unarchive', { sessionId: prev.sessionId })
+        } catch {
+          throw firstErr
+        }
+        ;({ item } = await callAnswer())
+      }
       learnAgentInboxHost(item.id, hostId)
       set((state) => applyAgentInboxEvent(state, hostId, { item }))
       return item

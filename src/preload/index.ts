@@ -80,6 +80,17 @@ ipcRenderer.on('app:confirm-quit', (_, request: QuitRequest) => {
   send('app:confirm-quit-shown', request.id)
 })
 
+const beforeQuitFlushListeners = new Set<() => Promise<void> | void>()
+ipcRenderer.on('app:flush-before-quit', (_, id: number) => {
+  if (beforeQuitFlushListeners.size === 0) {
+    send('app:flush-before-quit-done', id)
+    return
+  }
+  void Promise.allSettled(
+    [...beforeQuitFlushListeners].map((listener) => Promise.resolve().then(() => listener())),
+  ).finally(() => send('app:flush-before-quit-done', id))
+})
+
 // A command can arrive before the page subscribes, for example from a notification that
 // opened the window; it is held for the first listener.
 const commandListeners = new Set<(command: AppCommand) => void>()
@@ -123,6 +134,8 @@ const onBetaChanged = subscribe('update:beta-changed')
 const onConfirmQuitResolved = subscribe('app:confirm-quit-resolved')
 const onDebugChanged = subscribe('debug:changed')
 const onRecordingChanged = subscribe('report:recording-changed')
+const onPerfSamplingChanged = subscribe('perf:sampling-changed')
+const onPerfRecordingChanged = subscribe('perf:recording-changed')
 const onShortcut = subscribe('app:shortcut')
 const onAttention = subscribe('app:attention')
 const onArtifactBlocked = subscribe('artifact:blocked')
@@ -141,6 +154,7 @@ const onRemoteInboxAsks = subscribe('remote:inbox-asks')
 const onRemoteTransferEvent = subscribe('remote:transfer-event')
 const onConfigSyncChanged = subscribe('config-sync:changed')
 const onIslandChanged = subscribe('island:changed')
+const onIslandDisplaysChanged = subscribe('island:displays-changed')
 const onNativePluginsChanged = subscribe('native-plugins:changed')
 const onRemotePairing = subscribe('remote:pairing')
 const onRemoteDiscovery = subscribe('remote:discovery')
@@ -194,6 +208,13 @@ const api: KettuApi = {
       }
     },
     onConfirmQuitResolved,
+    onBeforeQuitFlush: (listener) => {
+      beforeQuitFlushListeners.add(listener)
+      return () => {
+        beforeQuitFlushListeners.delete(listener)
+      }
+    },
+    setPendingFlush: (pending) => send('app:set-pending-flush', Boolean(pending)),
     onCommand: (listener) => {
       commandListeners.add(listener)
       const held = heldCommands
@@ -454,7 +475,8 @@ const api: KettuApi = {
     setAgentColor: (agentId, color) => invoke('settings:set-agent-color', agentId, color),
     setAgentSharedConfig: (agentId, sharedConfig) =>
       invoke('settings:set-agent-shared-config', agentId, sharedConfig),
-    removeAgent: (agentId, trash) => invoke('settings:remove-agent', agentId, trash),
+    removeAgent: (agentId, trash, options) =>
+      invoke('settings:remove-agent', agentId, trash, options ?? null),
   },
   shortcuts: {
     globalStatus: (id) => invoke('shortcuts:global-status', id),
@@ -550,6 +572,12 @@ const api: KettuApi = {
   diagnostics: {
     clearVerbose: () => invoke('diagnostics:clear-verbose'),
     recordActions: (actions) => send('diagnostics:actions', actions),
+    recordPerf: (records) => send('perf:records', records),
+    isPerfSampling: () => invoke('perf:get-sampling'),
+    onPerfSamplingChanged,
+    perfRecording: () => invoke('perf:recording'),
+    recordPerfSession: (on) => invoke('perf:record', on),
+    onPerfRecording: onPerfRecordingChanged,
   },
   storage: {
     scan: () => invoke('storage:scan'),
@@ -582,6 +610,8 @@ const api: KettuApi = {
     status: () => invoke('island:status'),
     retry: () => invoke('island:retry'),
     onChanged: onIslandChanged,
+    displays: () => invoke('island:displays'),
+    onDisplaysChanged: onIslandDisplaysChanged,
   },
   nativePlugins: {
     list: () => invoke('native-plugins:list'),
@@ -818,6 +848,8 @@ const api: KettuApi = {
   screenWindows: {
     list: () => invoke('screen-windows:list'),
     onChanged: subscribe('screen-windows:changed'),
+    onOpenFailed: subscribe('screen-window:open-failed'),
+    onLastFrame: subscribe('screen-window:last-frame'),
     open: (handover) => send('screen-window:open', handover),
     focus: (hostId) => send('screen-window:focus', hostId),
     askBack: (hostId) => send('screen-window:ask-back', hostId),

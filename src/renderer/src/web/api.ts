@@ -117,6 +117,7 @@ import type { WebSettings } from './settings'
 import { followTabFront, noteTabAttention } from './tab-attention'
 import { REFUSED_HOSTS, refused as unsupported } from './refused-hosts'
 import { webReports } from './report'
+import { pushWebPerfRecords } from './perf-buffer'
 import { pickThemeFile, webThemes, type AdminCall } from './themes'
 import { createWebUpdateController } from './update-restart'
 
@@ -919,7 +920,14 @@ export function webApi(link: HostLink, settings: WebSettings, context: WebHostCo
       setAgentColor: (agentId, color) => done(admin('settings.setAgentColor', { agentId, color })),
       setAgentSharedConfig: (agentId, sharedConfig) =>
         done(admin('settings.setAgentSharedConfig', { agentId, sharedConfig })),
-      removeAgent: (agentId, trash) => done(admin('settings.removeAgent', { agentId, trash })),
+      removeAgent: (agentId, trash, options) =>
+        done(
+          admin('settings.removeAgent', {
+            agentId,
+            trash,
+            ...(options?.permanent ? { permanent: true } : {}),
+          }),
+        ),
     },
     shortcuts: {
       globalStatus: async () => ({ shortcut: '', state: 'disabled', wayland: false }),
@@ -1025,8 +1033,39 @@ export function webApi(link: HostLink, settings: WebSettings, context: WebHostCo
     }),
     diagnostics: {
       clearVerbose: () => done(admin('diagnostics.clearVerbose')),
-      // The host logs what a browser's requests do; the page itself keeps no log.
+      // The host logs what a browser's requests do; the page keeps recent perf metrics in memory.
       recordActions: () => undefined,
+      recordPerf: (records) => pushWebPerfRecords(records),
+      isPerfSampling: async () => {
+        const status = await readDiagnostics()
+        return Boolean(
+          status && (status.debug.on || status.recording !== null || status.perfRecording != null),
+        )
+      },
+      onPerfSamplingChanged: (listener) =>
+        adminEvent('diagnostics.changed', (event) =>
+          listener(
+            Boolean(
+              event.status.debug.on ||
+              event.status.recording !== null ||
+              event.status.perfRecording != null,
+            ),
+          ),
+        ),
+      perfRecording: async () => (await readDiagnostics())?.perfRecording ?? null,
+      recordPerfSession: async (on) => {
+        if (on) {
+          const status = await admin('diagnostics.startPerfRecording')
+          await syncWebDiagnostics(status)
+          return status.perfRecording ?? null
+        }
+        const result = await admin('diagnostics.stopPerfRecording')
+        await syncWebDiagnostics(result.status)
+        if (result.span) open({ kind: 'report-problem', span: result.span, perf: true })
+        return null
+      },
+      onPerfRecording: (listener) =>
+        adminEvent('diagnostics.changed', (event) => listener(event.status.perfRecording ?? null)),
     },
     storage: {
       scan: () => admin('storage.scan'),
@@ -1135,6 +1174,8 @@ export function webApi(link: HostLink, settings: WebSettings, context: WebHostCo
       status: () => Promise.resolve({ state: 'off' }),
       retry: () => Promise.resolve(),
       onChanged: () => () => {},
+      displays: () => Promise.resolve([]),
+      onDisplaysChanged: () => () => {},
     },
     // Web 浏览器客户端不承载本机桌面原生插件（Tier 3）。
     nativePlugins: {

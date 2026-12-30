@@ -41,6 +41,11 @@ export function creatorPages(all: SectionDef[][], remote = false) {
     })
     pages.set(id, { ...section, rows })
   }
+  // The desktop has no Developer tools page. Keep the project shortcut next to Bot settings.
+  const branch = source
+    .find((section) => section.id === 'devtools')
+    ?.rows.find((row) => row.id === 'bots-on-current-branch')
+  if (branch) pages.get('bots')!.rows.push(branch)
   const about = pages.get('about')!
   about.rows.push(...pages.get('updates')!.rows)
   const groups = CREATOR_GROUPS.map((ids) => ids.map((id) => pages.get(id)!))

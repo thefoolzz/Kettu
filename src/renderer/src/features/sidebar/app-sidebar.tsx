@@ -78,6 +78,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@renderer/components/ui/dropdown-menu'
+import { lazySoon } from '@renderer/components/lazy-part'
+import { PartBoundary } from '@renderer/components/part-boundary'
 import { Button } from '@renderer/components/ui/button'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import { toast } from '@renderer/components/ui/toast'
@@ -87,7 +89,6 @@ import { Glyph, MenuGlyph } from '@renderer/features/shell/glyph'
 import { NO_PROJECT_ICON } from '@renderer/features/shell/no-project-icon'
 import { ProjectMark } from '@renderer/features/shell/project-icon'
 import { UpdateCardView } from '@renderer/features/updates/update-card'
-import { FleetSidebarCard } from '@renderer/features/updates/fleet-sidebar-card'
 import { NoticeCard } from '@renderer/features/updates/update-notice'
 import { useUpdates } from '@renderer/features/updates/use-updates'
 import { findBotWorkRequest } from '@renderer/lib/bot-ui-state'
@@ -133,6 +134,7 @@ import {
   pinnedTree,
   projectGroupSummaries,
   groupSessionTree,
+  sideChatsForSummaries,
   sidebarTabStop,
   sortedSidebarRows,
   type SessionNode,
@@ -148,22 +150,14 @@ import { shownProjectBotIdsKey, parseShownProjectBotIds, useBotsStore } from '@r
 import { useConfigSyncStore } from '@renderer/stores/config-sync'
 import {
   openAgentSettings,
-  openBot,
   openBotEditor,
-  openNewSession,
-  openSession,
   openSettings,
   PINNED_GROUP,
   showAllRows,
   THIS_COMPUTER,
   useViewStore,
 } from '@renderer/stores/view'
-import { lazyPart } from '@renderer/components/lazy-part'
-import { PartBoundary } from '@renderer/components/part-boundary'
-import { resolveLastViewedSessionTarget } from '@shared/sidebar-activity-signals'
 import { dismissSignIn } from '@renderer/stores/sign-in-notice'
-
-const LazyInboxSenderList = lazyPart(() => import('@renderer/features/inbox/inbox-sidebar-list'))
 import { IdleBotsCard } from '@renderer/features/bots/idle-bots-card'
 import { useIdleBots } from '@renderer/features/bots/use-idle-bots'
 import { newSessionDraftId, useDraftedSelector } from '@renderer/features/session/composer/drafts'
@@ -185,7 +179,7 @@ import { useBotGroupsStore } from '@renderer/stores/bot-groups'
 import { FoldedHostStatus, HostPinnedGroup } from './host-pinned-group'
 import { PinnedSection } from './pinned-section'
 import { usePinDragStore } from './pin-drag-drop'
-import { HostEmpty, HostHeading, HostStateText } from './host-groups'
+import { HostEmpty, HostHeading } from './host-groups'
 import { HostHover } from './host-hover'
 import { HostHoverContext } from './host-hover-context'
 import { useFlatCollapsibleScope } from './flat-scope'
@@ -247,6 +241,11 @@ import { RowHostName } from './row-host-name'
 import { UnreadHosts } from './unread-hosts'
 
 // Not among the code that every start reads.
+const FleetSidebarCard = lazySoon(() =>
+  import('@renderer/features/updates/fleet-sidebar-card').then((module) => ({
+    default: module.FleetSidebarCard,
+  })),
+)
 
 const EMPTY_DRAFTED_IDS: ReadonlySet<string> = new Set()
 const EMPTY_PROJECT_GROUPS: readonly ProjectGroupModel[] = []
@@ -504,33 +503,6 @@ export function SidebarList() {
     ),
     [nameHints, shownBotIds, importSessions, archiveProject, removeProject, createGroup],
   )
-
-  const isInboxOpen = useViewStore((s) => s.main.kind === 'overview')
-  const backToSessions = useCallback(() => {
-    const view = useViewStore.getState()
-    const resolved = resolveLastViewedSessionTarget({
-      target: view.lastViewedSession,
-      sessionsById: useSessionsStore.getState().byId,
-      botsById: useBotsStore.getState().byId,
-      isSessionProjectArchived: (session) =>
-        isSessionInArchivedProject(session, useProjectsStore.getState().projects),
-      sessionTitleOf: (s) => s.title?.trim() || s.task?.taskTitle?.trim() || '',
-    })
-    if (resolved) {
-      if (resolved.target.kind === 'bot') openBot(resolved.target.botId)
-      else openSession(resolved.target.sessionId, resolved.target.projectPath)
-    } else {
-      openNewSession(null, null)
-    }
-  }, [])
-
-  if (isInboxOpen) {
-    return (
-      <PartBoundary>
-        <LazyInboxSenderList variant="classic" onBackToSessions={backToSessions} />
-      </PartBoundary>
-    )
-  }
 
   return (
     <div ref={listRef} className="kettu-side-list" role="presentation" onKeyDown={moveRowFocus}>
@@ -1309,11 +1281,7 @@ const SingleHostProjects = memo(function SingleHostProjects({
         )}
       </span>
       <FilterChip />
-      {showState ? (
-        <span className="kettu-projects-state">
-          <HostStateText host={remoteHost} />
-        </span>
-      ) : (
+      {showState ? null : (
         <span className="kettu-projects-tools">
           <ProjectsHeadingTools hosts={openHosts} menu={headingMenu} onOpenChange={setViewOpen} />
         </span>
@@ -1852,10 +1820,15 @@ export const ProjectGroup = memo(function ProjectGroup({
   const summaries = useSessionsStore(
     useSameList((s) => projectGroupSummaries(s.byId, project, hostId, allProjects)),
   )
+  const sideChats = useSessionsStore(
+    useSameList((s) =>
+      sideChatsForSummaries(s.byId, projectGroupSummaries(s.byId, project, hostId, allProjects)),
+    ),
+  )
   const tree = useKeptNodes(
     useMemo(
-      () => groupSessionTree(summaries, project, hostId, allProjects, shownBotIds),
-      [summaries, project, allProjects, hostId, shownBotIds],
+      () => groupSessionTree(summaries, project, hostId, allProjects, shownBotIds, sideChats),
+      [summaries, project, allProjects, hostId, shownBotIds, sideChats],
     ),
   )
   const tasks = useTasksStore(
@@ -2508,7 +2481,12 @@ export function SidebarNotices() {
 function WebNotices() {
   const { card, items, batch } = useUpdates()
   const fleet = useFleetSidebarSummary()
-  if (fleet) return <FleetSidebarCard fleet={fleet} />
+  if (fleet)
+    return (
+      <PartBoundary>
+        <FleetSidebarCard fleet={fleet} />
+      </PartBoundary>
+    )
   return card ? <UpdateCardView card={card} items={items} batch={batch} /> : null
 }
 

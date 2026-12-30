@@ -39,7 +39,7 @@ import { openSettings, openSettingsRow, openUsage, showShortcuts } from '@render
 import { useWebHostStore } from '@renderer/stores/web-host'
 import { triggerWebLock, useWebLockStore } from '@renderer/stores/web-lock'
 import { systemName, type Identity } from './model'
-import { useMenuClose } from './menu-close'
+import { closeFootPopovers, useMenuClose } from './menu-close'
 import { ThemedAccountMenu, type AccountEntry } from './themed-account-menu'
 import { useThisComputerName } from './use-account'
 
@@ -64,6 +64,9 @@ export function AccountMenu({ identity, close }: { identity: Identity; close: ()
   const showShortcutsKey = useFormattedShortcut('showShortcuts')
   useOverlayPresence(true, { dismissible: true })
   useMenuClose(close)
+  useEffect(() => {
+    closeFootPopovers('account')
+  }, [])
   useEffect(() => {
     if (!noAccount) void checkAccount()
   }, [noAccount])

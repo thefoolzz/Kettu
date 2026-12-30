@@ -174,13 +174,14 @@ import type {
   ThemeTweakSaveResult,
 } from './theme-tweaks'
 import type { ThemeInstallResult, ThemeMarketplaceInstallResult, ThemesState } from './themes'
-import type { IslandState } from './island'
+import type { IslandDisplayInfo, IslandState } from './island'
 import type { NativePluginId, NativePluginRecord, NativePluginsSnapshot } from './native-plugins'
 import type { PluginSlotKey } from './plugin-slot-key'
 import type { AgentId, HarnessId } from './thread'
 import type * as tray from './tray'
 import type { CaretPart } from './caret-blink'
 import type { CrashInvokes, CrashSends, GraphicsApi } from './crashes'
+import type { PerfEvents, PerfInvokes, PerfSends, RendererPerfRecord } from './perf'
 import type { WindowMainKind, WindowSideKind } from './window-content'
 import type {
   BetaVerificationSnapshot,
@@ -194,6 +195,11 @@ import type {
 } from './updates'
 
 /** Optional configuration passed when creating an added agent. */
+export interface RemoveAgentOptions {
+  /** Permanently delete Kettu's managed folder via `fs.rm` instead of moving it to Trash. */
+  permanent?: boolean
+}
+
 export interface AddAgentOptions {
   sharedConfig?: boolean
 }
@@ -337,15 +343,17 @@ export type AppCommand =
   /** Cmd+W: the page closes the part used last, else the shown session, else the window. */
   | { kind: 'close'; browser?: true }
   /** Report a problem, from the Help menu or the end of a recording, with its span then. */
-  | { kind: 'report-problem'; span?: { from: number; to: number } }
+  | { kind: 'report-problem'; span?: { from: number; to: number }; perf?: true }
   /** A computer's screen comes back from the window of its own that shows it. */
   | { kind: 'show-screen'; handover: screens.ScreenHandover }
   /** An area capture finished, which `area-capture:take` hands over. */
   | { kind: 'area-captured' }
-  /** 主窗口因关闭隐藏、隐藏、最小化或 macOS 应用隐藏而不可见，当前页会话不计为前台已读。 */
-  | { kind: 'window-hidden' }
+  /** 主窗口因关闭隐藏、隐藏、最小化、失焦超时或 macOS 应用隐藏而不可见，当前页会话不计为前台已读。 */
+  | { kind: 'window-hidden'; blurredOnly?: boolean }
   /** 主窗口恢复可见，重新上报当前前台会话。 */
   | { kind: 'window-shown' }
+  /** Chromium GPU process crashed; renderer disables WebGL and falls back to DOM rendering. */
+  | { kind: 'gpu-crashed' }
   /** External `kettu://provider/import` link opened the app to prefill a model provider. */
   | { kind: 'import-provider'; draft: ProviderImportLink }
   /** External `kettu://provider/import` link was malformed and could not be imported. */
@@ -548,8 +556,11 @@ export interface IpcInvokeContract
     args: [agentId: AgentId, sharedConfig: boolean]
     result: void
   }
-  // `trash`: move the folder Kettu made for the agent to the trash.
-  'settings:remove-agent': { args: [agentId: AgentId, trash: boolean]; result: void }
+  // `trash`: remove the folder Kettu made for the agent (to Trash by default, or permanently via `options.permanent`).
+  'settings:remove-agent': {
+    args: [agentId: AgentId, trash: boolean, options: RemoveAgentOptions | null]
+    result: void
+  }
   'dialog:choose-shell': { args: []; result: string | null }
   // `title`: the session's, which names the file; the path written, false when cancelled.
   'dialog:export-conversation': { args: [title: string, markdown: string]; result: string | false }
@@ -578,6 +589,9 @@ export interface IpcInvokeContract
     result: GrantedAttachment[] | null
   }
   'diagnostics:clear-verbose': { args: []; result: void }
+  'perf:get-sampling': PerfInvokes['perf:get-sampling']
+  'perf:recording': PerfInvokes['perf:recording']
+  'perf:record': PerfInvokes['perf:record']
   'storage:scan': { args: []; result: StorageScanResult }
   'storage:clean': { args: [categories: CleanableStorageCategoryId[]]; result: StorageCleanResult }
   'debug:get': { args: []; result: DebugStatus }
@@ -612,6 +626,7 @@ export interface IpcInvokeContract
   }
   'island:status': { args: []; result: IslandState }
   'island:retry': { args: []; result: void }
+  'island:displays': { args: []; result: IslandDisplayInfo[] }
   /** 客户端原生插件（Tier 3）：列出、安装、卸载、启停与重启本机原生插件。 */
   'native-plugins:list': { args: []; result: NativePluginRecord[] }
   /** A recalled plugin is installed or turned on only with that recall's id as the user's yes. */
@@ -1158,6 +1173,8 @@ export interface IpcEventContract extends screens.ScreenWindowEvents, unread.Unr
   'app:confirm-quit': QuitRequest
   /** Dismisses an open quit confirmation dialog when resolved remotely or cancelled by main. */
   'app:confirm-quit-resolved': number
+  /** Asks a window with pending work (such as delayed Inbox answers) to flush before hosts stop. */
+  'app:flush-before-quit': number
   'debug:changed': DebugStatus
   'app:command': AppCommand
   /** To the focused window: a session's turn ended, failed or waits, in place of a notification. */
@@ -1167,6 +1184,8 @@ export interface IpcEventContract extends screens.ScreenWindowEvents, unread.Unr
   /** The window gained or lost the system's focus. */
   'window:focus': boolean
   'report:recording-changed': ReportRecording | null
+  'perf:sampling-changed': PerfEvents['perf:sampling-changed']
+  'perf:recording-changed': PerfEvents['perf:recording-changed']
   'app:shortcut': ForwardedKey
   'publishing:changed': null
   'publishing:proposal': string
@@ -1191,6 +1210,7 @@ export interface IpcEventContract extends screens.ScreenWindowEvents, unread.Unr
   /** 配置 E2EE 云同步状态、待确认门禁、冲突或密钥转交请求实时推送。 */
   'config-sync:changed': ConfigSyncState
   'island:changed': IslandState
+  'island:displays-changed': IslandDisplayInfo[]
   /** 客户端原生插件（Tier 3）列表、下载进度或运行状态变更推送。 */
   'native-plugins:changed': NativePluginsSnapshot
   /** Sent only to the page that opened the code. */
@@ -1263,11 +1283,16 @@ export interface IpcSendContract
   /** The window's port to the sessions on other hosts, as `host-sessions:port`. */
   'host-sessions:connect': []
   'perf:interactive': []
+  'perf:records': PerfSends['perf:records']
   'diagnostics:actions': [actions: ActionReport[]]
   /** The page has no `onConfirmQuit` listener, so main asks with a native dialog instead. */
   'app:confirm-quit-unhandled': [id: number]
   /** The page received `app:confirm-quit` and is showing the confirmation dialog. */
   'app:confirm-quit-shown': [id: number]
+  /** The page finished flushing pending work requested by `app:flush-before-quit`. */
+  'app:flush-before-quit-done': [id: number]
+  /** Whether the page holds pending work that must flush before main stops background hosts. */
+  'app:set-pending-flush': [pending: boolean]
   /** Every file with unsaved edits, whenever that changes, so quitting can ask without a round trip. */
   'app:set-unsaved': [files: UnsavedFile[]]
   /** Dirty shared unsaved-guard editor names (e.g. Role editor, Bot memory) for close/quit checks. */
@@ -1296,6 +1321,8 @@ export interface HostResetEvent {
   failed: boolean
   /** Main revoked this window's IPC access until it reloads; the host itself may still be running. */
   revoked?: boolean
+  /** The host stopped cleanly after its idle timeout and will respawn transparently on next use. */
+  idle?: boolean
   /** Why it stays down, for the user, when the host itself could say. */
   reason?: string
 }
@@ -1388,6 +1415,10 @@ export interface KettuApi
     restart(): Promise<void>
     onConfirmQuit(listener: (request: QuitRequest) => void): () => void
     onConfirmQuitResolved(listener: (id: number) => void): () => void
+    /** Registers an async flush hook run once exit is committed, before main stops the hosts. */
+    onBeforeQuitFlush?(listener: () => Promise<void> | void): () => void
+    /** Tells main whether this window has pending work to flush before stopping hosts on exit. */
+    setPendingFlush?(pending: boolean): void
     setUnsaved(files: UnsavedFile[]): void
     setUnsavedGuards(names: string[]): void
     setPageVisibility?(hidden: boolean): void
@@ -1785,7 +1816,7 @@ export interface KettuApi
     setAgentColor(agentId: AgentId, color: AgentColor): Promise<void>
     /** Toggles whether an added Antigravity agent links `~/.gemini/config`. */
     setAgentSharedConfig(agentId: AgentId, sharedConfig: boolean): Promise<void>
-    removeAgent(agentId: AgentId, trash: boolean): Promise<void>
+    removeAgent(agentId: AgentId, trash: boolean, options?: RemoveAgentOptions): Promise<void>
   }
   /** Desktop global shortcut registration status; web clients return a disabled snapshot. */
   shortcuts: {
@@ -1943,6 +1974,18 @@ export interface KettuApi
     clearVerbose(): Promise<void>
     /** Adds what the user did to the log, in batches. */
     recordActions(actions: ActionReport[]): void
+    /** Sends batched local-only renderer performance metrics to main's log folder. */
+    recordPerf(records: RendererPerfRecord[]): void
+    /** Whether L1 local performance sampling is active in this run. */
+    isPerfSampling(): Promise<boolean>
+    /** Fires when L1 local performance sampling turns on or off. */
+    onPerfSamplingChanged(listener: (on: boolean) => void): () => void
+    /** Active independent local performance recording, or null when idle. */
+    perfRecording(): Promise<ReportRecording | null>
+    /** Starts or stops independent local performance recording; stopping opens the report dialog. */
+    recordPerfSession(on: boolean): Promise<ReportRecording | null>
+    /** Fires when independent local performance recording starts or stops. */
+    onPerfRecording(listener: (recording: ReportRecording | null) => void): () => void
   }
   /** Lossless local storage scan and safe cleanup (never modifies threads.db). */
   storage: {
@@ -1990,6 +2033,9 @@ export interface KettuApi
     /** Starts it again after it stopped on repeated crashes. */
     retry(): Promise<void>
     onChanged(listener: (state: IslandState) => void): () => void
+    /** Lists connected macOS displays for Dynamic Island's Display setting. */
+    displays(): Promise<IslandDisplayInfo[]>
+    onDisplaysChanged(listener: (displays: IslandDisplayInfo[]) => void): () => void
   }
   /** 客户端原生插件（Tier 3）：按需装卸、启停、独立更新与运行状态订阅。 */
   nativePlugins: {

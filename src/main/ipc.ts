@@ -150,10 +150,13 @@ import { createLogger } from './log'
 import { parseActionBatch } from './action-records'
 import { clearVerboseRecords } from './app-log'
 import { registerCrashIpc } from './crash-ipc'
+import { markStartupStage, recordMainIpcTiming } from './perf'
+import { registerPerfIpc } from './perf-ipc'
 import { registerGitMenuIpc } from './git-menu'
 import type { MediaGrants } from './media'
 import { copyImage, openExternalMedia, revealMedia, saveMediaAs } from './media-actions'
 import { requestQuitByShortcut } from './menu'
+import type { IslandDisplayInfo } from '@shared/island'
 import type { IslandBridge } from './island/bridge'
 import { registerNativePluginIpc, type NativePluginIpcHost } from './native-plugins/ipc'
 import { registerConfigSyncIpc, type ConfigSyncIpcHost } from './sync/ipc'
@@ -170,9 +173,8 @@ import {
   mergeSettings,
   validateSettingsPatch,
 } from './settings-schema'
-import { parseScreenHandover, screenHostId } from '@shared/screen-window'
 import { registerPageClipboardIpc } from './remote-desktop/clipboard'
-import type { ScreenWindows } from './remote-desktop/screen-windows'
+import { registerScreenWindowIpc, type ScreenWindows } from './remote-desktop/screen-windows'
 import type { HostPairingListener, RemoteHost } from './remote-host'
 import { listenChoices } from '../remote-host/addresses'
 import type { RemoteOffers } from './remote-offer'
@@ -295,6 +297,7 @@ export interface IpcDeps {
   reports: Reports
   storage: AdminStorage
   island: Pick<IslandBridge, 'state' | 'retry'>
+  islandDisplays?: () => IslandDisplayInfo[]
   nativePlugins: NativePluginIpcHost
   globalShortcuts: Record<
     GlobalShortcutId,
@@ -421,6 +424,8 @@ const SCREEN_CHANNELS = new Set<string>([
   'remote-desktop:write-clipboard',
   'screen-window:target',
   'screen-window:taken',
+  'screen-window:failed',
+  'screen-window:last-frame',
   'screen-window:give-back',
   'screen-window:close-own',
 ])
@@ -450,7 +455,7 @@ function handle<C extends IpcInvokeChannel>(
   handler: (caller: Caller, ...args: unknown[]) => IpcInvokeResult<C> | Promise<IpcInvokeResult<C>>,
 ): void {
   ipcMain.handle(channel, async (event, ...args: unknown[]) =>
-    whenSettled(event, (trusted) => {
+    whenSettled(event, async (trusted) => {
       if (!trusted || !mayUse(event, channel)) {
         throw new Error(`Rejected "${channel}" call from untrusted sender`)
       }
@@ -458,7 +463,19 @@ function handle<C extends IpcInvokeChannel>(
         throw new Error(`"${channel}" takes ${arity} argument(s), got ${args.length}`)
       }
       log.debug(channel)
-      return handler({ window: BrowserWindow.fromWebContents(event.sender), event }, ...args)
+      const started = performance.now()
+      let ok = true
+      try {
+        return await handler(
+          { window: BrowserWindow.fromWebContents(event.sender), event },
+          ...args,
+        )
+      } catch (error) {
+        ok = false
+        throw error
+      } finally {
+        recordMainIpcTiming(channel, performance.now() - started, ok)
+      }
     }),
   )
 }
@@ -1052,6 +1069,7 @@ export function registerIpcHandlers({
   reports,
   storage,
   island,
+  islandDisplays,
   nativePlugins,
   globalShortcuts,
   areaCapture,
@@ -1123,7 +1141,9 @@ export function registerIpcHandlers({
   handle('settings:set-agent-shared-config', 2, (_, id, sharedConfig) =>
     agentFolders.setSharedConfig(id, sharedConfig),
   )
-  handle('settings:remove-agent', 2, (_, id, trash) => agentFolders.remove(id, trash))
+  handle('settings:remove-agent', 3, (_, id, trash, options) =>
+    agentFolders.remove(id, trash, options),
+  )
   handle('login-item:status', 0, () => loginItemStatus())
 
   handle('themes:get', 0, () => themes.refresh())
@@ -1458,6 +1478,7 @@ export function registerIpcHandlers({
     return null
   })
   registerCrashIpc(handle, on, quit)
+  registerPerfIpc(handle, on)
 
   handle('diagnostics:clear-verbose', 0, async () => {
     const until = settings.get().diagnostics.verboseUntil
@@ -1547,6 +1568,7 @@ export function registerIpcHandlers({
   )
   handle('island:status', 0, () => island.state())
   handle('island:retry', 0, () => island.retry())
+  handle('island:displays', 0, () => islandDisplays?.() ?? [])
   registerNativePluginIpc(handle, nativePlugins)
   registerUnreadFilesIpc(handle)
   agentHost.publishing = registerPublishingIpc(handle, artifacts, settings.dataPath)
@@ -2472,30 +2494,7 @@ export function registerIpcHandlers({
     )
   })
   registerPageClipboardIpc(handle, clipboard)
-  handle('screen-windows:list', 0, () => screenWindows.list())
-  handle('screen-window:target', 0, ({ event }) => screenWindows.targetOf(event.sender))
-  on('screen-window:open', (_, value) => {
-    const handover = parseScreenHandover(value)
-    if (handover) screenWindows.open(handover)
-  })
-  on('screen-window:focus', (_, value) => {
-    const hostId = screenHostId(value)
-    if (hostId) screenWindows.focus(hostId)
-  })
-  on('screen-window:ask-back', (_, value) => {
-    const hostId = screenHostId(value)
-    if (hostId) screenWindows.askBack(hostId)
-  })
-  on('screen-window:close', (_, value) => {
-    const hostId = screenHostId(value)
-    if (hostId) screenWindows.close(hostId)
-  })
-  on('screen-window:taken', (event) => screenWindows.setTaken(event.sender))
-  on('screen-window:give-back', (event, value) => {
-    const handover = parseScreenHandover(value)
-    if (handover) screenWindows.giveBack(event.sender, handover)
-  })
-  on('screen-window:close-own', (event) => screenWindows.closeOf(event.sender))
+  registerScreenWindowIpc(handle, on, screenWindows)
   on('host-sessions:connect', (event) => {
     hostSessions.connect(event.sender)
     remoteHost.connectWindowEvents(event.sender)
@@ -2513,6 +2512,11 @@ export function registerIpcHandlers({
     const valid = unsavedGuardNames(names)
     if (valid) quit.setUnsavedGuards(event.sender, valid)
     else log.warn('Rejected "app:set-unsaved-guards" with malformed names')
+  })
+
+  on('app:set-pending-flush', (event, pending) => {
+    if (typeof pending === 'boolean') quit.setPendingFlush(event.sender, pending)
+    else log.warn('Rejected "app:set-pending-flush" with invalid pending flag')
   })
 
   on('app:page-visibility', (event, hidden) => {
@@ -2604,6 +2608,7 @@ export function registerIpcHandlers({
     const ms = Math.round(process.uptime() * 1000)
     if (launchToInteractiveMs === null) {
       launchToInteractiveMs = ms
+      markStartupStage('firstInteractive')
       log.info(`perf:interactive ${ms} ms after launch`)
     } else {
       log.info(`perf:interactive again (a reload) at ${ms} ms`)

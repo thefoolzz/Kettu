@@ -65,6 +65,7 @@ import {
   MAX_LIMIT_AUTO_SWITCHES,
   modelLabelOf,
   modeValueOf,
+  preSendSwitchOptions,
   routableAccounts,
   spacedName,
   toSelectedBackup,
@@ -72,7 +73,7 @@ import {
   type CreateSwitch,
 } from './at-limit-helpers'
 
-export { atLimitSettingsChanged, type AtLimitHost, type CreateSwitch }
+export { atLimitSettingsChanged, preSendSwitchOptions, type AtLimitHost, type CreateSwitch }
 
 export class AtLimitController {
   /** Active timers scheduled to carry sessions on once a quota resets, keyed by session id. */
@@ -751,7 +752,7 @@ export class AtLimitController {
         throw new HostError('busy', 'pre-send auto-switch preconditions no longer met')
       }
       if (live.record.rewound) {
-        await this.host.applyRewind(live)
+        await this.host.applyRewind(live, { skipDanglingProvider: true })
         if (!this.host.isHandoffOwned(live, activeHandoff.token, activeHandoff.generation)) {
           throw new HostError('busy', 'pre-send auto-switch interrupted during rewind')
         }
@@ -779,7 +780,7 @@ export class AtLimitController {
         null,
         activeHandoff,
         undefined,
-        evaluated?.target.maxRank,
+        evaluated?.target.maxRank ?? backup.maxRank,
         atLimitDetails,
       )
       if (!this.host.isHandoffOwned(live, activeHandoff.token, activeHandoff.generation)) {
@@ -955,7 +956,7 @@ export class AtLimitController {
       }
       activeHandoff = this.host.beginHandoff(live)
       if (live.record.rewound) {
-        await this.host.applyRewind(live)
+        await this.host.applyRewind(live, { skipDanglingProvider: true })
         if (!this.host.isHandoffOwned(live, activeHandoff.token, activeHandoff.generation)) {
           throw new Error('auto-switch preconditions no longer met')
         }
@@ -1170,7 +1171,7 @@ export class AtLimitController {
       handoffLive = live
       activeHandoff = this.host.beginHandoff(live)
       if (live.record.rewound) {
-        await this.host.applyRewind(live)
+        await this.host.applyRewind(live, { skipDanglingProvider: true })
         if (!this.host.isHandoffOwned(live, activeHandoff.token, activeHandoff.generation)) {
           throw new Error('delayed auto-switch preconditions no longer met')
         }

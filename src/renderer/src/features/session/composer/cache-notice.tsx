@@ -1,4 +1,5 @@
-import { memo, type ComponentProps } from 'react'
+import { memo, useState, type ComponentProps } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import {
   Alert02Icon,
   Cancel01Icon,
@@ -7,13 +8,27 @@ import {
   Timer02Icon,
   UserSwitchIcon,
 } from '@hugeicons/core-free-icons'
-import { AnimatePresence, motion } from 'motion/react'
+import { motion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 import { harnessOf, type AgentId } from '@shared/agents'
 import type { PendingProviderSwitch, ProviderDownNoticeState } from '@shared/agent-providers'
-import { CACHE_NOTICE_MIN_TOKENS, type PromptCacheDrop } from '@shared/prompt-cache'
+import {
+  CACHE_NOTICE_MIN_TOKENS,
+  cacheExpiry,
+  knownExpiry,
+  shouldShowCacheDropNotice,
+  type PromptCacheDrop,
+} from '@shared/prompt-cache'
+import type { AgentAccount } from '@shared/agent-host'
+import type { ConfigOption } from '@shared/thread'
+import { DEFAULT_SETTINGS } from '@shared/settings'
+import { useCachePhase } from '@renderer/features/prompt-cache/cache-phase'
+import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useThreadsStore } from '@renderer/stores/threads'
 import { Trans } from '@renderer/components/trans'
 import { Button } from '@renderer/components/ui/button'
+import { VisitPresence } from '@renderer/features/split/each-visit'
 import { useTokenUnit } from '@renderer/hooks/use-token-unit'
 import { tokens, usd } from '@renderer/lib/format'
 import { fadeExit, glide } from '@renderer/lib/motion'
@@ -23,6 +38,127 @@ import type { PendingSendState } from './draft-send'
 import { Notice } from './notice'
 
 export { CACHE_NOTICE_MIN_TOKENS }
+
+/** Cache notices stay out of the way of other messages above the composer. */
+export const ComposerCacheRow = memo(function ComposerCacheRow({
+  sessionId,
+  agentId,
+  isSwarmWorker,
+  activeRunning,
+  starting,
+  holdsMessage,
+  hasPendingSwitch,
+  mustSwitch,
+  activeDelegate,
+  config,
+  agentAccount,
+  blocked,
+}: {
+  sessionId: string
+  agentId: AgentId
+  isSwarmWorker: boolean
+  activeRunning: boolean
+  starting: boolean
+  holdsMessage: boolean
+  hasPendingSwitch: boolean
+  mustSwitch: boolean
+  activeDelegate: boolean
+  config: readonly ConfigOption[]
+  agentAccount: AgentAccount | null
+  /** Another notice stands over the composer, which takes precedence. */
+  blocked: boolean
+}) {
+  // The cache write the notice was closed for, so it stays closed until the next one expires.
+  const [noticeClosedFor, setNoticeClosedFor] = useState<number | null>(null)
+  const [dropClosedFor, setDropClosedFor] = useState<string | null>(null)
+  const cacheExpiryNoticeEnabled = useSettingsStore(
+    (s) =>
+      s.settings.thread.promptCacheExpiryNotice ?? DEFAULT_SETTINGS.thread.promptCacheExpiryNotice,
+  )
+  const cacheDropNoticeEnabled = useSettingsStore(
+    (s) => s.settings.thread.promptCacheDropNotice ?? DEFAULT_SETTINGS.thread.promptCacheDropNotice,
+  )
+  const canShowCacheNotices =
+    showDeveloperTools &&
+    !blocked &&
+    !isSwarmWorker &&
+    !activeRunning &&
+    !starting &&
+    !activeDelegate &&
+    !hasPendingSwitch &&
+    !mustSwitch &&
+    (cacheExpiryNoticeEnabled || cacheDropNoticeEnabled)
+  // Skip subscribing to usage/cacheDrop while running or when notices are disabled.
+  const cacheData = useThreadsStore(
+    useShallow((s) => {
+      if (!canShowCacheNotices) return null
+      const sess = s.replicas[sessionId]?.state?.session
+      if (!sess) return null
+      return {
+        usage: sess.usage,
+        cacheDrop: sess.cacheDrop ?? null,
+      }
+    }),
+  )
+  const cache = cacheData
+    ? cacheExpiry({ agentId, config: [...config], usage: cacheData.usage }, agentAccount)
+    : null
+  const timed = cache?.expiresAt != null ? cache : null
+  const cachePhase = useCachePhase(
+    canShowCacheNotices && cacheExpiryNoticeEnabled ? knownExpiry(cache) : null,
+  )
+  const reread = cacheData?.usage?.used ?? 0
+  const cacheNoticeShown =
+    canShowCacheNotices &&
+    cacheExpiryNoticeEnabled &&
+    timed !== null &&
+    cachePhase === 'expired' &&
+    holdsMessage &&
+    reread >= CACHE_NOTICE_MIN_TOKENS &&
+    noticeClosedFor !== timed.lastRequestAt
+  const cacheDrop = cacheData?.cacheDrop ?? null
+  const cacheDropKey = cacheDrop ? `${sessionId}:${cacheDrop.at}` : null
+  const cacheDropNoticeShown =
+    canShowCacheNotices &&
+    shouldShowCacheDropNotice({
+      enabled: cacheDropNoticeEnabled,
+      drop: cacheDrop,
+      cacheNoticeShown,
+      activeRunning,
+      starting,
+      pendingSwitch: hasPendingSwitch,
+      mustSwitch,
+      dismissedKey: dropClosedFor,
+      noticeKey: cacheDropKey,
+    })
+
+  if (cacheNoticeShown && timed) {
+    return (
+      <CacheNotice
+        estimate={timed.estimate}
+        used={reread}
+        onDismiss={() => setNoticeClosedFor(timed.lastRequestAt)}
+        onDisable={() => {
+          setNoticeClosedFor(timed.lastRequestAt)
+          void useSettingsStore
+            .getState()
+            .update({ thread: { promptCacheExpiryNotice: false } })
+            .catch(() => {})
+        }}
+      />
+    )
+  }
+  if (cacheDropNoticeShown && cacheDrop && cacheDropKey) {
+    return (
+      <CacheDropNotice
+        key={cacheDropKey}
+        drop={cacheDrop}
+        onDismiss={() => setDropClosedFor(cacheDropKey)}
+      />
+    )
+  }
+  return null
+})
 
 /**
  * The tray's bottom row, nearest the input, when a message is started on a prompt cache that has
@@ -567,7 +703,7 @@ export const ComposerNotices = memo(function ComposerNotices({
   onDismissSendUnsure: () => void
 }) {
   return (
-    <AnimatePresence initial={false}>
+    <VisitPresence initial={false}>
       {sharedAccount ? (
         <SharedAccountNotice key="shared-account" {...sharedAccount} />
       ) : geminiTrustPrompt && harnessOf(agentId) === 'gemini' ? (
@@ -607,6 +743,6 @@ export const ComposerNotices = memo(function ComposerNotices({
           onDismiss={onDismissSendUnsure}
         />
       ) : null}
-    </AnimatePresence>
+    </VisitPresence>
   )
 })

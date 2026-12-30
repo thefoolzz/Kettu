@@ -289,6 +289,7 @@ export function entryItems(entry: ThreadEntry, workspaceRoot?: string | null): V
     case 'thought':
       return fileItems(entry.id, markdownFiles(entry.markdown, workspaceRoot), workspaceRoot)
     case 'tool':
+      if (entry.drawingOf !== undefined) return []
       // Its pictures by their index among the call's content, then the files it names.
       return [
         ...entry.content.flatMap((content, i) =>

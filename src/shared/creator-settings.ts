@@ -19,6 +19,7 @@ export const CREATOR_PARENT: Partial<Record<SettingsSection, SettingsSection>> =
   advanced: 'general',
   layout: 'appearance',
   workflows: 'conversation',
+  bots: 'conversation',
   agents: 'roles',
   providers: 'roles',
   harnesses: 'roles',

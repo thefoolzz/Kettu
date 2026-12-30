@@ -5,8 +5,13 @@
 
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { parse as parseJsonc } from 'jsonc-parser'
+import type { AgentId, HarnessId } from '@shared/thread'
+import { getEnv } from '../find-command'
+import type { SessionProviderLaunchSpec } from './adapters'
+import type { AgentProviderManagerDeps } from './manager'
 import { errorCode, linkEntry, readEntries, unlinkIfSymlink, type SymlinkFn } from './mirrored-home'
 
 export type { SymlinkFn } from './mirrored-home'
@@ -229,4 +234,52 @@ export async function geminiProviderHome(
     mirrorRootEntries: options?.ignoreLocalEnv ? ['.env', '.agents'] : undefined,
     transformSettings: (settings) => withProviderSettings(settings, model, options),
   })
+}
+
+/** Gemini CLI on a provider runs with a home of Kettu's own, so it never writes the user's settings. */
+export async function withHarnessHome(
+  deps: Pick<AgentProviderManagerDeps, 'platform' | 'agents' | 'home' | 'harnessHomes'>,
+  agentId: AgentId,
+  harnessId: HarnessId,
+  launch: SessionProviderLaunchSpec,
+  projectTrusted?: boolean,
+): Promise<SessionProviderLaunchSpec> {
+  if (harnessId !== 'gemini') return launch
+  if (!deps.harnessHomes) {
+    throw new Error('Gemini CLI cannot use a model provider on this host')
+  }
+  const agentEnv = deps.agents.envOf(agentId)
+  const userHome =
+    getEnv(agentEnv, 'GEMINI_CLI_HOME', deps.platform)?.trim() || deps.home || os.homedir()
+  const held = projectTrusted === false
+  const safeAgentId = agentId.replace(/[^\w.~-]/g, '_')
+  const root = path.join(deps.harnessHomes, 'gemini', held ? `${safeAgentId}-held` : safeAgentId)
+  const home = await geminiProviderHome(
+    root,
+    userHome,
+    launch.env.GEMINI_MODEL,
+    held
+      ? { platform: deps.platform, ignoreLocalEnv: true, enforceFolderTrust: true }
+      : { platform: deps.platform },
+  )
+  // For trusted folders, point Gemini CLI directly at the user's real trustedFolders.json so
+  // trust updates apply immediately even on Windows where file symlinks fall back to copyFile.
+  // For untrusted (held) folders, leave GEMINI_CLI_TRUSTED_FOLDERS_PATH unset so folderConfigOff's
+  // empty trust list stays in effect.
+  const existingTrustedPath =
+    getEnv(launch.env, 'GEMINI_CLI_TRUSTED_FOLDERS_PATH', deps.platform)?.trim() ||
+    getEnv(agentEnv, 'GEMINI_CLI_TRUSTED_FOLDERS_PATH', deps.platform)?.trim()
+  const p = deps.platform === 'win32' ? path.win32 : path.posix
+  return {
+    ...launch,
+    env: {
+      ...launch.env,
+      GEMINI_CLI_HOME: home,
+      ...(held || existingTrustedPath
+        ? {}
+        : {
+            GEMINI_CLI_TRUSTED_FOLDERS_PATH: p.join(userHome, '.gemini', 'trustedFolders.json'),
+          }),
+    },
+  }
 }

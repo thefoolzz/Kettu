@@ -33,6 +33,7 @@ import { readJsonFile } from '../main/json-file'
 import { parseSettingsFile, SettingsError } from '../main/settings-schema'
 import { nodeSystemReleaseForRun } from '../main/system-name'
 import { accountLine, login, logout } from './account'
+import { formatDaemonPerfOutput } from './perf'
 import { runAgentsCli } from './agents-cli'
 import { HELP, parseCommand, PROXY_HELP, type Command } from './args'
 import { isWslLinux, runLoopbackBridge } from './bridge'
@@ -72,7 +73,7 @@ import {
 } from './key'
 import { runExternalMcpCommand, type ExternalMcpCommand } from './mcp-cli'
 import { noRecordsText, parseTime, readLogs, startLogFollow, type LogFilter } from './logs'
-import { forwardHost, pairDevice, sshTarget } from './pair'
+import { pairDevice, pairSshForward } from './pair'
 import { downloadVerifiedPackage, RESUME_CACHE_DIR_NAME } from './package-download'
 import {
   daemonPart,
@@ -88,7 +89,17 @@ import { runRequestCommand, watchRequests } from './requests'
 import { DaemonSignIn } from './sign-in'
 import { ownRelayBypassUrls, proxiedFetch, type OwnRelayBypassInput } from './proxy'
 import { runProxyCommand, type ProxyCliCommand } from './proxy-cli'
-import { controlSocketPath, DATA_ENV, dataPath, logFolderPath, logPath } from './paths'
+import {
+  controlSocketPath,
+  DATA_ENV,
+  dataPath,
+  HomeDirectoryError,
+  logFolderPath,
+  logPath,
+  safeHome,
+  safeSystemUser,
+  safeUid,
+} from './paths'
 import { terminalQuestions, type ConfirmTerminal } from './questions'
 import { devicesReport, runningReport, stoppedReport, webAdminReport } from './report'
 import { stoppedSettingsWarning } from './settings-guard'
@@ -145,11 +156,7 @@ const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 /** The login name; none where the uid has no passwd entry, as in some containers. */
 function systemUser(): string | undefined {
-  try {
-    return os.userInfo().username
-  } catch {
-    return undefined
-  }
+  return safeSystemUser()
 }
 
 /** The daemon's status, or null when it is not running. */
@@ -287,14 +294,7 @@ async function pair(
     if (stop.signal.aborted) return 130
     const own = relay.own
     const directWeb = web === true
-    const ssh =
-      directWeb && status?.state === 'listening'
-        ? {
-            port: status.port,
-            host: forwardHost(status),
-            target: sshTarget(process.env, os.userInfo().username, os.hostname()),
-          }
-        : null
+    const ssh = pairSshForward(process.env, status, directWeb, os.hostname())
     const settings = await readSettings(data)
     const shortConfig = settings.cloud.enabled
       ? shortPairingConfig(settings.proxy, ownRelayBypassUrls(settings))
@@ -977,6 +977,22 @@ async function verbose(socket: string, on: boolean): Promise<number> {
   }
 }
 
+/** `kettu perf on [--minutes N]` or `off`, toggling local-only performance sampling live. */
+async function perf(socket: string, on: boolean, minutes?: number): Promise<number> {
+  try {
+    const res = await callControl(socket, 'perf.set', {
+      on,
+      ...(minutes !== undefined ? { minutes } : {}),
+    })
+    out(formatDaemonPerfOutput(res))
+    return 0
+  } catch (error) {
+    if (error instanceof NotRunning) throw new Failure(error.message, NOT_RUNNING)
+    if (error instanceof ControlError) throw new Failure(error.message)
+    throw error
+  }
+}
+
 /** `kettu login` or `kettu logout`, which need no running daemon. */
 async function account(kind: 'login' | 'logout', data: string, noQr = false): Promise<number> {
   let base: string
@@ -1083,9 +1099,9 @@ async function run(
   >,
   recordRunOutputError?: (stream: OutputStreamName, error: unknown) => void,
 ) {
-  const home = os.homedir()
+  const home = safeHome(process.env)
   const cwd = process.cwd()
-  const uid = process.getuid?.() ?? os.userInfo().uid
+  const uid = safeUid()
   const service: ServiceDeps = {
     platform: process.platform,
     home,
@@ -1172,6 +1188,7 @@ async function run(
         if (!logOpened) throw error
         const known =
           error instanceof Failure ||
+          error instanceof HomeDirectoryError ||
           error instanceof AlreadyRunning ||
           error instanceof DataFolderError ||
           isDiskRefusal(error)
@@ -1410,6 +1427,9 @@ async function run(
     case 'verbose':
       return verbose(socket, command.on)
 
+    case 'perf':
+      return perf(socket, command.on, command.minutes)
+
     case 'restart': {
       const running = target.running !== undefined ? target.running : await statusOf(socket)
       if (running && !running.service) {
@@ -1606,9 +1626,9 @@ async function main(argv: string[]): Promise<number> {
         ...(SUPPORTED.includes(process.platform)
           ? {
               toggleDaemonCliAgents: async (enabled: boolean) => {
-                const home = os.homedir()
+                const home = safeHome(process.env)
                 const cwd = process.cwd()
-                const uid = process.getuid?.() ?? os.userInfo().uid
+                const uid = safeUid()
                 const daemonTarget = await resolveCliDaemonTarget({
                   platform: process.platform,
                   home,
@@ -1651,6 +1671,7 @@ async function main(argv: string[]): Promise<number> {
   } catch (error) {
     const known =
       error instanceof Failure ||
+      error instanceof HomeDirectoryError ||
       error instanceof ReportOutputError ||
       error instanceof AlreadyRunning ||
       error instanceof DataFolderError ||

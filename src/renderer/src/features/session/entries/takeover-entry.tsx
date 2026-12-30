@@ -44,6 +44,7 @@ import { setDraftDelegateTarget } from '../composer/delegation'
 import { useLevelName } from '../composer/level-name'
 import { ReadyAgentMarks } from '../limit-marks'
 import { AgentMenu } from '../new-session/agent-menu'
+import { useSideChat } from '@renderer/features/side-window/side-context'
 import { useEntry, useEntryAnimation, useSessionView } from '../use-thread'
 import { PANEL } from './helpers'
 import type { EntryProps } from './basic'
@@ -247,7 +248,7 @@ function AtLimitTakeover({
         </span>
       </CollapsibleTrigger>
       <p className="ks-at-limit-sw__sub">{subline}</p>
-      <CollapsibleContent className={PANEL}>
+      <CollapsibleContent className={PANEL} keepMounted={false}>
         <div className="ks-at-limit-sw__more" data-selectable="">
           <dl className="ks-at-limit-sw__dl">
             <dt>{t('takeover.atLimit.fields.time')}</dt>
@@ -358,6 +359,7 @@ export const TakeoverEntry = memo(function TakeoverEntry({ sessionId, entryId }:
       : '',
   )
   const [open, setOpen] = useState(false)
+  const inSide = useSideChat() !== null
   if (!entry) return null
   if (entry.atLimit) {
     return (
@@ -386,10 +388,14 @@ export const TakeoverEntry = memo(function TakeoverEntry({ sessionId, entryId }:
       : entry.turns > 0
         ? t('takeover.carried', { agent: name, count: entry.turns })
         : t('takeover.title', { agent: name })
-  const text =
+  const baseText =
     entry.provider === undefined
       ? took
       : `${took} \u00b7 ${entry.provider ?? t('takeover.ownSignIn')}`
+  const text =
+    inSide && entry.omitted > 0
+      ? `${baseText} \u00b7 ${t('takeover.omittedShort', { count: entry.omitted })}`
+      : baseText
   const icon = (
     <HugeiconsIcon
       icon={ArrowDataTransferHorizontalIcon}
@@ -424,7 +430,7 @@ export const TakeoverEntry = memo(function TakeoverEntry({ sessionId, entryId }:
           />
         </MarkerContent>
       </Marker>
-      <CollapsibleContent className={PANEL}>
+      <CollapsibleContent className={PANEL} keepMounted={false}>
         <div className="mt-2 rounded-xl bg-card px-3.5 py-2.5 shadow-card" data-selectable="">
           <p className="mb-1.5 text-xs text-tertiary">
             {entry.omitted > 0
