@@ -1,41 +1,29 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AiImageIcon, Cancel01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
+import { Cancel01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@renderer/components/ui/button'
-import { attachFiles, dropAttachments } from '../session/composer/attachments'
-import { writeDraft } from '../session/composer/drafts'
 import { draftAttachments } from '@renderer/stores/attachments'
-import { setViewerState } from '@renderer/stores/artifact-viewer'
 import { toast } from '@renderer/components/ui/toast'
 import { PaneIcon } from '@renderer/features/shell/panel-button'
 import type { PromptBoxState } from '@renderer/features/session/composer/use-prompt-box'
 import { defaultImageModel } from '@shared/generated-image'
-import { PICTURE_BATCH, type WrittenPictures } from '@shared/artifact-pictures'
-import type { PictureInput, PictureJob } from '@shared/picture-jobs'
-import type { SessionSummary } from '@shared/agent-host'
-import { useSessionsStore } from '@renderer/stores/sessions'
-import { openSession } from '@renderer/stores/view'
+import { PICTURE_BATCH } from '@shared/artifact-pictures'
+import type { PictureJob } from '@shared/picture-jobs'
 import type { PaneSelection } from '@renderer/stores/artifacts'
-import {
-  command,
-  requestId,
-  updateStudio,
-  usePictureJobs,
-  visitFrame,
-} from '@renderer/stores/picture-jobs'
+import { command, requestId, updateStudio, usePictureJobs } from '@renderer/stores/picture-jobs'
 import { errorMessage } from '@renderer/lib/host'
 import { estimate } from './picture-pricing'
 import { History, Menu } from './image-history'
 import { SendButton } from '../session/composer/send-button'
+
 export function useImageComposer(
   sessionId: string,
   box: PromptBoxState,
   selection: PaneSelection | null,
   enabled: boolean,
-  create?: (title: string) => Promise<SessionSummary>,
 ) {
   const { t } = useTranslation(['artifacts', 'composer'])
-  const studio = usePictureJobs(enabled ? sessionId : null, !!create)
+  const studio = usePictureJobs(enabled ? sessionId : null)
   const [saved, setSaved] = useState<{ id: string; job: PictureJob; draft: string }>()
   const [settings, setSettings] = useState<{
     id: string
@@ -50,43 +38,23 @@ export function useImageComposer(
     latest?: string
     hidden?: string
   }>()
-  const picker = useRef<HTMLInputElement>(null)
-  const staged = useRef<{ key: string; created?: SessionSummary; board: WrittenPictures } | null>(
-    null,
-  )
   const sending = useRef(false)
   const [busy, setBusy] = useState(false)
   const { models, jobs, mode } = studio
   const pictures = selection?.pictures
   const repeat = enabled && mode === 'repeat' && saved?.id === sessionId ? saved : undefined
-  const active = enabled && !!mode && (mode === 'manual' || mode === pictures?.id || !!repeat)
+  const active = enabled && (!!repeat || (!!pictures && mode === pictures.id))
   const files = box.attachments
-  const hasFiles = files.length > 0
-  const edits = repeat ? repeat.job.inputs.length : !!pictures || hasFiles
-  const fileError = () => {
-    if (
-      box.artifacts.length ||
-      box.browserAnnotations.length ||
-      box.pendingSendState ||
-      box.delegateTarget
-    )
-      return t('studio.only')
-    if (!hasFiles) return
-    if (repeat || selection) return t('studio.mixed')
-    if (files.some((item) => item.status === 'adding')) return t('composer:attachments.adding')
-    if (files.some((item) => item.status === 'failed'))
-      return t('composer:attachments.removeFailed')
-    if (files.length > PICTURE_BATCH) return t('pictures.limit', { count: PICTURE_BATCH })
-    if (
-      files.some(
-        ({ attachment }) =>
-          attachment?.type !== 'image' ||
-          !['image/png', 'image/jpeg', 'image/webp'].includes(attachment.mimeType ?? ''),
-      )
-    )
-      return t('studio.only')
-  }
-  const problem = active ? fileError() : undefined
+  const edits = repeat ? repeat.job.inputs.length > 0 : !!pictures
+  const problem =
+    box.artifacts.length ||
+    box.browserAnnotations.length ||
+    box.pendingSendState ||
+    box.delegateTarget
+      ? t('studio.only')
+      : files.length
+        ? t('studio.mixed')
+        : undefined
   const exact = repeat?.job.padded ? repeat.job.size : repeat ? undefined : pictures?.exactSize
   const available = models.filter(
     (m) =>
@@ -107,14 +75,19 @@ export function useImageComposer(
       : caps?.qualities[0]
   const count = current?.count ?? 1
   const total = count * (repeat || pictures?.output !== 'edit' ? 1 : pictures.names.length)
+  const source = repeat
+    ? { op: 'repeat' as const, job: repeat.job.job }
+    : pictures?.inputs?.length
+      ? { op: 'start' as const, inputs: pictures.inputs, combine: pictures.output === 'new' }
+      : null
   const valid =
+    !!source &&
     !problem &&
     !!model &&
     !!quality &&
     !!size &&
     caps?.sizes.includes(size) &&
-    total <= PICTURE_BATCH &&
-    !!(!selection || repeat || pictures?.inputs?.length)
+    total <= PICTURE_BATCH
   const cost = estimate(model, total)
   const label = t('studio.send', { count: total }) + ' · ' + cost
   const change = (patch: Partial<NonNullable<typeof settings>>) =>
@@ -130,57 +103,16 @@ export function useImageComposer(
     setSaved(undefined)
     updateStudio(sessionId, { mode: undefined })
   }
-  const submit = async (boardOnly: boolean) => {
+  const send = async () => {
     const prompt = text()
-    if (sending.current || !active || problem || box.disabled) return
-    if (boardOnly ? !hasFiles : !prompt.trim() || !valid) return
+    if (sending.current || !active || box.disabled || !prompt.trim() || !valid) return
     const request = requestId()
-    const unchanged = () =>
-      box.shows(box.draft) && text() === prompt && draftAttachments(box.draft) === files
     sending.current = true
     setBusy(true)
     try {
-      let created: SessionSummary | undefined
-      let inputs: PictureInput[] = pictures?.inputs ?? []
-      const title = prompt.trim().slice(0, 64)
-      if (hasFiles) {
-        const key = JSON.stringify([sessionId, ...files.map((f) => f.attachment!.id)])
-        if (staged.current?.key !== key) {
-          const { prepareLocalPictures, writeSet } = await import('./picture-actions')
-          const local = await prepareLocalPictures(files, !boardOnly)
-          if (!unchanged()) return
-          created = await create?.(title || local[0]!.name.slice(0, 64))
-          const board = await writeSet(created?.id ?? sessionId, local)
-          staged.current = { key, created, board }
-        }
-        const { board } = staged.current
-        created = staged.current.created
-        if (!unchanged()) return
-        inputs = board.frames.map((frame, index) => ({
-          source: { id: board.id, version: board.version, ...frame },
-          role: index === 0 ? 'target' : 'subject',
-        }))
-        setViewerState(board.id, {
-          pictureReferences: board.frames
-            .slice(1)
-            .map((f) => ({ key: f.frame, hash: f.hash, role: 'subject' })),
-        })
-        if (boardOnly) {
-          if (created) {
-            useSessionsStore.getState().upsert(created)
-            writeDraft(created.id, prompt)
-            box.update('')
-          }
-          dropAttachments(box.draft)
-          staged.current = null
-          updateStudio(sessionId, { mode: undefined })
-          visitFrame(created?.id ?? sessionId, inputs[0]!.source)
-          return
-        }
-      } else created = await create?.(title)
-      if (!model || !quality || !size) return
-      const base = {
-        sessionId: created?.id ?? sessionId,
+      await command({
+        ...source,
+        sessionId,
         request,
         model: model.id,
         modelVersion: model.version,
@@ -189,31 +121,14 @@ export function useImageComposer(
         size,
         count,
         prompt,
-      }
-      await command(
-        repeat
-          ? { ...base, op: 'repeat', job: repeat.job.job }
-          : {
-              ...base,
-              op: 'start',
-              inputs,
-              combine: pictures?.output === 'new',
-            },
-      )
-      const current = unchanged()
-      if (current) {
-        if (hasFiles) dropAttachments(box.draft)
+      })
+      if (box.shows(box.draft) && text() === prompt && draftAttachments(box.draft) === files) {
         box.update(repeat?.draft ?? '')
       }
-      staged.current = null
       setSaved(undefined)
       setHistory({ id: sessionId })
       setSettings(undefined)
-      updateStudio(base.sessionId, { follow: request, mode: undefined, review: undefined })
-      if (created) {
-        useSessionsStore.getState().upsert(created)
-        if (current) openSession(created.id, created.projectPath, { created: true })
-      }
+      updateStudio(sessionId, { follow: request, mode: undefined, review: undefined })
     } catch (e) {
       toast(errorMessage(e))
     } finally {
@@ -221,8 +136,6 @@ export function useImageComposer(
       sending.current = false
     }
   }
-  const localOnly = !models.length && !selection && !repeat
-  const send = () => submit(localOnly)
   const reuse = (job: PictureJob) => {
     if (!models.some((m) => m.id === job.model && m.version === job.modelVersion)) {
       toast(t('studio.sizeError'))
@@ -242,29 +155,6 @@ export function useImageComposer(
     jobs.find((j) => j.request === latest?.request && !!j.linked) ??
     jobs.find((j) => j.request === latest?.request && j.state === 'done') ??
     latest
-  const toggleLabel = t(localOnly ? 'studio.open' : 'studio.generate')
-  const toggle =
-    enabled && (localOnly || models.length || jobs.length) ? (
-      <Button
-        variant="quiet"
-        size="icon-sm"
-        aria-label={toggleLabel}
-        title={toggleLabel}
-        aria-pressed={active}
-        onClick={() => {
-          if (active) {
-            exit()
-            return
-          }
-          setHistory({ id: sessionId })
-          if (localOnly || available.length) updateStudio(sessionId, { mode: 'manual' })
-          else toast(t('studio.sizeError'))
-          box.focus()
-        }}
-      >
-        <PaneIcon icon={AiImageIcon} />
-      </Button>
-    ) : null
   const displaySize = (value: string) =>
     value === 'auto' ? t('studio.auto') : value.replace('x', ' × ')
   const above =
@@ -290,46 +180,8 @@ export function useImageComposer(
             <span className="font-medium">
               {repeat
                 ? t('studio.reuse') + (repeat.job.target ? ' · v' + repeat.job.target.version : '')
-                : t(localOnly ? 'studio.local' : edits ? 'pictures.change' : 'studio.generate')}
+                : t('pictures.change')}
             </span>
-            {!selection && !repeat && (
-              <>
-                <input
-                  hidden
-                  type="file"
-                  multiple
-                  accept="image/jpeg,image/png,image/webp"
-                  ref={picker}
-                  onChange={(event) => {
-                    const selected = Array.from(event.currentTarget.files ?? [])
-                    event.currentTarget.value = ''
-                    if (selected.length)
-                      void attachFiles(box.draft, selected, box.hostId).then(
-                        box.limitError,
-                        (e: unknown) => toast(errorMessage(e)),
-                      )
-                  }}
-                />
-                <Button
-                  size="xs"
-                  variant="quiet"
-                  disabled={busy || box.full || box.disabled || box.attachmentsDisabled}
-                  onClick={() => picker.current?.click()}
-                >
-                  {t('pictures.addPictures')}
-                </Button>
-                {hasFiles && !problem && (
-                  <Button
-                    size="xs"
-                    variant="quiet"
-                    disabled={busy || box.disabled}
-                    onClick={() => void submit(true)}
-                  >
-                    {t('studio.open')}
-                  </Button>
-                )}
-              </>
-            )}
             {model && caps && (
               <>
                 <Menu
@@ -372,14 +224,7 @@ export function useImageComposer(
               </>
             )}
             <span className="ml-auto tabular-nums">
-              {problem ??
-                (localOnly
-                  ? t('studio.offline')
-                  : valid
-                    ? total === count
-                      ? cost
-                      : label
-                    : t('studio.sizeError'))}
+              {problem ?? (valid ? (total === count ? cost : label) : t('studio.sizeError'))}
             </span>
             <Button
               variant="quiet"
@@ -393,26 +238,19 @@ export function useImageComposer(
             </Button>
           </div>
         )}
-        {active && files.length > 1 && !problem && (
-          <span className="px-1 text-meta text-secondary">{t('studio.references')}</span>
-        )}
       </div>
     ) : null
   const control = (holds: boolean) => (
     <SendButton
-      label={localOnly ? t('studio.open') : label}
-      disabled={busy || box.disabled || (localOnly ? !hasFiles || !!problem : !holds || !valid)}
+      label={label}
+      disabled={busy || box.disabled || !holds || !valid}
       busy={busy}
       onClick={() => void send()}
     />
   )
   const placeholder =
     active && !pictures
-      ? localOnly
-        ? t('studio.localPrompt')
-        : edits
-          ? t('composer:prompt.placeholder.picture')
-          : t('studio.prompt')
+      ? t(edits ? 'composer:prompt.placeholder.picture' : 'studio.prompt')
       : undefined
-  return { active, send, toggle, above, control, placeholder }
+  return { active, send, above, control, placeholder }
 }

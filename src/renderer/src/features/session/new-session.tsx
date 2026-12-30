@@ -253,7 +253,6 @@ import {
 } from './new-session/greeting'
 import { pickupSessions } from './new-session/picker'
 import { PickupStatus } from './new-session/pickup-status'
-import { useImageComposer } from '../pictures/image-composer'
 import { RecentArtifacts } from './new-session/recent-artifacts'
 import { AgentGuide } from './new-session/agent-guide'
 import { FailedAgentsLine } from './new-session/failed-agents-line'
@@ -1355,31 +1354,7 @@ function DraftComposer({
   })()
   const rawMode = config?.find((o): o is SelectOption => o.category === 'mode' && isSelect(o))
 
-  const image = useImageComposer(
-    'new:' + draftKey,
-    box,
-    null,
-    !!agentId &&
-      !isWeb &&
-      hostId === null &&
-      !parent &&
-      !inBotMode &&
-      !workflowMode &&
-      !folderMissing &&
-      !whereExisting &&
-      !whereWorktree,
-    (title) =>
-      host('sessions.create', {
-        agentId: agentId!,
-        projectPath: projectPath ?? scratchFolder,
-        ...(projectOwner && { projectOwner }),
-        ...(role && { role: role.ref }),
-        provider: providerArg,
-        title,
-      }),
-  )
   const send = async ({ accountChecked = false } = {}) => {
-    if (image.active) return image.send()
     if (inBotMode && selectedBot) {
       if (!canSend(box.source.text) || sending.current) return
       sending.current = true
@@ -2045,10 +2020,6 @@ function DraftComposer({
     const sends = sendKey === 'enter' ? !event.shiftKey : isMod(event)
     if (!sends) return
     event.preventDefault()
-    if (image.active) {
-      if (!event.repeat) void image.send()
-      return
-    }
     if (canSend(box.source.text)) void send()
     else if (holdsMessage(box.source.text)) blockedEnter.enter()
   }
@@ -2165,7 +2136,6 @@ function DraftComposer({
             <SharedAccountNotice key="shared-account" {...sharedAccount.notice} />
           )}
         </AnimatePresence>
-        {image.above}
         <ChatComposer
           top={
             <>
@@ -2215,7 +2185,7 @@ function DraftComposer({
                     : selectedBot.paused
                       ? tb('state.pausedComposer', { name: selectedBot.name })
                       : tb('chats.placeholderNew')
-                  : !image.active && reached && (reached.resetsAt || reached.extraUsage)
+                  : reached && (reached.resetsAt || reached.extraUsage)
                     ? tc(
                         reached.extraUsage
                           ? 'prompt.placeholder.limitExtraUsage'
@@ -2231,7 +2201,7 @@ function DraftComposer({
                               name:
                                 aiDraft?.workflow.name ?? (workflow ? workflowName(workflow) : ''),
                             })
-                      : (image.placeholder ?? t('newSession.describeTask'))
+                      : t('newSession.describeTask')
               }
               label={
                 inBotMode
@@ -2262,7 +2232,6 @@ function DraftComposer({
           models={[]}
           extra={
             <>
-              {image.toggle}
               <ComposerSlot box={box} />
               <PromptStashControl
                 scopeKey={stash.scopeKey}
@@ -2325,11 +2294,7 @@ function DraftComposer({
           voice={false}
           tools={toolsTheme && ((controls) => <ThemedTools of={toolsTheme} controls={controls} />)}
           send={
-            image.active ? (
-              <BoxReads box={box} read={(text) => !!text.trim()}>
-                {image.control}
-              </BoxReads>
-            ) : workflowMode ? (
+            workflowMode ? (
               <div className="inline-flex items-center gap-2">
                 <Tooltip>
                   <TooltipTrigger render={<span className="kettu-send-wrap" />}>

@@ -1,5 +1,3 @@
-import { IMAGE_EDIT_BYTES } from '@shared/generated-image'
-import type { DraftAttachment } from '@renderer/stores/attachments'
 import { enablePictures, updateStudio } from '@renderer/stores/picture-jobs'
 import type { PictureInput } from '@shared/picture-jobs'
 import { PICTURE_BATCH, type CanvasPicture } from '@shared/artifact-pictures'
@@ -60,44 +58,20 @@ export async function prepareSet(files: readonly File[]): Promise<CanvasPicture[
   return pictures
 }
 
-export async function prepareLocalPictures(items: DraftAttachment[], forModel: boolean) {
-  const files: File[] = []
-  for (const { attachment, name, original, scaled } of items) {
-    if (!attachment || (scaled && !original)) throw new Error(i18n.t('artifacts:studio.reselect'))
-    files.push(
-      original
-        ? new File([original], name, { type: original.type })
-        : await pictureFile({
-            source: { kind: 'attachment', attachment },
-            sessionId: null,
-            projectPath: null,
-            name,
-          }),
-    )
-  }
-  const pictures = await prepareSet(files)
-  if (forModel && pictures.reduce((total, p) => total + p.png.byteLength, 0) > IMAGE_EDIT_BYTES)
-    throw new Error(i18n.t('artifacts:studio.inputLimit'))
-  return pictures
-}
-
 export async function createSet(sessionId: string, items: ViewerItem[]) {
   const session = useSessionsStore.getState().byId[sessionId]
   if (!session) throw new Error(i18n.t('session:media.pictureGone'))
   const files: File[] = []
   for (const item of items)
     files.push(await readItem({ sessionId, projectPath: session.projectPath }, item))
-  const { id } = await writeSet(sessionId, await prepareSet(files))
-  openSessionWithArtifact(sessionId, session.projectPath, id)
-  return id
-}
-
-export function writeSet(sessionId: string, pictures: CanvasPicture[]) {
+  const pictures = await prepareSet(files)
   const title =
     pictures.length === 1
       ? pictures[0]!.name
       : i18n.t('artifacts:pictures.set', { name: pictures[0]!.name.slice(0, 64) })
-  return createPictureBoard(sessionId, title, pictures)
+  const { id } = await createPictureBoard(sessionId, title, pictures)
+  openSessionWithArtifact(sessionId, session.projectPath, id)
+  return id
 }
 
 function annotationPlan(drawing: Drawing) {

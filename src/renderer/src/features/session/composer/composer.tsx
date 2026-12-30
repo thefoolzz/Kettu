@@ -3437,7 +3437,6 @@ function ComposerInner({
         extra={
           !side && (
             <>
-              {image.toggle}
               <ComposerSlot box={box} />
               {!starting && (
                 <PromptStashControl

@@ -75,17 +75,12 @@ export function clearPictureJobs(id?: string) {
   useStudio.setState({}, true)
   for (const watcher of watchers.values()) void watcher.refresh()
 }
-function watch(id: string, catalog: boolean) {
+function watch(id: string) {
   let watcher = watchers.get(id)
   if (!watcher) {
     const refresh = async () => {
       try {
-        if (catalog) {
-          const { tracker, revision } = beginRequest(id)
-          const status = await host('artifacts.pictureJobs', { op: 'catalog' })
-          if (tracker === revisions.get(id) && tracker.current === revision)
-            updateStudio(id, status)
-        } else await command({ op: 'list', sessionId: id })
+        await command({ op: 'list', sessionId: id })
       } catch {
         return
       }
@@ -117,13 +112,12 @@ function watch(id: string, catalog: boolean) {
       cleanups.get(id)?.()
       cleanups.delete(id)
       watchers.delete(id)
-      if (catalog) clearPictureJobs(id)
     }
   }
 }
 const cleanups = new Map<string, () => void>()
-export function usePictureJobs(id: string | null, catalog = false) {
-  useEffect(() => (id ? watch(id, catalog) : undefined), [id, catalog])
+export function usePictureJobs(id: string | null) {
+  useEffect(() => (id ? watch(id) : undefined), [id])
   return useStudio((s) => (id ? (s[id] ?? empty) : empty))
 }
 export function requestId() {

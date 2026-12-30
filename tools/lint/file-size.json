@@ -74,7 +74,7 @@
   "src/renderer/src/features/session/composer/composer.tsx": 3650,
   "src/renderer/src/features/session/composer/prompt-box.tsx": 3000,
   "src/renderer/src/features/session/entries/suggestion-card.tsx": 2250,
-  "src/renderer/src/features/session/new-session.tsx": 2950,
+  "src/renderer/src/features/session/new-session.tsx": 2900,
   "src/renderer/src/features/session/new-session/agent-menu.tsx": 2150,
   "src/renderer/src/features/session/new-session/worktree-menu.tsx": 2150,
   "src/renderer/src/features/session/thread.tsx": 2400,
