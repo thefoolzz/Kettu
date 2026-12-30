@@ -15,7 +15,7 @@ import { DiagramSheet } from '../diagram-sheet'
 import { DocumentSheet } from '../document-sheet'
 import { WorkbookSheet } from '../workbook-sheet'
 import { WriterBadge } from '../row-marks'
-import { Waiting } from '../page-frame'
+import { Waiting } from '../viewer-states'
 import { PageSheet } from '../page-sheet'
 import { useOpenArtifactLink, useOpenDiagram } from '../use-open-diagram'
 import { noteAuthor } from '../use-present-agents'
@@ -106,7 +106,19 @@ export function ViewerSurface({
       </ViewerEmpty>
     )
   }
-  if (!url || !shown) {
+  // A stored canvas arrives before the editable document. Keep the same cover until the
+  // editor can lay out the right page and restore its camera.
+  const waitingForCanvas = !!shown?.doc && !doc
+  if (waitingForCanvas && (shownCanvas.failed || shownCanvas.version !== null)) {
+    return (
+      <ViewerEmpty danger title={t('viewer.failed.canvas')} text={t('viewer.error.failed')}>
+        <Button size="sm" onClick={shownCanvas.reload}>
+          {t('viewer.retry')}
+        </Button>
+      </ViewerEmpty>
+    )
+  }
+  if (!url || !shown || waitingForCanvas) {
     return (
       <Waiting
         since={since}

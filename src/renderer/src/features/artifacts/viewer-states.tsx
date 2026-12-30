@@ -2,11 +2,14 @@
 // whole artifact failing, and the marks of an agent writing it. The shell never waits for them.
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { Alert02Icon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { Button } from '@renderer/components/affect/button'
 import { useDark } from '@renderer/hooks/use-dark'
+import { fadeExit } from '@renderer/lib/motion'
+import { usePrefersReducedMotion } from '@renderer/stores/settings'
 import { useArtifactsStore } from '@renderer/stores/artifacts'
 import { artifactKind, type ArtifactKind } from './model'
 import { KindSketch } from './sketch'
@@ -15,19 +18,20 @@ import { usePartThumbnails } from './artifact-host'
 import './artifact-card.css'
 import './viewer-states.css'
 
-/** A wait shorter than this shows nothing, so a quick load does not flash. */
+/** A short wait can reuse a picture, but should never flash a loading indicator. */
 const WAIT_SHOWN_AFTER_MS = 200
 
 /** Whether the wait that began at `since` has lasted long enough to show. */
-function useWaitShown(since: number): boolean {
+function useWaitShown(since: number, ready: boolean): boolean {
   const [shown, setShown] = useState(false)
   useEffect(() => {
+    if (ready) return
     const timer = setTimeout(
       () => setShown(true),
       Math.max(0, since + WAIT_SHOWN_AFTER_MS - performance.now()),
     )
     return () => clearTimeout(timer)
-  }, [since])
+  }, [since, ready])
   return shown
 }
 
@@ -39,51 +43,93 @@ export function LightBand() {
 /**
  * The content's place while it loads: the card's picture of the artifact, enlarged and soft, with
  * the band of light crossing it. `sheet` fills its place, as a page or a document does; `card`
- * lies in the middle of the ground, as a canvas or a deck does. Nothing within the first 0.2 s.
+ * lies in the middle of the ground, as a canvas or a deck does.
  */
-export function OpeningCover({
-  id,
+export function Waiting({
+  ready = false,
+  slide,
+  id = null,
+  version,
   since,
-  look,
+  look = 'sheet',
 }: {
-  id: string | null
+  ready?: boolean
+  slide?: number
+  id?: string | null
+  version?: number
   since: number
-  look: 'sheet' | 'card'
+  look?: 'sheet' | 'card'
 }) {
   const { t } = useTranslation('artifacts')
-  const shown = useWaitShown(since)
-  if (!shown) return null
+  const shown = useWaitShown(since, ready)
+  if (!shown && (!id || version === undefined)) return null
   return (
-    <div role="status" aria-label={t('viewer.loading')} className="k-vs-cover" data-look={look}>
+    <LoadingLayer ready={ready} label={shown ? t('viewer.loading') : undefined} look={look}>
       <span className="k-vs-cover__in">
-        {id ? <CoverPicture id={id} /> : <span className="k-vs-cover__blank" />}
-        <LightBand />
+        {id && <CoverPicture id={id} version={version} slide={slide} />}
+        {shown && <LightBand />}
       </span>
-    </div>
+    </LoadingLayer>
   )
 }
 
-function CoverPicture({ id }: { id: string }) {
+/** Stay over the live frame as it fades in. A late load must not expose a blank sheet in between. */
+export function LoadingLayer({
+  ready,
+  label,
+  look,
+  children,
+}: {
+  ready: boolean
+  label?: string
+  look?: 'sheet' | 'card'
+  children: ReactNode
+}) {
+  const reduce = usePrefersReducedMotion()
+  return (
+    <AnimatePresence>
+      {!ready && (
+        <motion.span
+          key="loading"
+          role={label ? 'status' : undefined}
+          aria-label={label}
+          aria-hidden={!label || undefined}
+          className={look ? 'k-vs-cover' : 'k-ce-page__wait'}
+          data-look={look}
+          initial={false}
+          exit={reduce ? undefined : fadeExit}
+        >
+          {children}
+        </motion.span>
+      )}
+    </AnimatePresence>
+  )
+}
+
+function CoverPicture({ id, version, slide }: { id: string; version?: number; slide?: number }) {
   const summary = useArtifactsStore((s) => s.list?.find((a) => a.id === id) ?? null)
   const kind = summary ? artifactKind(summary) : null
   const parts = usePartThumbnails(id)
+  const target = version ?? summary?.version ?? 0
+  // Listen for previews already in memory or in flight. A slow open should not start another
+  // offscreen copy of the same page.
   const thumbnail = useThumbnail(
     {
       id,
-      version: summary?.version ?? 0,
+      version: target,
       pages: summary?.pages ?? 0,
       canvas: summary?.canvas ?? false,
     },
-    summary !== null,
+    false,
   )
   // A document's sheet follows the theme, so in the dark one its cover does too.
   const darkDoc =
     useDark() && (kind === 'document' || kind === 'article') && parts && summary !== null
-  const dark = usePartThumbnail(id, summary?.version ?? 0, { theme: 'dark' }, darkDoc)
-  if (darkDoc && dark.state === 'ready') {
-    return <img className="k-vs-cover__pic" src={dark.src} alt="" draggable={false} />
+  const part = usePartThumbnail(id, target, slide ? { slide } : { theme: 'dark' }, false)
+  if ((slide || darkDoc) && part.state === 'ready') {
+    return <img className="k-vs-cover__pic" src={part.src} alt="" draggable={false} />
   }
-  if (thumbnail.state === 'ready') {
+  if (thumbnail.state === 'ready' && (!slide || slide === 1)) {
     return <img className="k-vs-cover__pic" src={thumbnail.src} alt="" draggable={false} />
   }
   if (kind && thumbnail.state === 'failed') {
@@ -93,7 +139,7 @@ function CoverPicture({ id }: { id: string }) {
       </span>
     )
   }
-  return <span className="k-vs-cover__blank" />
+  return null
 }
 
 /** A navigator's rows while its content loads. */

@@ -22,12 +22,12 @@ import { ListCard, type ContentsRow } from './contents-parts'
 import type { ArtifactEditor } from './editor'
 import { errorCount, errorPlace } from './page-error-handoff'
 import { clearPageErrors, usePageErrors } from './page-errors'
-import { PageFrame, Waiting } from './page-frame'
+import { PageFrame } from './page-frame'
 import { copyPageErrors, pageWidthIcon, pageWidthItems, pageWidthLabel } from './page-sheet-helpers'
 import { framePageUrl, type ShownVersion } from './use-artifact'
 import { DockButton, DockMenu, ViewerDock, ViewerZoom, type DockAsk } from './viewer-dock'
 import { useShell } from './viewer-shell-context'
-import { WriterTag } from './viewer-states'
+import { Waiting, WriterTag } from './viewer-states'
 import { useFollowScroll, type AgentFollow } from './agent-follow-model'
 import './page-sheet.css'
 
@@ -135,6 +135,7 @@ export function PageSheet({
   useLayoutEffect(() => {
     const el = root.current
     if (!el) return
+    setRoom(el.clientWidth)
     const resizeDefer = createShellResizeDeferrer(el, () => {
       setRoom(Math.round(el.clientWidth))
     })
@@ -262,7 +263,9 @@ export function PageSheet({
                 />
               </div>
             )}
-            {!stopped && !ready && <Waiting since={since} id={id} />}
+            {!stopped && (
+              <Waiting ready={ready} since={since} id={loads ? null : id} version={shown.version} />
+            )}
           </div>
         )}
         {room > 0 && writer && (

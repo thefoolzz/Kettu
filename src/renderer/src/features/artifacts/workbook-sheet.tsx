@@ -58,7 +58,7 @@ import { commentPinState, matchingOpenThread, threadNumbers } from './comment-th
 import { ListCard, type ContentsRow } from './contents-parts'
 import { FrameLink } from './frame-link'
 import { useModeKeys } from './mode-keys'
-import { Waiting } from './page-frame'
+import { Waiting } from './viewer-states'
 import { copyFromSheet } from './sheet-copy'
 import { sheetSave } from './sheet-save'
 import { useSheetUnsaved } from './unsaved'
@@ -917,7 +917,7 @@ export function WorkbookSheet({
                 </>
               )
             })()}
-          {!loaded && <Waiting since={since} id={id} look="sheet" />}
+          <Waiting ready={loaded} since={since} id={id} version={version} />
         </div>
         <div className="awb-tabs" role="tablist" aria-label={t('sheet.tabs')}>
           {editing && (

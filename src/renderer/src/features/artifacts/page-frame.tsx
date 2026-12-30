@@ -19,7 +19,7 @@ import { PickLayer } from './canvas-view'
 import { useCommentSurface } from './comment-surface-context'
 import { useEditorFrame, useEditorState, type ArtifactEditor } from './editor'
 import { FrameLink } from './frame-link'
-import { OpeningCover } from './viewer-states'
+import { Waiting } from './viewer-states'
 
 /** The page shows once it has loaded, or after this long when a CDN never answers. */
 const SHOW_BY_MS = 3_000
@@ -358,7 +358,7 @@ export function PageFrame({
           }
         />
       )}
-      {!loaded && cover !== false && <Waiting since={since} id={cover ?? null} />}
+      {cover !== false && <Waiting ready={loaded} since={since} id={cover ?? null} />}
       {blocked && blockedHost && (
         <div role="status" className="k-av-blocked">
           <span className="k-av-blocked__text">
@@ -391,22 +391,6 @@ export function PageFrame({
       )}
     </div>
   )
-}
-
-/**
- * The content's wait, from `since`, so opening and loading show one wait: the artifact's picture,
- * soft, with a band of light crossing it, once the wait passes 0.2 s.
- */
-export function Waiting({
-  since,
-  id = null,
-  look = 'sheet',
-}: {
-  since: number
-  id?: string | null
-  look?: 'sheet' | 'card'
-}) {
-  return <OpeningCover id={id} since={since} look={look} />
 }
 
 /** A host cut from its start when it does not fit, since its end names the site. */

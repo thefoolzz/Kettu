@@ -1150,24 +1150,21 @@
   min-width: 6px;
   background: var(--ink, var(--shell-ink));
 }
-/* A canvas's frames side by side on its dot ground, which is light in either theme. */
+/* Use the editor's ground while the individual frames arrive. */
 .k-tile-frames {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 3.2%;
-  background-color: color-mix(in oklab, var(--canvas-ink) 4%, var(--canvas));
-  background-image: radial-gradient(
-    color-mix(in oklab, var(--canvas-ink) 13%, transparent) 0.8px,
-    transparent 0.8px
-  );
+  background-color: var(--canvas-stage);
+  background-image: radial-gradient(var(--canvas-dot) 0.8px, transparent 0.8px);
   background-size: 9px 9px;
 }
 .k-tile-frames__frame {
   flex: none;
   overflow: hidden;
   border-radius: calc(var(--radius) * 0.5);
-  background: var(--canvas);
+  background: var(--bg-subtle);
   box-shadow:
     0 0 0 0.5px color-mix(in oklab, var(--canvas-ink) 12%, transparent),
     0 3px 8px -3px color-mix(in oklab, var(--canvas-ink) 18%, transparent);

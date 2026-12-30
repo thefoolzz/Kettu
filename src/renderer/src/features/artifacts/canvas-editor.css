@@ -62,6 +62,7 @@
 /* A live frame still loading: the idle ground with the band crossing it. */
 .k-ce-page__wait {
   position: absolute;
+  pointer-events: none;
   inset: 0;
   background: var(--bg-subtle);
 }

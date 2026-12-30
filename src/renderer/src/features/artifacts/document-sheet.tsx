@@ -99,7 +99,7 @@ import { useModeKeys } from './mode-keys'
 import { OutlineCard } from './outline-card'
 import type { PlaceAsk, SheetWalk } from './change-walk'
 import type { SheetAgent } from './page-sheet'
-import { Waiting } from './page-frame'
+import { Waiting } from './viewer-states'
 import { sheetSave } from './sheet-save'
 import { useSheetUnsaved } from './unsaved'
 import { CLIENT } from './viewer-edits'
@@ -1605,7 +1605,7 @@ export function DocumentSheet({
                 )
               })()}
           </div>
-          {!loaded && <Waiting since={since} id={id} />}
+          <Waiting ready={loaded} since={since} id={id} version={version} />
         </div>
       )}
       {room > 0 && selection && mode !== 'comment' && (

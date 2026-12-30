@@ -91,7 +91,6 @@ import { RowMarks } from './row-marks'
 import { FrameLink } from './frame-link'
 import { useModeKeys } from './mode-keys'
 import { isEditable } from './keys'
-import { Waiting } from './page-frame'
 import type { SheetAgent } from './page-sheet'
 import { SlidesCard, SlideThumb, type RailEditing } from './slides-card'
 import { DiagramPicker } from './diagram-picker'
@@ -109,7 +108,7 @@ import {
 import { ViewerSlot } from './viewer-shell'
 import { useBarSave, useShell } from './viewer-shell-context'
 import { useCardGlide } from './card-room'
-import { WriterTag } from './viewer-states'
+import { Waiting, WriterTag } from './viewer-states'
 import './document-sheet.css'
 import './deck-sheet.css'
 
@@ -1399,7 +1398,14 @@ export function DeckSheet({
             onAsk={onAsk ? (n) => onAsk(anchorOf(n, null)) : null}
           />
         )}
-        {!(loaded && deck) && <Waiting since={since} id={id} look="card" />}
+        <Waiting
+          ready={loaded && ready}
+          since={since}
+          id={id}
+          version={version}
+          look="card"
+          slide={current}
+        />
         <input
           ref={picker}
           type="file"

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { lazyPart } from '@renderer/components/lazy-part'
 import { PartBoundary } from '@renderer/components/part-boundary'
+import { ArtifactLoading } from '@renderer/features/artifacts/artifact-loading'
+import { ArtifactsPage, ArtifactViewer } from '@renderer/features/artifacts/lazy'
 import { ErrorBoundary } from '@renderer/components/ui/error-boundary'
 import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
 import { LaunchState } from '@renderer/features/shell/launch-state'
@@ -47,8 +49,6 @@ const RoutinesPage = lazyPart(() => import('@renderer/features/routines/routines
 const RoutinePage = lazyPart(() => import('@renderer/features/routines/routine-page'))
 const BotWorkbench = lazyPart(() => import('@renderer/features/bots/bot-workbench'))
 const NewBotPage = lazyPart(() => import('@renderer/features/bots/new-bot-page'))
-const ArtifactsPage = lazyPart(() => import('@renderer/features/artifacts/artifacts-page'))
-const ArtifactViewer = lazyPart(() => import('@renderer/features/artifacts/artifact-viewer'))
 const MarketplacePage = lazyPart(() => import('@renderer/features/marketplace/marketplace-page'))
 const TaskPage = lazyPart(() => import('@renderer/features/tasks/task-page'))
 const WorkflowEditorPage = lazyPart(() => import('@renderer/features/workflows/workflow-editor'))
@@ -357,7 +357,7 @@ function MainAreaContent() {
   if (main.kind === 'artifacts') {
     return (
       <PageSheet>
-        <PartBoundary>
+        <PartBoundary fallback={<ArtifactLoading library />}>
           <ArtifactsPage deleted={main.deleted === true} />
         </PartBoundary>
       </PageSheet>
@@ -366,7 +366,7 @@ function MainAreaContent() {
   if (main.kind === 'artifact') {
     return (
       <PageSheet>
-        <PartBoundary>
+        <PartBoundary fallback={<ArtifactLoading />}>
           <ArtifactViewer key={main.id} where="main" id={main.id} history={main.history === true} />
         </PartBoundary>
       </PageSheet>

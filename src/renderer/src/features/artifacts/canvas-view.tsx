@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { CenterFocusIcon, Download04Icon, PlayIcon } from '@hugeicons/core-free-icons'
@@ -45,7 +46,7 @@ import {
 import { exceededMarqueeThreshold, normalizeMarqueeRect } from './marquee-drag'
 import { framePageUrl } from './use-artifact'
 import { BarButton } from './viewer-parts'
-import { LightBand } from './viewer-states'
+import { LightBand, LoadingLayer } from './viewer-states'
 
 /** How long a page may load before the next one starts anyway. */
 const SETTLE_WAIT_MS = 3000
@@ -735,6 +736,7 @@ export const CanvasView = memo(function CanvasView({
 export function CanvasFrame({
   src,
   title,
+  preview,
   width,
   height,
   editor,
@@ -745,6 +747,8 @@ export function CanvasFrame({
 }: {
   src: string
   title: string
+  /** Reuse the card's cached picture without competing with the live page for a render. */
+  preview?: ReactNode
   width: number
   height: number
   editor: ArtifactEditor | undefined
@@ -767,11 +771,10 @@ export function CanvasFrame({
   }, [frame, registerEditor])
   return (
     <>
-      {!loaded && (
-        <span aria-hidden className="k-ce-page__wait">
-          <LightBand />
-        </span>
-      )}
+      <LoadingLayer ready={loaded}>
+        {preview}
+        <LightBand />
+      </LoadingLayer>
       <ArtifactIframe
         iframeRef={(el) => {
           register(el)

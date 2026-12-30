@@ -20,6 +20,8 @@ import {
 } from 'react-resizable-panels'
 import { lazyPart } from '@renderer/components/lazy-part'
 import { PartBoundary } from '@renderer/components/part-boundary'
+import { ArtifactLoading } from '@renderer/features/artifacts/artifact-loading'
+import { ArtifactViewer } from '@renderer/features/artifacts/lazy'
 import { onAppEvent } from '@renderer/app/events'
 import {
   ResizableHandle,
@@ -109,7 +111,6 @@ const PreviewFloatingChat = lazyPart(() =>
     default: module.PreviewFloatingChat,
   })),
 )
-const ArtifactViewer = lazyPart(() => import('@renderer/features/artifacts/artifact-viewer'))
 const DevicesPane = lazyPart(() => import('@renderer/features/devices/devices-pane'))
 const ComputerPane = lazyPart(() => import('@renderer/features/computer/computer-pane'))
 const RequestsPane = lazyPart(() => import('@renderer/features/requests/requests-pane'))
@@ -930,7 +931,15 @@ export function SidePanelArea({
                         <UnavailablePane kind="terminal" reason="noProject" />
                       )
                     ) : (
-                      <PartBoundary fallback={<div className="min-h-0 flex-1" />}>
+                      <PartBoundary
+                        fallback={
+                          held === 'artifact' ? (
+                            <ArtifactLoading />
+                          ) : (
+                            <div className="min-h-0 flex-1" />
+                          )
+                        }
+                      >
                         {held === 'files' || held === 'file' ? (
                           renderProjectPath ? (
                             <FilesPanel projectPath={renderProjectPath} panel={renderPanel} />

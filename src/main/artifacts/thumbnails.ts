@@ -44,6 +44,7 @@ const PAGE_LOAD_WAIT_MS = 1_000
 const MAX_LOAD_WAIT_MS = 30_000
 /** The wait after a load, before the capture. */
 const SETTLE_MS = 400
+type ThumbnailSource = 'frame' | 'viewer'
 /**
  * How long a viewer that draws after its load, a workbook's grid, may take to say it is drawn
  * before the capture takes what it painted by then.
@@ -390,10 +391,12 @@ export class Thumbnails {
       drawsLate(found) ||
       embedded !== '' ||
       (plan.kind === 'viewer' && plan.viewer.section !== undefined)
-    const image = await this.captureJpeg(document, window, 1, late).catch((error: unknown) => {
-      log.warn(`Could not render a part thumbnail of ${id} version ${version}: ${String(error)}`)
-      return null
-    })
+    const image = await this.captureJpeg(document, window, plan.kind, late).catch(
+      (error: unknown) => {
+        log.warn(`Could not render a part thumbnail of ${id} version ${version}: ${String(error)}`)
+        return null
+      },
+    )
     if (!image) return null
     await this.keep(file, image).catch((error: unknown) => {
       log.warn(`Could not keep a thumbnail: ${String(error)}`)
@@ -477,7 +480,7 @@ export class Thumbnails {
         { width, height },
         false,
         1,
-        true,
+        { ready: true },
         async (contents) => {
           const frame = contents.mainFrame.frames[0]
           if (!frame) return null
@@ -543,7 +546,7 @@ export class Thumbnails {
     const document = thumbnailDocument(origin, version, layout, view)
     const size = { width: THUMBNAIL_WIDTH, height: THUMBNAIL_HEIGHT }
     if (layout === null) {
-      return this.captureJpeg(document, size, 1, ready)
+      return this.captureJpeg(document, size, view ? 'viewer' : 'frame', ready)
     }
     const captured = await this.capture(document, size, true, layout.length, ready)
     if (!captured) return null
@@ -559,7 +562,7 @@ export class Thumbnails {
     size: Size,
     transparent: boolean,
     pages: number,
-    ready: boolean,
+    { ready, thumbnail }: { ready: boolean; thumbnail?: ThumbnailSource },
     read: (contents: WebContents) => Promise<T | null>,
   ): Promise<T | null> {
     if (!this.session) return null
@@ -598,7 +601,8 @@ export class Thumbnails {
       if (loaded === 'loaded' && ready) await viewerReady(contents)
       if (loaded === 'loaded') {
         await hideScrollbars(contents)
-        await delay(SETTLE_MS)
+        if (thumbnail) await waitForThumbnailPaint(contents, thumbnail)
+        else await delay(SETTLE_MS)
       }
       if (window.isDestroyed()) return null
       return await read(contents)
@@ -618,10 +622,17 @@ export class Thumbnails {
     pages: number,
     ready = false,
   ): Promise<NativeImage | null> {
-    return this.withOffscreenWindow(document, size, transparent, pages, ready, async (contents) => {
-      const captured = await contents.capturePage()
-      return captured.isEmpty() ? null : captured
-    })
+    return this.withOffscreenWindow(
+      document,
+      size,
+      transparent,
+      pages,
+      { ready },
+      async (contents) => {
+        const captured = await contents.capturePage()
+        return captured.isEmpty() ? null : captured
+      },
+    )
   }
 
   /**
@@ -631,20 +642,27 @@ export class Thumbnails {
   private captureJpeg(
     document: string,
     size: Size,
-    pages: number,
-    ready = false,
+    thumbnail: ThumbnailSource,
+    ready: boolean,
   ): Promise<Buffer | null> {
-    return this.withOffscreenWindow(document, size, false, pages, ready, async (contents) => {
-      const cdpJpeg = await captureJpegViaCdp(contents, size)
-      if (cdpJpeg) return cdpJpeg
-      if (contents.isDestroyed()) return null
-      const captured = await contents.capturePage()
-      if (captured.isEmpty()) return null
-      const wide = captured.getSize().width > OUTPUT_WIDTH
-      return (wide ? captured.resize({ width: OUTPUT_WIDTH, quality: 'good' }) : captured).toJPEG(
-        JPEG_QUALITY,
-      )
-    })
+    return this.withOffscreenWindow(
+      document,
+      size,
+      false,
+      1,
+      { ready, thumbnail },
+      async (contents) => {
+        const cdpJpeg = await captureJpegViaCdp(contents, size)
+        if (cdpJpeg) return cdpJpeg
+        if (contents.isDestroyed()) return null
+        const captured = await contents.capturePage()
+        if (captured.isEmpty()) return null
+        const wide = captured.getSize().width > OUTPUT_WIDTH
+        return (wide ? captured.resize({ width: OUTPUT_WIDTH, quality: 'good' }) : captured).toJPEG(
+          JPEG_QUALITY,
+        )
+      },
+    )
   }
 
   /**
@@ -730,6 +748,31 @@ export class Thumbnails {
 /** Whether a version's viewer draws after its page loads, so its capture waits for it. */
 function drawsLate(found: { type?: { name: string } | null }): boolean {
   return found.type?.name === 'sheet'
+}
+
+/** Only a built-in viewer owns the ready marker. An arbitrary page can use it for other things. */
+async function waitForThumbnailPaint(
+  contents: WebContents,
+  source: ThumbnailSource,
+): Promise<void> {
+  const timeout = delay(SETTLE_MS)
+  const frame = contents.mainFrame.frames[0]
+  if (!frame) return timeout
+  // Leave one full paint after hiding scrollbars. Dynamic HTML and pending media keep the
+  // original settle window, as does a frame that cannot answer.
+  const ready =
+    source === 'viewer'
+      ? "document.documentElement.dataset.ready === 'true'"
+      : "!document.querySelector('script, iframe, object, embed, video, canvas, [onload], [onerror]')"
+  const script = `new Promise(resolve => {
+    requestAnimationFrame(() => {
+      const settled = ${ready} && !document.getAnimations().length &&
+        document.fonts.status === 'loaded' && Array.from(document.images).every(img => img.complete)
+      requestAnimationFrame(() => resolve(settled))
+    })
+  })`
+  const painted = frame.executeJavaScript(script).catch(() => false)
+  if ((await Promise.race([painted, timeout])) !== true) await timeout
 }
 
 /** Waits until the viewer's frame marks its document ready, as it does for a print. */

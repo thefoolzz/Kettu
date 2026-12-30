@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react'
 import { SlidersHorizontalIcon, Tick02Icon, ViewOffSlashIcon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
+import { libraryIntent } from '@renderer/features/artifacts/lazy'
 import type { SidebarPage } from '@shared/settings'
 import type { SidebarMarketplaceSignal } from '@shared/marketplace-updates'
 import {
@@ -39,11 +40,15 @@ export function NavMenu({
     <ContextMenu>
       {tooltip ? (
         <Tooltip key={drawnKey(row)}>
-          <TooltipTrigger render={<ContextMenuTrigger render={row} />} delay={700} />
+          <TooltipTrigger
+            render={<ContextMenuTrigger render={row} />}
+            delay={700}
+            {...(page && libraryIntent(page.key))}
+          />
           <TooltipContent side="right">{tooltip}</TooltipContent>
         </Tooltip>
       ) : (
-        <ContextMenuTrigger render={row} />
+        <ContextMenuTrigger render={row} {...(page && libraryIntent(page.key))} />
       )}
       <ContextMenuContent>
         {page && (
@@ -90,6 +95,7 @@ export function HiddenPagesMenu({
           <DropdownMenuItem
             key={page.key}
             data-sidebar-hidden-page={page.key}
+            {...libraryIntent(page.key)}
             onClick={() => onOpen(page)}
           >
             <MenuGlyph icon={page.icon} />

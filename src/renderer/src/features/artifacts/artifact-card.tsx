@@ -55,6 +55,8 @@ import { articleLabel, KIND_ICON } from './kinds'
 import { artifactTarget } from './actions/target'
 import { useArtifactMenu, type MenuOptions, type MenuTarget } from './menu-entries'
 import { artifactKind, daysLeft, matchAt, type ArtifactKind } from './model'
+import { ThumbnailSkeleton } from './artifact-loading'
+import { preloadViewer } from './lazy'
 import { KindSketch } from './sketch'
 import { usePartThumbnail, useThumbnail, type Thumbnail } from './thumbnails'
 import { useInView } from './use-in-view'
@@ -181,8 +183,6 @@ export const ArtifactCard = memo(function ArtifactCard({
   const partWanted = parts && part !== null && still !== null && standing !== 'erased'
   const own = usePartThumbnail(id, still ?? 0, part ?? { slide: 1 }, inView && partWanted)
   const ownShown = partWanted && own.state !== 'failed'
-  const whole = useStill(id, summary, still, inView && !ownShown, standing === 'erased')
-  const thumbnail = ownShown ? own : whole
 
   // The page's card: what changed since the user last opened it, on a host that keeps that.
   const tile = form === 'tile' && live && summary !== null
@@ -199,7 +199,19 @@ export const ArtifactCard = memo(function ArtifactCard({
   const outline = useOutline(id, summary?.version ?? 0, tile ? outlined : null, inView)
   const dark = useDark()
   // A document follows the theme as its sheet does; the version's own picture is the light one.
-  const preview = <Preview thumbnail={thumbnail} kind={kind} title={title} />
+  const preview = ownShown ? (
+    <Preview thumbnail={own} kind={kind} title={title} />
+  ) : (
+    <WholePreview
+      id={id}
+      summary={summary}
+      version={still}
+      inView={inView}
+      erased={standing === 'erased'}
+      kind={kind}
+      title={title}
+    />
+  )
   // A section's part is already in the theme.
   const picture =
     kind === 'diagram' && still !== null && standing !== 'erased' ? (
@@ -375,6 +387,7 @@ export const ArtifactCard = memo(function ArtifactCard({
     onPointerEnter: tip
       ? (event: PointerEvent<HTMLElement>) => {
           if (event.pointerType === 'touch') return
+          if (opens && !selecting) preloadViewer()
           scheduleTip()
         }
       : undefined,
@@ -382,7 +395,10 @@ export const ArtifactCard = memo(function ArtifactCard({
     onPointerDown: tip ? hideTip : undefined,
     onFocus: tip
       ? (event: FocusEvent<HTMLElement>) => {
-          if (event.currentTarget.matches(':focus-visible')) scheduleTip()
+          if (event.currentTarget.matches(':focus-visible')) {
+            if (opens && !selecting) preloadViewer()
+            scheduleTip()
+          }
         }
       : undefined,
     onBlur: tip ? hideTip : undefined,
@@ -886,13 +902,23 @@ function useAccess(id: string): Access | null {
  * The picture of `version` once the card is in view; the earlier picture stays while a newer one
  * is made.
  */
-function useStill(
-  id: string,
-  summary: ArtifactSummary | null,
-  version: number | null,
-  inView: boolean,
-  erased: boolean,
-): Thumbnail {
+function WholePreview({
+  id,
+  summary,
+  version,
+  inView,
+  erased,
+  kind,
+  title,
+}: {
+  id: string
+  summary: ArtifactSummary | null
+  version: number | null
+  inView: boolean
+  erased: boolean
+  kind: ArtifactKind | null
+  title: string
+}) {
   const made = useThumbnail(
     {
       id,
@@ -900,12 +926,12 @@ function useStill(
       pages: summary?.pages ?? 0,
       canvas: summary?.canvas ?? false,
     },
-    inView && summary !== null && version !== null,
+    inView && !erased && summary !== null && version !== null,
   )
   const [kept, setKept] = useState<Thumbnail | null>(null)
   if (made.state === 'ready' && kept !== made) setKept(made)
-  if (erased) return FAILED
-  return made.state === 'loading' && kept ? kept : made
+  const thumbnail = erased ? FAILED : made.state === 'loading' && kept ? kept : made
+  return <Preview thumbnail={thumbnail} kind={kind} title={title} />
 }
 
 /**
@@ -922,7 +948,7 @@ function Preview({
   title: string
 }) {
   if (thumbnail.state === 'loading' || (thumbnail.state === 'failed' && !kind)) {
-    return <span className="k-th k-th--loading" />
+    return <ThumbnailSkeleton />
   }
   if (thumbnail.state === 'failed') return <KindSketch kind={kind!} title={title} />
   return (
@@ -1004,7 +1030,7 @@ export function CardSkeleton() {
         </span>
         <span className="k-art__panel">
           <span className="k-art__page">
-            <span className="k-th k-th--loading" />
+            <ThumbnailSkeleton />
           </span>
         </span>
       </span>

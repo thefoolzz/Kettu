@@ -36,7 +36,6 @@ import {
   Icon,
   SearchField,
   SectionHead,
-  Tabs,
 } from '@renderer/components/affect/app-shell'
 import { ProjectMark } from '@renderer/features/shell/project-icon'
 import { Button } from '@renderer/components/affect/button'
@@ -55,12 +54,11 @@ import {
   DropdownMenuTrigger,
 } from '@renderer/components/ui/dropdown-menu'
 import { EmptyNote } from '@renderer/components/ui/empty'
+import { Skeleton } from '@renderer/components/ui/skeleton'
 import { Notice } from '@renderer/features/routines/kit'
 import {
   GROUP_HEAD_HEIGHT,
   buildVirtualGridLayout,
-  computeColumns,
-  estimateCardHeight,
   findVisibleRange,
   resolveCardFocusTarget,
   type FocusMoveKey,
@@ -68,7 +66,6 @@ import {
   type VirtualGridLayout,
   type VisibleRange,
 } from '@renderer/lib/artifacts-virtual'
-import { useUiScale } from '@renderer/lib/ui-scale'
 import { basename, longAgo } from '@renderer/lib/format'
 import { useHostContext } from '@renderer/lib/host-features'
 import { hostOfPath } from '@renderer/lib/host-paths'
@@ -133,9 +130,11 @@ import {
   type GroupCheckState,
   type SelectionScope,
 } from './batch-selection'
-import { growInto, shrinkFrom } from './glide'
+import { glidePage } from './glide'
+import { useGridSize } from './use-grid-size'
 import { isEditable } from './keys'
 import { KIND_ICON } from './kinds'
+import { KindTabs, MakeRow } from './library-kinds'
 import {
   agentsOf,
   ARRANGEMENTS,
@@ -165,11 +164,6 @@ interface SessionInfo {
 
 /** Where the list was scrolled when the viewer opened, for Back. */
 let scrolledTo = 0
-/** 缓存上次测得的网格宽度、视口高度与单卡高度，再次切回产物页时首帧即可精准虚拟化无跳动。 */
-let lastGridWidth = 960
-let lastViewportHeight = 760
-let lastCardHeight: number | null = null
-let lastCardHeightWidth = 0
 
 const EMPTY_SELECTION: ReadonlySet<string> = new Set()
 /** 回收站超过该数量时自动启用虚拟网格，避免大批量删除后展开卡顿。 */
@@ -208,9 +202,8 @@ function pageOf(id: string): HTMLElement | null {
 /** Opens the viewer from a card, its page growing into it; Back returns to the card. */
 function openFromPage(id: string, { history = false, at }: { history?: boolean; at?: OpenAt }) {
   useArtifactsStore.setState({ opened: id })
-  growInto(pageOf(id), viewerArea(), () =>
-    openArtifact(id, { history, page: at?.page, slide: at?.slide }),
-  )
+  glidePage(pageOf(id), viewerArea(), 'open')
+  openArtifact(id, { history, page: at?.page, slide: at?.slide })
 }
 
 /** In the tooltip only, so it reads the time as it opens. */
@@ -261,9 +254,7 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
   const projects = useProjectsStore((s) => s.projects)
   const sessions = useSessionInfo(list, trash)
   const scroller = useRef<HTMLDivElement>(null)
-  const cardsBox = useRef<HTMLDivElement>(null)
   const pageContent = useRef<HTMLDivElement>(null)
-  const firstRow = useRef<HTMLDivElement | null>(null)
   const bin = useRef<HTMLDivElement>(null)
   const [initialOpened] = useState(() => useArtifactsStore.getState().opened)
   const [shouldRestoreScroll] = useState(
@@ -272,15 +263,7 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
       returnedTo(deleted ? { kind: 'artifacts', deleted: true } : { kind: 'artifacts' }),
   )
   const [hasScrolled, setHasScrolled] = useState(() => shouldRestoreScroll)
-  const [viewport, setViewport] = useState(() => ({
-    width: lastGridWidth,
-    height: lastViewportHeight,
-    listOffset: 0,
-    scrollTop: shouldRestoreScroll ? scrolledTo : 0,
-  }))
-  const [measuredCardHeight, setMeasuredCardHeight] = useState<number | null>(() =>
-    lastCardHeightWidth === lastGridWidth ? lastCardHeight : null,
-  )
+  const [scrollTop, setScrollTop] = useState(() => (shouldRestoreScroll ? scrolledTo : 0))
   const [active, setActive] = useState<string | null>(null)
   const folded = useMemo(() => new Set(foldedGroups), [foldedGroups])
   const prevResetSeqRef = useRef(resetSeq)
@@ -327,7 +310,7 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
     scrolledTo = 0
     if (scroller.current) scroller.current.scrollTop = 0
     const frame = requestAnimationFrame(() => {
-      setViewport((prev) => (prev.scrollTop === 0 ? prev : { ...prev, scrollTop: 0 }))
+      setScrollTop(0)
     })
     return () => cancelAnimationFrame(frame)
   }, [resetSeq])
@@ -381,9 +364,10 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
       const card = view.querySelector<HTMLElement>(`[data-artifact-card="${CSS.escape(opened)}"]`)
       // Its focus event makes it the cards' Tab stop.
       card?.focus({ preventScroll: true })
-      shrinkFrom(
+      glidePage(
         card?.querySelector<HTMLElement>('.k-art__page') ?? null,
         view.getBoundingClientRect(),
+        'back',
       )
       useArtifactsStore.setState({ opened: null })
       return
@@ -392,9 +376,7 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
       view.scrollTop = scrolledTo
       const targetTop = scrolledTo
       const frame = requestAnimationFrame(() => {
-        setViewport((prev) =>
-          prev.scrollTop === targetTop ? prev : { ...prev, scrollTop: targetTop },
-        )
+        setScrollTop(targetTop)
       })
       return () => cancelAnimationFrame(frame)
     }
@@ -694,9 +676,9 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
   )
 
   // 计算主网格行级虚拟化布局，仅挂载视口及上下缓冲区内的行。
-  const scale = useUiScale()
-  const cols = computeColumns(viewport.width)
-  const cardHeight = measuredCardHeight ?? estimateCardHeight(viewport.width, cols, scale)
+  const hasLiveCards = list !== null && shown.length > 0 && !(away && !read)
+  const viewport = useGridSize(hasLiveCards, scroller, pageContent)
+  const { cols, cardHeight, scale, box: cardsBox, firstRow } = viewport
   const virtualInputs = useMemo<VirtualGroupInput<ArtifactSummary>[]>(
     () =>
       groups.map((g) => ({
@@ -716,11 +698,11 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
     () =>
       findVisibleRange(
         layout.rows,
-        Math.max(0, viewport.scrollTop - viewport.listOffset),
+        Math.max(0, scrollTop - viewport.listOffset),
         viewport.height,
         overscanPx,
       ),
-    [layout.rows, viewport.scrollTop, viewport.listOffset, viewport.height, overscanPx],
+    [layout.rows, scrollTop, viewport.listOffset, viewport.height, overscanPx],
   )
   // 若是从查看器返回且目标卡片恰好不在估算窗口内，临时并入该行以保证聚焦与缩回动画精准命中。
   const extraRowIndex = useMemo(() => {
@@ -741,85 +723,12 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
     }
   }, [layout, baseRange, overscanPx, viewport.listOffset, viewport.height])
 
-  // 使用单个 ResizeObserver 同步容器宽度、视口高度、列表偏移量与真实首卡高度。
-  const hasLiveCards = list !== null && shown.length > 0 && !(away && !read)
-  useEffect(() => {
-    const view = scroller.current
-    const box = cardsBox.current
-    if (!view || !box || typeof ResizeObserver === 'undefined') return
-
-    const syncMetrics = () => {
-      const nextWidth = Math.round(box.clientWidth)
-      const nextHeight = Math.round(view.clientHeight)
-      const nextOffset = Math.max(
-        0,
-        Math.round(
-          box.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop,
-        ),
-      )
-      if (nextWidth > 0) lastGridWidth = nextWidth
-      if (nextHeight > 0) lastViewportHeight = nextHeight
-      setViewport((prev) => {
-        if (
-          (nextWidth <= 0 || prev.width === nextWidth) &&
-          (nextHeight <= 0 || prev.height === nextHeight) &&
-          Math.abs(prev.listOffset - nextOffset) < 2
-        ) {
-          return prev
-        }
-        return {
-          ...prev,
-          width: nextWidth > 0 ? nextWidth : prev.width,
-          height: nextHeight > 0 ? nextHeight : prev.height,
-          listOffset: nextOffset,
-        }
-      })
-      if (nextWidth > 0 && Math.abs(nextWidth - lastCardHeightWidth) > 1) {
-        setMeasuredCardHeight(null)
-      }
-      const sample = firstRow.current
-      if (sample && sample.isConnected) {
-        const measured = Math.round(sample.offsetHeight)
-        if (measured >= 120) {
-          lastCardHeight = measured
-          lastCardHeightWidth = nextWidth > 0 ? nextWidth : lastGridWidth
-          setMeasuredCardHeight((prev) =>
-            prev !== null && Math.abs(prev - measured) < 1 ? prev : measured,
-          )
-        }
-      }
-    }
-
-    const observer = new ResizeObserver(syncMetrics)
-    observer.observe(view)
-    observer.observe(box)
-    if (pageContent.current) observer.observe(pageContent.current)
-    return () => observer.disconnect()
-  }, [hasLiveCards])
-
-  // 当首张样本卡片切换（例如首行滚出或筛选变化）时补测一次真实高度。
   const firstVisibleCardRowIdx = useMemo(() => {
     for (let idx = baseRange.start; idx < baseRange.end; idx++) {
       if (layout.rows[idx]?.kind === 'card-row') return idx
     }
     return -1
   }, [layout.rows, baseRange.start, baseRange.end])
-  useEffect(() => {
-    const sample = firstRow.current
-    if (!sample || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
-      const measured = Math.round(sample.offsetHeight)
-      if (measured < 120) return
-      lastCardHeight = measured
-      lastCardHeightWidth = lastGridWidth
-      setMeasuredCardHeight((prev) =>
-        prev !== null && Math.abs(prev - measured) < 1 ? prev : measured,
-      )
-    })
-    observer.observe(sample)
-    return () => observer.disconnect()
-  }, [firstVisibleCardRowIdx, viewport.width])
-
   useEffect(() => {
     return () => {
       if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current)
@@ -856,9 +765,7 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
       )
       // 仅当可见虚拟行区间真正发生变化时才更新状态，同一行内滚动零 React 重渲染。
       if (nextRange.start !== snap.range.start || nextRange.end !== snap.range.end) {
-        setViewport((prev) =>
-          prev.scrollTop === currentTop ? prev : { ...prev, scrollTop: currentTop },
-        )
+        setScrollTop(currentTop)
       }
     })
   }, [])
@@ -902,9 +809,7 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
     pendingFocusRef.current = target.id
     view.scrollTop = desiredScrollTop
     scrolledTo = desiredScrollTop
-    setViewport((prev) =>
-      prev.scrollTop === desiredScrollTop ? prev : { ...prev, scrollTop: desiredScrollTop },
-    )
+    setScrollTop(desiredScrollTop)
   }, [])
 
   const handleCardFocus = useCallback((event: FocusEvent<HTMLElement>) => {
@@ -1092,9 +997,6 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
     )
   }
 
-  const kindTabs = [ALL, ...ARTIFACT_KINDS] as const
-  const tabLabel = (kind: (typeof kindTabs)[number]) =>
-    kind === ALL ? t('page.allKinds') : t(`page.kindsPlural.${kind}`)
   const strip = !query && changedCount > 0 && !statusFilter.includes('updated')
   const showLiveBulkBar = liveSelecting && activeLiveSelection.size > 0
   const showTrashBulkBar = trashSelecting && activeTrashSelection.size > 0
@@ -1107,6 +1009,7 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
         <div
           ref={pageContent}
           className="ui-as-page k-arts"
+          data-arriving={!shouldRestoreScroll || undefined}
           data-bulk-bar={showBulkBar || undefined}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1130,22 +1033,12 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
                   ? t(isMac ? 'page.descriptionThisMac' : 'page.descriptionThisComputer')
                   : t('page.descriptionOn', { host: hostName(windowHost.hostId) })}
           </p>
-          {any && <MakeRow />}
+          {(any || (list === null && !error && !away)) && <MakeRow pending={!any} />}
           {any && (
             <SectionHead
               title={t('page.title')}
               count={shown.length}
-              left={
-                <Tabs
-                  items={kindTabs.map(tabLabel)}
-                  value={tabLabel(kindFilter ?? ALL)}
-                  onChange={(label) =>
-                    setArtifactsKindFilter(
-                      ARTIFACT_KINDS.find((kind) => tabLabel(kind) === label) ?? null,
-                    )
-                  }
-                />
-              }
+              left={<KindTabs kindFilter={kindFilter} />}
               right={
                 <>
                   <FilterButton
@@ -1677,8 +1570,6 @@ function GroupHeader({
   )
 }
 
-const ALL = 'all'
-
 /** The agents whose sessions made the artifacts, in the sidebar's order. */
 function useAgentChoices(
   list: ArtifactSummary[] | null,
@@ -1718,35 +1609,6 @@ function ArrangeMenu({ arrange }: { arrange: ArtifactArrange }) {
         </button>
       )}
     />
-  )
-}
-
-/** One tile for each kind, which opens New session asking for it. */
-function MakeRow() {
-  const { t } = useTranslation('artifacts')
-  return (
-    <div className="k-arts__make">
-      <span className="k-arts__make-label">{t('page.askLabel')}</span>
-      <div className="k-arts__make-row">
-        {ARTIFACT_KINDS.map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            className="k-arts__make-tile"
-            data-kind={kind}
-            onClick={() => askForArtifact(kind)}
-          >
-            <span className="k-arts__make-mark">
-              <Icon icon={KIND_ICON[kind]} size={15} />
-            </span>
-            <span className="k-arts__make-text">
-              <b>{t(`page.askKinds.${kind}.name`)}</b>
-              <small>{t(`page.askKinds.${kind}.line`)}</small>
-            </span>
-          </button>
-        ))}
-      </div>
-    </div>
   )
 }
 
@@ -1911,10 +1773,13 @@ function useSessionInfo(...lists: (ArtifactSummary[] | null)[]): Map<string, Ses
 function LoadingList() {
   const { t } = useTranslation('artifacts')
   return (
-    <div aria-busy aria-label={t('page.loading')} className="k-arts__grid">
-      {Array.from({ length: 4 }, (_, i) => (
-        <CardSkeleton key={i} />
-      ))}
+    <div aria-busy aria-label={t('page.loading')}>
+      <Skeleton className="ui-as-section-head h-8" />
+      <div className="k-arts__grid">
+        {Array.from({ length: 4 }, (_, i) => (
+          <CardSkeleton key={i} />
+        ))}
+      </div>
     </div>
   )
 }

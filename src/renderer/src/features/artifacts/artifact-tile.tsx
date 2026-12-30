@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import type { ArtifactChanges } from '@shared/artifact-changes'
 import type { ThumbnailPart } from '@shared/artifacts'
 import { useDark } from '@renderer/hooks/use-dark'
+import { ThumbnailSkeleton } from './artifact-loading'
 import type { Outline, OutlineFrame } from './card-contents'
 import type { ArtifactKind } from './model'
 import { drawingOf, pageIndexOf, useDiagram } from './use-diagram'
@@ -63,7 +64,8 @@ function Part({
       onFailed?.()
     }
   }, [failed, onFailed])
-  if (made.state !== 'ready') return null
+  if (made.state === 'loading') return <ThumbnailSkeleton />
+  if (made.state === 'failed') return null
   return <img src={made.src} alt="" draggable={false} />
 }
 
@@ -167,7 +169,8 @@ export function DarkDocument({
   fallback: ReactNode
 }) {
   const made = usePartThumbnail(id, version, { theme: 'dark' }, inView)
-  if (made.state !== 'ready') return fallback
+  if (made.state === 'loading') return <ThumbnailSkeleton />
+  if (made.state === 'failed') return fallback
   return (
     <span className="k-th k-th--image">
       <img src={made.src} alt="" draggable={false} />
@@ -191,6 +194,7 @@ export function DiagramThumb({
 }) {
   const read = useDiagram(id, inView ? version : null)
   const shown = read?.diagram.pages[pageIndexOf(read.diagram, page)]
+  if (read === undefined) return <ThumbnailSkeleton />
   if (!shown) return fallback
   return (
     <span className="k-th k-th--diagram">
@@ -269,8 +273,12 @@ export function TileThumb({
         )
       : []
 
+  // A full thumbnail occupies the same render queue as the frames it would be replaced by.
+  // Mount it only if the requested part turns out to be unavailable.
   let shown: ReactNode = whole
-  if (outline?.kind === 'diagram') {
+  if (outline === undefined && (parts || kind === 'diagram')) {
+    shown = <ThumbnailSkeleton />
+  } else if (outline?.kind === 'diagram') {
     const first = changes?.kind === 'nodes' ? changes.nodes[0]?.page : undefined
     const page = at === null ? (first ?? null) : outline.pages[at]!.id
     shown = <DiagramThumb id={id} version={version} page={page} inView={inView} fallback={whole} />

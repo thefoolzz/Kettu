@@ -319,7 +319,11 @@ export function useCanvasDoc(id: string, enabled: boolean) {
     /** Splits an old canvas into the canvas format, with a first change. */
     start,
     /** Reads the document again, as after an earlier version without one was restored. */
-    reload: () => setReads((n) => n + 1),
+    reload: () => {
+      if (!view) setState(null)
+      setFailed(false)
+      setReads((n) => n + 1)
+    },
   }
 }
 

@@ -43,6 +43,10 @@
 /* ---------- The content and its ground ---------- */
 
 .avs-body {
+  transition: opacity var(--duration-fast) var(--ease-out-quint);
+  @starting-style {
+    opacity: 0;
+  }
   position: relative;
   flex: 1;
   min-height: 0;

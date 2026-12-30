@@ -18,6 +18,12 @@
   max-width: 1120px;
   margin: 0 auto;
 }
+.k-arts[data-arriving] > :is(.k-arts__make, .ui-as-section-head, .ui-as-page-sub) {
+  transition: opacity var(--duration-base) var(--ease-out-quint);
+  @starting-style {
+    opacity: 0;
+  }
+}
 .k-arts[data-bulk-bar] {
   padding-bottom: 88px;
 }
@@ -46,7 +52,19 @@
   flex-wrap: wrap;
   row-gap: calc(10px * var(--spacing-scale));
 }
+/* The tab strip can be wider than the page beside the sidebar. Keep only the strip scrollable. */
+.k-arts .ui-as-toolbar__left,
+.k-arts .ui-as-toolbar__right {
+  min-width: 0;
+  max-width: 100%;
+}
+.k-arts .ui-as-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
 .k-arts .ui-as-tabs__tab {
+  flex: none;
   white-space: nowrap;
 }
 .k-arts__grid {
@@ -124,7 +142,7 @@
   text-align: left;
   transition: box-shadow var(--duration-fast) var(--ease-standard);
 }
-.k-arts__make-tile:hover {
+button.k-arts__make-tile:hover {
   box-shadow: var(--card-shadow-hover);
 }
 .k-arts__make-tile:focus-visible {
@@ -300,18 +318,27 @@
   min-width: 0;
 }
 .k-arts__cell[data-enter] {
-  animation: k-arts-in var(--duration-card-in) var(--ease-out-quint) both;
-  animation-delay: calc(var(--i, 0) * calc(18ms * var(--motion-scale)));
+  animation: k-arts-in var(--duration-frame-rise) var(--ease-out-quint) both;
+  animation-delay: calc(var(--i, 0) * var(--stagger-frame-rise));
 }
 @keyframes k-arts-in {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(var(--space-2));
   }
 }
 .k-arts .k-art__open:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Actual pictures arrive independently. Only their pixels fade, leaving the title and hit
+   target in place. Scrubbing on a card and returning to the grid remain immediate. */
+.k-arts__cell[data-enter] .k-tile-flip:not(:hover) :is(img, .k-th--diagram) {
+  transition: opacity var(--duration-base) var(--ease-standard);
+  @starting-style {
+    opacity: 0;
+  }
 }
 
 /* By project or session: a heading per group that folds its cards. */
@@ -622,9 +649,13 @@
   position: fixed;
   z-index: 60;
   overflow: hidden;
+  border-radius: var(--radius);
   background: var(--bg-surface);
   pointer-events: none;
   box-shadow: var(--artifact-page-lift);
+}
+.k-glide :is(.k-tile-flip__label, .k-tile-flip__bar) {
+  display: none;
 }
 .k-glide > .k-art__page {
   width: 100% !important;
@@ -637,7 +668,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .k-arts__cell,
+  .k-arts__cell[data-enter],
   .k-arts__line,
   .k-arts__bin-body,
   .k-arts__bulk-bar {
@@ -645,7 +676,7 @@
   }
 }
 :root[data-reduce-motion='always'] {
-  & .k-arts__cell,
+  & .k-arts__cell[data-enter],
   & .k-arts__line,
   & .k-arts__bin-body,
   & .k-arts__bulk-bar {

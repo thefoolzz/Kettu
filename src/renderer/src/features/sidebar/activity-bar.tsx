@@ -25,6 +25,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import type { IconSvgElement } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
+import { libraryIntent } from '@renderer/features/artifacts/lazy'
 import { visibleBotsForHost } from '@shared/bot-sidebar-dedupe'
 import type { BotView } from '@shared/bots'
 import { reorderVisibleSidebarPages } from '@shared/sidebar-activity-layout'
@@ -262,6 +263,7 @@ function ActivityPageButton({
       data-kettu-slot="sidebar-item"
       data-ab-item={key}
       data-page={key}
+      {...libraryIntent(key)}
       tabIndex={tabIndex}
       aria-label={ariaLabel}
       aria-current={isCurrent ? 'page' : undefined}

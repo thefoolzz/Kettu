@@ -134,6 +134,11 @@
   height: 100%;
   border: 0;
   transform-origin: 0 0;
+  opacity: 0;
+  transition: opacity var(--duration-fast) ease;
+}
+.awb-frame[data-loaded] {
+  opacity: 1;
 }
 
 .awb-tabs {

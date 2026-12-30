@@ -70,6 +70,7 @@ import { CanvasCommentPins } from './canvas-comment-pins'
 import { CanvasFrame } from './canvas-view'
 import { EmptyCanvas, TweakCard } from './canvas-editor-panels'
 import { contains, docLayout } from './canvas-model'
+import { landCanvasFrame } from './glide'
 import { useEditorState, type ArtifactEditor } from './editor'
 import { type CompareSwitch } from './compare-dock'
 import { PagesCard } from './pages-card'
@@ -292,9 +293,15 @@ export const CanvasEditor = memo(function CanvasEditor({
         : { page: page.canvas, opened: null },
     )
   }, [show, doc, artifactId])
-  const canvasKey = doc?.canvases.some((c) => c.id === activeCanvas)
-    ? activeCanvas!
-    : (doc?.canvases[0]?.id ?? '')
+  const [measured, setMeasured] = useState(false)
+  // The card can request another page before the viewer store has selected it.
+  const landingPage =
+    !measured && show ? doc?.pages.find((p) => p.id === show.pageId)?.canvas : null
+  const canvasKey =
+    landingPage ??
+    (doc?.canvases.some((c) => c.id === activeCanvas)
+      ? activeCanvas!
+      : (doc?.canvases[0]?.id ?? ''))
 
   // The page on screen lags the one chosen while the old page's frames fade out.
   const [shownKey, setShownKey] = useState(canvasKey)
@@ -302,8 +309,11 @@ export const CanvasEditor = memo(function CanvasEditor({
   const [phase, setPhase] = useState<Phase>(null)
   if (chosenKey !== canvasKey) {
     setChosenKey(canvasKey)
-    if (prefersReducedMotion()) setShownKey(canvasKey)
-    else setPhase('out')
+    // The first document or a requested landing page has no previous page to fade out.
+    if (!measured || !shownKey || !canvasKey || prefersReducedMotion()) {
+      setShownKey(canvasKey)
+      setPhase(null)
+    } else setPhase('out')
   }
   useEffect(() => {
     if (phase !== 'out') return
@@ -334,7 +344,6 @@ export const CanvasEditor = memo(function CanvasEditor({
   /** Tells the viewer where the frame an agent writes lies from the view; set once pages are laid out. */
   const tellSight = useRef<() => void>(() => {})
   const fitted = useRef(false)
-  const [measured, setMeasured] = useState(false)
   const atFit = useRef(false)
   /** The cards the last fit counted. */
   const counted = useRef<SideCards | null>(null)
@@ -664,6 +673,8 @@ export const CanvasEditor = memo(function CanvasEditor({
         place({ x: x + wider / 2, y, z })
       }
     }
+    // The first paint must already use the saved camera or the fitted frame size.
+    if (!fitted.current) syncSize(el.clientWidth, el.clientHeight)
     const resizeDefer = createShellResizeDeferrer(el, () => {
       syncSize(el.clientWidth, el.clientHeight)
     })
@@ -678,6 +689,10 @@ export const CanvasEditor = memo(function CanvasEditor({
       observer.disconnect()
     }
   }, [refit, place, restore])
+
+  useLayoutEffect(() => {
+    if (measured) return landCanvasFrame(layers.current[0], camera.current.z)
+  }, [measured])
 
   // Another page takes the camera it was left at, or lands on its frames.
   const lastCanvas = useRef(shownKey)
@@ -1406,6 +1421,16 @@ export const CanvasEditor = memo(function CanvasEditor({
                       { group: 0, index: 1, file: p.file },
                     )}
                     title={p.name}
+                    preview={
+                      thumbnails && (
+                        <FrameThumb
+                          artifactId={artifactId}
+                          version={version}
+                          frame={p.id}
+                          inView={false}
+                        />
+                      )
+                    }
                     width={p.width}
                     height={p.height}
                     editor={editor}

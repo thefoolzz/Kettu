@@ -46,9 +46,13 @@
   display: grid;
   place-items: center;
   pointer-events: none;
-  animation: k-vs-fade var(--duration-fast) var(--ease-out-quint) both;
 }
+/* Keep entry on the picture so a frame that finishes early can fade the whole layer out. */
 .k-vs-cover__in {
+  transition: opacity var(--duration-fast) var(--ease-out-quint);
+  @starting-style {
+    opacity: 0;
+  }
   position: relative;
   display: block;
   overflow: hidden;
@@ -80,16 +84,9 @@
 .k-vs-cover__pic .k-th {
   border-radius: 0;
 }
-.k-vs-cover__blank {
-  position: absolute;
-  inset: 0;
+.k-vs-cover__in:empty {
+  display: none;
 }
-@keyframes k-vs-fade {
-  from {
-    opacity: 0;
-  }
-}
-
 /* A navigator's rows while it waits. */
 .k-vs-skel {
   display: flex;

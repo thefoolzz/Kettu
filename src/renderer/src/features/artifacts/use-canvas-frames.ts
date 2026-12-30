@@ -28,6 +28,7 @@ export function useCanvasFrames({
   reloads: number
 }) {
   const liveFrame = useRef(0)
+  const started = useRef(false)
   const [live, setLive] = useState<ReadonlySet<string>>(new Set())
   const [near, setNear] = useState<ReadonlySet<string>>(new Set())
   const liveNow = useRef(live)
@@ -57,7 +58,7 @@ export function useCanvasFrames({
     // Projections stay mounted across camera moves to keep each reader's position.
     if (projected) return
     cancelAnimationFrame(liveFrame.current)
-    liveFrame.current = requestAnimationFrame(() => {
+    const update = () => {
       const around = livePages(pages, camera.current, view.current)
         .map((i) => pages[i]!)
         .filter((p) => !isBlank(p))
@@ -75,7 +76,12 @@ export function useCanvasFrames({
       for (const id of settled.current) if (!next.has(id)) settled.current.delete(id)
       liveNow.current = next
       setLive(next)
-    })
+    }
+    // Start the nearest frame with the initial camera. Coalesce later camera moves per frame.
+    if (!started.current && view.current.width > 0 && view.current.height > 0) {
+      started.current = true
+      update()
+    } else liveFrame.current = requestAnimationFrame(update)
   }, [pages, isBlank, projected, camera, view, failedFrames])
   const pageSettled = useCallback(
     (id: string) => {
