@@ -20,6 +20,7 @@ import {
   useArtifactsStore,
   type PictureSelection,
 } from '@renderer/stores/artifacts'
+import { landArtifact } from '@renderer/stores/artifact-walk'
 import { useSessionsStore } from '@renderer/stores/sessions'
 import {
   artifactShown,
@@ -361,7 +362,7 @@ export async function selectPictures(
       const unsubscribe = useViewerStore.subscribe((state) => {
         if (state.request === request) return
         unsubscribe()
-        if (!state.request) revealComposer(sessionId, session.projectPath, artifactId)
+        if (!state.request) revealComposer(sessionId, session.projectPath, artifactId, first)
       })
     }
     return ready
@@ -372,12 +373,20 @@ export async function selectPictures(
   }
 }
 
-function revealComposer(sessionId: string, projectPath: string, artifactId: string | null) {
+function revealComposer(
+  sessionId: string,
+  projectPath: string,
+  artifactId: string | null,
+  source: ViewerItem['source'],
+) {
   const state = useViewStore.getState()
-  if (artifactId && !artifactShown(state, sessionId, artifactId))
-    openSessionWithArtifact(sessionId, projectPath, artifactId)
-  else if (state.main.kind !== 'session' || state.main.sessionId !== sessionId)
-    openSession(sessionId, projectPath)
+  const switchSession = state.main.kind !== 'session' || state.main.sessionId !== sessionId
+  const openBoard = artifactId !== null && !artifactShown(state, sessionId, artifactId)
+  // Even an existing tab restores its saved page when returning from the library.
+  if (source.kind === 'picture' && (switchSession || openBoard))
+    landArtifact(sessionId, source.id, 'link', { place: { kind: 'frame', id: source.frame } })
+  if (openBoard) openSessionWithArtifact(sessionId, projectPath, artifactId)
+  else if (switchSession) openSession(sessionId, projectPath)
   if (state.sidePaneMaximized) useViewStore.setState({ sidePaneMaximized: false })
   requestAnimationFrame(() => emitAppEvent({ kind: 'focus-composer', sessionId }))
 }
@@ -395,9 +404,10 @@ export async function focusPictureChat(
   exactSize?: string,
 ) {
   const session = useSessionsStore.getState().byId[sessionId]
-  if (!session) return
+  const first = targets[0]?.source
+  if (!session || !first) return
   const { projectPath } = session
-  revealComposer(sessionId, projectPath, artifactId)
+  revealComposer(sessionId, projectPath, artifactId, first)
   const ready = await selectPictures(
     { sessionId, projectPath, reference, references },
     targets,

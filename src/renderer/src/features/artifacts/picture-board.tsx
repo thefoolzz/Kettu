@@ -237,7 +237,13 @@ export function usePictureBoard({
     if (!live || !selection.length || onlyPictures) last.current = { selection, style }
     const current = useArtifactsStore.getState().paneSelection
     const ours = current?.pictures && current.artifactId === id && current.sessionId === sessionId
-    if (!changed && (!ours || (current.pictures.marks && live))) return
+    if (!changed) {
+      if (!ours) return
+      // The panel can mount while the full canvas is still preparing the selected regions.
+      const { marks, versions } = current.pictures
+      const sameFrames = [...versions].every(([key, v]) => v === version && selection.includes(key))
+      if (live && (marks || sameFrames)) return
+    }
     if (ours) setPaneSelection(null)
     if (!live || !onlyPictures) return
     let cancelled = false
