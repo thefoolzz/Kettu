@@ -177,7 +177,8 @@ export function DiagramSheet({
   const shell = useShell()
   const surface = useCommentSurface()
   const cards = shell.insets
-  const editMode = mode === 'edit' && latest && editor !== null
+  const canEdit = latest && editor?.editable === true
+  const editMode = mode === 'edit' && canEdit
   const diagram = editor?.diagram ?? read.diagram
   const liveRead = useMemo<ReadDiagram>(
     () => ({ version: editor?.version ?? read.version, diagram }),
@@ -298,7 +299,7 @@ export function DiagramSheet({
     [selectedEdgeKey, drawing.edges],
   )
   const chosenHere = selectedIdsList.length === 1 ? selectedIdsList[0]! : null
-  const draftHere = draft?.page === page.id ? draft : null
+  const draftHere = commenting && draft?.page === page.id ? draft : null
 
   const activeInline = useMemo<InlineTarget | null>(() => {
     if (!editMode || !inline || inline.page !== page.id) return null
@@ -345,7 +346,8 @@ export function DiagramSheet({
   const [modeWas, setModeWas] = useState(mode)
   if (modeWas !== mode) {
     setModeWas(mode)
-    setDraft(null)
+    // A context-menu pin starts the draft in the same event that enters Comment.
+    if (!commenting) setDraft(null)
     setArea(null)
     setPointMenu(null)
     if (mode !== 'edit') {
@@ -1062,7 +1064,7 @@ export function DiagramSheet({
 
   const pin = useCallback(
     (ids: readonly string[]) => {
-      if (ids.length === 0) return
+      if (!latest || ids.length === 0) return
       const kept = ids.slice(0, NODES_PER_ANCHOR)
       const existing = matchingOpenThread(
         comments.threads ?? [],
@@ -1073,7 +1075,7 @@ export function DiagramSheet({
       setOpenThread(existing?.id ?? null)
       setDraft(existing ? null : { page: page.id, ids: kept })
     },
-    [at, comments.threads, landing?.seq, liveRead, openThread, page.id],
+    [at, comments.threads, landing?.seq, latest, liveRead, openThread, page.id],
   )
 
   const pinArea = (drag: AreaDrag) => {
@@ -1109,6 +1111,7 @@ export function DiagramSheet({
         drawing,
         editMode,
         latest,
+        canEdit,
         right,
         heldNodeIds: heldNodeIdsOnPage,
         ask,
@@ -1142,6 +1145,7 @@ export function DiagramSheet({
       askSelected,
       at,
       commentSelected,
+      canEdit,
       drawing,
       editMode,
       handleAddNodeAt,
@@ -1491,7 +1495,12 @@ export function DiagramSheet({
 
   const hasLanes = page.nodes.some((n) => n.shape === 'lane')
   const showEmptyStarter =
-    page.nodes.length === 0 && latest && !commenting && tool === 'select' && !activeInline
+    page.nodes.length === 0 &&
+    latest &&
+    canEdit &&
+    !commenting &&
+    tool === 'select' &&
+    !activeInline
   const zoom = camera?.z ?? 1
   const askLabel = ask?.agent ? t('sheet.ask', { agent: ask.agent }) : t('ask.label')
 
@@ -1692,7 +1701,7 @@ export function DiagramSheet({
                 onCommit={handleInlineCommit}
               />
             )}
-            {ctxAnchor && size && (
+            {latest && ctxAnchor && size && (
               <DiagramContextBar
                 anchor={ctxAnchor}
                 stageBounds={size}

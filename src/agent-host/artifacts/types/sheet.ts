@@ -10,6 +10,7 @@ import {
   parseWorkbook,
   SHEET_LIMITS,
 } from '@shared/artifact-sheet'
+import { EXPORT_FORMATS } from '@shared/artifact-types'
 import type { ContentDraft, TypePackage } from './registry'
 
 function checkSheet(draft: ContentDraft): string[] {
@@ -108,7 +109,7 @@ const FILTERS =
   'is true, else either. A row shows when every filtered column keeps it. Example: "filter": ' +
   '{"range": "A1:C20", "columns": {"C": {"rules": [{"op": ">", "value": 10000}]}}}.'
 
-export const sheetType: TypePackage = {
+export const sheetType = {
   name: 'sheet',
   title: 'Sheet',
   summary:
@@ -125,5 +126,5 @@ export const sheetType: TypePackage = {
     filters: { title: 'Filters', text: FILTERS },
   },
   capabilities: ['content'],
-  exports: ['xlsx', 'csv', 'pdf'],
-}
+  exports: EXPORT_FORMATS.sheet,
+} satisfies TypePackage

@@ -622,6 +622,7 @@ export function webApi(link: HostLink, settings: WebSettings, context: WebHostCo
         if (at === link && !useWebHostStore.getState().info?.partThumbnails) return null
         return adminAt(at)('artifacts.partThumbnail', { id, version, part }).catch(() => null)
       },
+      present: () => unsupported('open a presentation window'),
       openExternal: () => unsupported('open an artifact outside the app'),
       reveal: () => unsupported('show an artifact in the file manager'),
       export: async (ref, version) => {

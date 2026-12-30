@@ -131,7 +131,7 @@ function parseList(body: Record<string, unknown>, origin: string): WorkLibrary {
   }
 }
 
-function sourceFor(owner: string, id: string) {
+export function sourceFor(owner: string, id: string) {
   requireWork(typeof id === 'string' && ARTIFACT_ID.test(id))
   return hash(JSON.stringify([owner, id]))
 }

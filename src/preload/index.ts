@@ -250,8 +250,10 @@ const api: KettuApi = {
     close: (url) => invoke('artifact:close', url),
     thumbnail: (id, version, layout) => invoke('artifact:thumbnail', id, version, layout),
     partThumbnail: (id, version, part) => invoke('artifact:part-thumbnail', id, version, part),
-    openExternal: (id, version) => invoke('artifact:open-external', id, version),
-    reveal: (id, version) => invoke('artifact:reveal', id, version),
+    present: (id, plan) => invoke('artifact:present', id, plan),
+    openExternal: (id, version, file) =>
+      invoke('artifact:open-external', id, version, file ?? null),
+    reveal: (id, version, file) => invoke('artifact:reveal', id, version, file ?? null),
     export: (id, version) => invoke('artifact:export', id, version),
     exportAs: (id, version, format, sheet) =>
       invoke('artifact:export-as', id, version, format, sheet ?? null),

@@ -1,3 +1,4 @@
+import type { ArtifactMode as ViewerMode } from '@shared/artifact-types'
 import { create } from 'zustand'
 import type { MaskStep } from '@renderer/features/pictures/pixels'
 import { normalizeWebPageFile } from '@shared/artifact-change-walk'
@@ -10,7 +11,7 @@ import {
 } from '@shared/artifact-scroll'
 
 /** What the viewer lets the user do with the content: look, pin comments, or change it. */
-export type ViewerMode = 'view' | 'comment' | 'edit'
+export type { ArtifactMode as ViewerMode } from '@shared/artifact-types'
 
 /** What the right card holds, one at a time; an element picked in Edit shows its look over these. */
 export type RightCard = 'comments' | 'history' | 'tweaks' | 'mermaid' | 'props'

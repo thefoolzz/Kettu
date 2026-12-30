@@ -7,6 +7,7 @@ import {
   parseArticle,
   type ArticleDocument,
 } from '@shared/article'
+import { EXPORT_FORMATS } from '@shared/artifact-types'
 import type { ContentDraft, TypePackage } from './registry'
 
 function checkArticle(draft: ContentDraft): string[] {
@@ -80,7 +81,7 @@ const CHANNELS =
   'use update_artifact with its base_version and an edit with path article.json, a unique ' +
   'old_text and new_text. Preserve unrelated ids, hidden entries, ordering and overrides.'
 
-export const articleType: TypePackage = {
+export const articleType = {
   name: 'article',
   title: 'Article',
   summary: 'An original article with optional platform previews.',
@@ -92,5 +93,5 @@ export const articleType: TypePackage = {
     channels: { title: 'Channel previews', text: CHANNELS },
   },
   capabilities: ['content'],
-  exports: [],
-}
+  exports: EXPORT_FORMATS.article,
+} satisfies TypePackage

@@ -3,7 +3,9 @@
 // color of its own: text is plain, and colors are named from a fixed list. Read alike by the host,
 // which checks it, and by whatever draws it.
 
-export const DIAGRAM_FILE = 'diagram.json'
+import { CONTENT_ENTRIES } from '../artifact-types'
+
+export const DIAGRAM_FILE = CONTENT_ENTRIES.diagram
 
 export const NODE_SHAPES = [
   'step',

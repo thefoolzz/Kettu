@@ -12,6 +12,7 @@ import {
   SIDES,
   parseDiagram,
 } from '@shared/diagram/format'
+import { EXPORT_FORMATS } from '@shared/artifact-types'
 import type { ContentDraft, TypePackage } from './registry'
 
 function checkDiagram(draft: ContentDraft): string[] {
@@ -79,7 +80,7 @@ const MERMAID =
   'keeps what Mermaid cannot: places, sizes, colors it does not name, how edges run, and notes ' +
   `and loose words it leaves out, which are removed in ${DIAGRAM_FILE}.`
 
-export const diagramType: TypePackage = {
+export const diagramType = {
   name: 'diagram',
   title: 'Diagram',
   summary:
@@ -91,5 +92,5 @@ export const diagramType: TypePackage = {
     mermaid: { title: 'Mermaid', text: MERMAID },
   },
   capabilities: ['content'],
-  exports: ['png', 'svg', 'mmd'],
-}
+  exports: EXPORT_FORMATS.diagram,
+} satisfies TypePackage

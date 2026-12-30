@@ -217,6 +217,7 @@ describe('ArtifactFiles remote artifact handling (#7549)', () => {
           files: [
             { path: 'index.html', file: multiIndexA, size: 38 },
             { path: 'assets/app.js', file: multiScriptA, size: 16 },
+            { path: 'pages/details.html', file: multiIndexB, size: 38 },
           ],
         },
       ],
@@ -279,6 +280,15 @@ describe('ArtifactFiles remote artifact handling (#7549)', () => {
     expect(await readFile(path.join(path.dirname(multiPageB), 'assets', 'app.js'), 'utf8')).toBe(
       'console.log("B")',
     )
+    await files.openExternal(refMultiA, 1, 'pages/details.html')
+    const details = fileURLToPath(openExternalMock.mock.calls[2]![0])
+    expect(details).toBe(path.join(path.dirname(multiPageA), 'pages', 'details.html'))
+    expect(await readFile(details, 'utf8')).toBe('<script src="assets/app.js"></script>B')
+    for (const file of ['../index.html', 'missing.html', 'assets/app.js', 'https://example.org/']) {
+      await expect(files.openExternal(refMultiA, 1, file)).rejects.toThrow()
+    }
+    await expect(files.openExternal(refCanvas, 1, 'page.html')).rejects.toThrow()
+    expect(openExternalMock).toHaveBeenCalledTimes(3)
     expect(path.basename(canvasPage)).toBe('index.html')
     expect(await readFile(path.join(path.dirname(canvasPage), 'page.html'), 'utf8')).toBe(
       '<p>Canvas frame</p>',

@@ -697,6 +697,45 @@ describe('artifact runtime select-pick behavior', () => {
     nowSpy.mockRestore()
   })
 
+  it('only passes real presentation keys outside typing fields to the parent player', () => {
+    const child = makeFakeElement('p', 'm:1', '', {
+      left: 0,
+      top: 0,
+      right: 100,
+      bottom: 80,
+      width: 100,
+      height: 80,
+    })
+    const { sent, postDrive, listeners } = mountRuntime({ parent: child, child, hitAt: () => null })
+    const player = { postMessage: vi.fn(), close: vi.fn() }
+    const press = (key: string, extra = {}) => {
+      const event = {
+        key,
+        isTrusted: true,
+        shiftKey: false,
+        preventDefault: vi.fn(),
+        stopImmediatePropagation: vi.fn(),
+        ...extra,
+      }
+      for (const fn of listeners.get('keydown') ?? []) fn(event)
+      return event.preventDefault.mock.calls.length
+    }
+    expect(press('ArrowRight')).toBe(0)
+    postDrive({ v: RUNTIME_VERSION, kind: 'select-present-keys' }, [player])
+    expect(press('ArrowRight')).toBe(1)
+    expect(press(' ', { shiftKey: true })).toBe(1)
+    expect(press('Escape', { isTrusted: false })).toBe(0)
+    expect(press('g', { isComposing: true })).toBe(0)
+    expect(press('ArrowLeft', { ctrlKey: true })).toBe(0)
+    expect(press('ArrowRight', { target: { closest: () => child } })).toBe(0)
+    expect(press('e')).toBe(0)
+    expect(player.postMessage.mock.calls).toEqual([
+      [{ key: 'ArrowRight', shift: false }],
+      [{ key: ' ', shift: true }],
+    ])
+    expect(sent).toHaveLength(0)
+  })
+
   it('passes the mode keys on from an editable element only where the page takes no typing', () => {
     const at = { left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 }
     const child = makeFakeElement('p', 'm:25', '', at)

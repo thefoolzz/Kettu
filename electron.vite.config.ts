@@ -109,6 +109,7 @@ const PURE_MODULES = [{ test: /[\\/]src[\\/]shared[\\/]theme-components[\\/]/, s
 const PAGES = {
   index: resolve('src/renderer/index.html'),
   tray: resolve('src/renderer/tray.html'),
+  presentation: resolve('src/renderer/presentation.html'),
   overlay: resolve('src/renderer/overlay.html'),
   computer: resolve('src/renderer/computer-overlay.html'),
   screen: resolve('src/renderer/screen.html'),
@@ -149,6 +150,7 @@ export default defineConfig({
           overlay: resolve('src/preload/overlay.ts'),
           'computer-overlay': resolve('src/preload/computer-overlay.ts'),
           screen: resolve('src/preload/screen.ts'),
+          presentation: resolve('src/preload/presentation.ts'),
         },
       },
     },

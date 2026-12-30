@@ -4,6 +4,8 @@
 
 import { isImagePath } from '@shared/artifact-document'
 import {
+  type ARTIFACT_DEFINITIONS,
+  ARTIFACT_TYPES,
   CONTENT_ENTRIES,
   type ArtifactExportFormat,
   type ArtifactTypeInfo,
@@ -58,13 +60,22 @@ export interface TypePackage {
   exports: readonly ArtifactExportFormat[]
 }
 
-export const BUILT_IN_TYPES: readonly TypePackage[] = [
-  documentType,
-  slidesType,
-  sheetType,
-  diagramType,
-  articleType,
-]
+type BuiltIns = {
+  [Name in ArtifactTypeName]: TypePackage & {
+    name: Name
+    formats: Record<keyof (typeof ARTIFACT_DEFINITIONS)[Name]['viewers'], TypeFormat>
+  }
+}
+
+const packages: BuiltIns = {
+  document: documentType,
+  slides: slidesType,
+  sheet: sheetType,
+  diagram: diagramType,
+  article: articleType,
+}
+
+export const BUILT_IN_TYPES: readonly TypePackage[] = ARTIFACT_TYPES.map((name) => packages[name])
 
 /** The content of a typed artifact does not fit its format; `problems` says where and why. */
 export class ContentError extends Error {

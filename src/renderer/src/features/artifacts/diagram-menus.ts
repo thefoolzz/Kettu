@@ -41,6 +41,7 @@ export interface DiagramContextMenuInput {
   drawing: PageDrawing
   editMode: boolean
   latest: boolean
+  canEdit: boolean
   right: RightCard | null
   heldNodeIds: ReadonlySet<string>
   ask: DockAsk | null
@@ -73,9 +74,10 @@ export function buildDiagramContextMenu(
     if (!node) return null
     const isHeld = heldNodeIds.has(hit.id)
     if (!editMode) {
+      if (!latest) return null
       return {
         items: [
-          ...(latest
+          ...(input.canEdit && !isHeld
             ? [
                 {
                   label: t('viewer.modes.edit'),

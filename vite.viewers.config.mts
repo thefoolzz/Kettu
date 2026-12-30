@@ -3,6 +3,7 @@
 // origin, whose page loads them by relative paths, so the build's paths are relative too.
 
 import { fileURLToPath } from 'node:url'
+import { VIEWER_ENTRIES } from './src/shared/artifact-types.ts'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -28,13 +29,14 @@ export default defineConfig({
     minify: true,
     cssCodeSplit: true,
     rolldownOptions: {
-      input: {
-        document: source('src/renderer/src/viewers/document/main.tsx'),
-        slides: source('src/renderer/src/viewers/slides/main.tsx'),
-        sheet: source('src/renderer/src/viewers/sheet/main.tsx'),
-        diagram: source('src/renderer/src/viewers/diagram/main.tsx'),
-        article: source('src/renderer/src/viewers/article/main.tsx'),
-      },
+      input: Object.fromEntries(
+        Object.values(VIEWER_ENTRIES).flatMap((formats) =>
+          Object.values(formats).map((name) => [
+            name,
+            source(`src/renderer/src/viewers/${name}/main.tsx`),
+          ]),
+        ),
+      ),
       output: {
         entryFileNames: '[name].js',
         chunkFileNames: 'chunks/[name]-[hash].js',

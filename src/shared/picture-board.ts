@@ -1,5 +1,6 @@
 import { pictureAsset } from './artifact-pictures'
 import { CANVAS_FILE, type CanvasDoc } from './canvas-doc'
+import { isHtmlPath } from './artifact-files'
 
 type FileIndex = ReadonlySet<string> | ReadonlyMap<string, string>
 
@@ -7,6 +8,10 @@ const pictureFile = /^picture-p[a-z0-9]+\.(?:html|png)$/
 
 /** Legacy boards had no marker. A loose PNG alone does not identify an empty board. */
 export function isPictureBoard(doc: CanvasDoc, files: FileIndex): boolean {
+  // Removing a frame leaves its HTML available for undo. It can still load arbitrary assets.
+  for (const path of files.keys()) {
+    if (isHtmlPath(path) && !pictureFile.test(path)) return false
+  }
   if (doc.pages.length) {
     return doc.pages.every((page) => {
       const asset = pictureAsset(page)

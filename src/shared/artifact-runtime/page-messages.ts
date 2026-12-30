@@ -208,6 +208,8 @@ export function selectRate({
  */
 export const PAGE_KEYS = ['ArrowLeft', 'ArrowRight', 'Escape', 'g'] as const
 export type PageKey = (typeof PAGE_KEYS)[number]
+export const PRESENT_KEYS = [...PAGE_KEYS, ' ', 'PageDown', 'PageUp'] as const
+export type PresentKey = (typeof PRESENT_KEYS)[number]
 
 /**
  * The keys that change the viewer's mode, which a page passes on only while the viewer comments or
@@ -290,6 +292,8 @@ export type DriveMessage =
   | { v: typeof RUNTIME_VERSION; kind: 'params'; values: Record<string, string | number | boolean> }
   // The frame loads the next version of this page now, which comes back where this one is scrolled.
   | { v: typeof RUNTIME_VERSION; kind: 'keep-scroll' }
+  // A dedicated port for a standalone player, which has no editor or capability relay.
+  | { v: typeof RUNTIME_VERSION; kind: 'select-present-keys' }
   // Pass PAGE_KEYS on as select messages with `key`, or stop; `modes` does the same for MODE_KEYS.
   | {
       v: typeof RUNTIME_VERSION

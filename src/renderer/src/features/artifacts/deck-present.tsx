@@ -1,9 +1,10 @@
+import { slideSheets } from './presentation/sheets'
 import { useMemo } from 'react'
 import { PresentFrame } from './canvas-present'
-import { PresentStage, type PresentSheet } from './present-stage'
+import { PresentStage } from './present-stage'
 import { SlideThumb } from './slides-card'
 import { pageUrl } from './use-artifact'
-import { slideName, type DeckOutline } from './use-deck'
+import type { DeckOutline } from './use-deck'
 
 /**
  * Presenting a deck from `start`, a slide from 1: the same stage a canvas presents on, one slide at
@@ -25,18 +26,7 @@ export function DeckPresent({
   start: number
   onExit: (last: number) => void
 }) {
-  const sheets = useMemo<PresentSheet[]>(
-    () =>
-      deck.slides.map((slide) => ({
-        key: String(slide.number),
-        width: deck.width,
-        height: deck.height,
-        name: slideName(slide),
-        group: '',
-        groupName: '',
-      })),
-    [deck],
-  )
+  const sheets = useMemo(() => slideSheets(deck), [deck])
   // The version's own page, which shows one slide filling the frame.
   const page = pageUrl(url, deck.version)
   return (

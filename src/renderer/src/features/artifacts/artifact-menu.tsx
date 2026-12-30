@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { Fragment, useState } from 'react'
 import { MoreHorizontalIcon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import { Dropdown, Icon } from '@renderer/components/affect/app-shell'
@@ -8,7 +8,14 @@ import {
   DropdownMenuSeparator,
 } from '@renderer/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
+import { useArtifactShares } from './artifact-host'
+import { lazyPart } from '@renderer/components/lazy-part'
+import { PartBoundary } from '@renderer/components/part-boundary'
 import { useArtifactMenu, useEntries, type MenuOptions, type MenuTarget } from './menu-entries'
+
+const ShareButton = lazyPart(() =>
+  import('./share-popover').then((m) => ({ default: m.ShareButton })),
+)
 
 /** The menu behind a More button: the top bar's, or in a pane's head the pane's own tool. */
 export function ArtifactMoreButton({
@@ -17,32 +24,52 @@ export function ArtifactMoreButton({
   ...options
 }: { target: MenuTarget; pane?: boolean } & MenuOptions) {
   const { t } = useTranslation('artifacts')
-  const items = useArtifactMenu(target, options)
+  const [openShare, setOpenShare] = useState(false)
+  const shares = useArtifactShares(target.id, target.kind)
+  const items = useArtifactMenu(target, {
+    ...options,
+    onShare: shares && target.deletedAt === null ? () => setOpenShare(true) : undefined,
+  })
   return (
-    <Dropdown
-      align={pane ? 'end' : 'start'}
-      className="k-av-more"
-      items={items}
-      trigger={({ open, toggle }) => (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={t('viewer.more')}
-                aria-haspopup="menu"
-                aria-expanded={open}
-                onClick={toggle}
-                className={pane ? 'kp-tool' : 'ui-as-icon-btn k-av-btn'}
-              />
-            }
-          >
-            <Icon icon={MoreHorizontalIcon} size={16} />
-          </TooltipTrigger>
-          <TooltipContent>{t('viewer.more')}</TooltipContent>
-        </Tooltip>
+    <>
+      <Dropdown
+        align={pane ? 'end' : 'start'}
+        className="k-av-more"
+        items={items}
+        trigger={({ open, toggle }) => (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={t('viewer.more')}
+                  aria-haspopup="menu"
+                  aria-expanded={open}
+                  onClick={toggle}
+                  className={pane ? 'kp-tool' : 'ui-as-icon-btn k-av-btn'}
+                />
+              }
+            >
+              <Icon icon={MoreHorizontalIcon} size={16} />
+            </TooltipTrigger>
+            <TooltipContent>{t('viewer.more')}</TooltipContent>
+          </Tooltip>
+        )}
+      />
+      {openShare && (
+        <PartBoundary>
+          <ShareButton
+            id={target.id}
+            shown={target.version}
+            head={target.versions}
+            canvas={target.kind === 'canvas'}
+            latest={target.latest}
+            open
+            onOpenChange={setOpenShare}
+          />
+        </PartBoundary>
       )}
-    />
+    </>
   )
 }
 

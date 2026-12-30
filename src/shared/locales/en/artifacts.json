@@ -1,5 +1,6 @@
 {
   "works": {
+    "manageLink": "Manage shared link",
     "library": "Private space",
     "createLink": "Share and copy link",
     "signIn": "Sign in to Kettu to share this work.",
@@ -1483,6 +1484,7 @@
     "heldSlide": "Slide"
   },
   "present": {
+    "failed": "Could not open the presentation. Check the pages in this version and try again.",
     "label": "Presenting {{title}}",
     "controls": "Presentation",
     "position": "{{name}} · {{number}} / {{count}}",
@@ -1558,8 +1560,6 @@
     "undo": "Undo",
     "redo": "Redo",
     "handOffPrompt": "Change what the notes on these frames ask for; leave the rest as it is.",
-    "handedOff": "Handed to the agent",
-    "handOffFailed": "Could not hand it to the agent. {{error}}",
     "legacySplit": "Edit on the canvas",
     "tweaks": {
       "empty": "No frame on this page declares tweaks yet.",

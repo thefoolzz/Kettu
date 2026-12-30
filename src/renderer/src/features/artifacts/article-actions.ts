@@ -16,7 +16,7 @@ import { setViewerState, type ViewerState } from '@renderer/stores/artifact-view
 export interface ArticleActions {
   id: string
   channels: ArticleChannelName[]
-  state: ViewerState
+  state: Pick<ViewerState, 'opened' | 'selection' | 'articleCovers' | 'mode'>
   latest: boolean
   rewrite: ((prompt: string) => void) | null
 }

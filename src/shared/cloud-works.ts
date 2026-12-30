@@ -1,6 +1,11 @@
+import type { ArtifactTypeName } from './artifact-types'
 import type { ShareAccess } from './sharing'
 
-export const CLOUD_TYPES = ['article', 'document', 'slides'] as const
+export const CLOUD_TYPES = [
+  'article',
+  'document',
+  'slides',
+] as const satisfies readonly ArtifactTypeName[]
 export type CloudType = (typeof CLOUD_TYPES)[number]
 export type LinkAccess = Exclude<ShareAccess, 'private'>
 export const SNAPSHOT_ENTRY = 'snapshot.json'

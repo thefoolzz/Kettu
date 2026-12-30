@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, type BrowserWindow, dialog, shell } from 'electron'
-import { ARTIFACT_ENTRY } from '@shared/artifact-files'
+import { ARTIFACT_ENTRY, isWebPageFile } from '@shared/artifact-files'
 import { CANVAS_FILE } from '@shared/canvas-doc'
 import { isImagePath } from '@shared/artifact-document'
 import {
@@ -190,21 +190,30 @@ export class ArtifactFiles {
    * `artifact:open-external`: a copy of the version in the system's temporary folder, opened; a
    * version of several files in a folder of its own.
    */
-  async openExternal(id: unknown, version: unknown): Promise<void> {
-    await shell.openExternal(pathToFileURL(await this.copyOut(id, version)).href)
+  async openExternal(id: unknown, version: unknown, file?: unknown): Promise<void> {
+    await shell.openExternal(pathToFileURL(await this.copyOut(id, version, file)).href)
   }
 
   /**
    * `artifact:reveal`: the same copy as `openExternal` makes, selected in the file manager and
    * never run.
    */
-  async reveal(id: unknown, version: unknown): Promise<void> {
-    shell.showItemInFolder(await this.copyOut(id, version))
+  async reveal(id: unknown, version: unknown, file?: unknown): Promise<void> {
+    shell.showItemInFolder(await this.copyOut(id, version, file))
   }
 
   /** Copies the version's files into the temporary folder; the page that opens it. */
-  private async copyOut(id: unknown, version: unknown): Promise<string> {
+  private async copyOut(id: unknown, version: unknown, file: unknown): Promise<string> {
     const found = await this.find(id, version)
+    const selected = file === null || file === undefined ? ARTIFACT_ENTRY : file
+    if (
+      typeof selected !== 'string' ||
+      !isWebPageFile(selected) ||
+      (selected !== ARTIFACT_ENTRY &&
+        (found.files.some((item) => item.path === CANVAS_FILE) ||
+          !found.files.some((item) => item.path === selected)))
+    )
+      throw new Error(t('artifacts.notFound'))
     await mkdir(this.tempDir, { recursive: true, mode: 0o700 })
     const name = copyOutName(found.id, found.version)
     const canvasExport = await canvasExportOf(found.files, found.title)
@@ -222,7 +231,7 @@ export class ArtifactFiles {
       }
       await rm(folder, { recursive: true, force: true })
       await copyInto(folder, found.files, canvasExport)
-      page = path.join(folder, ARTIFACT_ENTRY)
+      page = path.join(folder, selected)
     }
     return page
   }

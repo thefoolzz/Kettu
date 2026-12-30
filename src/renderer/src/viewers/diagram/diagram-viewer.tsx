@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MinusSignIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
-import type { ViewerConfig, ViewerView } from '@shared/artifact-types'
+import { DIAGRAM_PAGE_PARAM, type ViewerConfig, type ViewerView } from '@shared/artifact-types'
 import { drawPage, streamOf } from '@shared/diagram/drawing'
 import { parseDiagram, type Diagram } from '@shared/diagram/format'
 import { atMaxZoom, atMinZoom } from '@renderer/features/artifacts/camera'
@@ -51,7 +51,8 @@ export function DiagramViewer({ config, view }: { config: ViewerConfig; view: Vi
 
 /** One page filling a thumbnail, or every page under the other for a print. */
 function Still({ diagram, thumbnail }: { diagram: Diagram; thumbnail: boolean }) {
-  const asked = new URLSearchParams(location.search).get('page')
+  const params = new URLSearchParams(location.search)
+  const asked = params.get(DIAGRAM_PAGE_PARAM) ?? params.get('page')
   const pages = thumbnail
     ? [diagram.pages.find((page) => page.id === asked) ?? diagram.pages[0]!]
     : diagram.pages

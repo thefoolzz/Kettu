@@ -201,8 +201,20 @@ export interface AutoPublish {
   blocked: { id: string; reason: AutoBlock }[]
 }
 
+/** Link metadata for a local artifact, without the private library or access code. */
+export interface WorkLinkStatus {
+  id: string
+  link: string
+  version: number
+  access: 'code' | 'public'
+  /** A suspended link can still be stopped. */
+  active: boolean
+}
+
 /** What `sharing:status` and `sharing:changed` carry; the token never leaves main. */
 export interface SharingStatus {
+  workLinks?: WorkLinkStatus[]
+
   kettu: KettuSharing
   cloudflare: CloudflareAccount | null
   published: PublishedArtifact[]

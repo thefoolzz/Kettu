@@ -170,6 +170,8 @@ it('exports only live picture pairs across sheets and preserves a mixed canvas',
     parseCanvasDoc(await readFile(path.join(dir, 'empty', CANVAS_FILE), 'utf8')),
   ).toMatchObject({ board: 'pictures' })
   const custom = await storedFile('custom.html', '<img src="picture-p3.png">')
+  // Removing the custom frame does not remove its HTML or the files it still references.
+  expect(await write('removed-custom', doc, [custom])).toContain('picture-p3.png')
   expect(
     await write(
       'mixed',

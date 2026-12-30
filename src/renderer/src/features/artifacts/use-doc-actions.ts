@@ -1,98 +1,104 @@
-import { useMemo } from 'react'
+import { useMemo, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ArtifactSummary } from '@shared/artifacts'
+import { ARTIFACT_ENTRY } from '@shared/artifact-files'
+import type { ArtifactPngPage } from '@shared/ipc'
 import { toast } from '@renderer/components/ui/toast'
 import { artifactRefOf, errorMessage } from '@renderer/lib/host'
 import { useHostHas } from '@renderer/lib/host-features'
 import { takeVersion } from './saved-version'
-import type { CanvasAgent, DocPageActions } from './canvas-editor'
-import { docLayout } from './canvas-model'
-import { handOff } from './handoff'
+import type { DocPageActions } from './canvas-editor'
+import type { PageActions } from './canvas-view'
 import type { ShownVersion } from './use-artifact'
 
 /** A page's size for its image, within what a frame may be. */
-export function clampSize(width: number, height: number): { width: number; height: number } {
+function clampSize(width: number, height: number): { width: number; height: number } {
   const clamp = (n: number) => Math.min(8_000, Math.max(64, Math.round(n)))
   return { width: clamp(width), height: clamp(height) }
 }
 
-/**
- * What a canvas document's frames offer wherever the editor shows it, the viewer or a session's
- * side panel: a PNG of a frame, presenting from it, and handing frames and notes to an agent.
- */
+/** All page formats use the same save-before-export guard and image bounds. */
 export function useDocActions({
   id,
   title,
   shown,
   latest,
-  doc,
-  summary,
-  agents,
+  pageName,
+  pageFile,
+  area,
   present,
+  askFrames,
 }: {
   id: string
   title: string
   shown: ShownVersion | null
-  /** `shown` is the latest version, not an earlier one picked in the history. */
   latest: boolean
-  /** The document as the editor shows it, with the user's changes not yet saved. */
-  doc: ShownVersion['doc']
-  summary: ArtifactSummary | null
-  agents: readonly CanvasAgent[]
-  /** Presents from the frame with this id. */
-  present: (frameId: string) => void
-}): DocPageActions {
+  pageName: ((index: number) => string) | null
+  pageFile: string | undefined
+  area: RefObject<HTMLDivElement | null>
+  present: (key: string) => void
+  askFrames: DocPageActions['handOff']
+}) {
   const { t } = useTranslation('artifacts')
   const renders = useHostHas('thumbnails') === true
-  return useMemo<DocPageActions>(() => {
-    const indexOf = (pageId: string) => shown?.canvas?.pages.findIndex((p) => p.id === pageId) ?? -1
-    return {
+  return useMemo(() => {
+    function download(page: ArtifactPngPage['page'], width: number, height: number, name: string) {
+      if (!shown) return
+      takeVersion(
+        { id, version: shown.version, canvas: shown.canvas !== null, latest },
+        (version) =>
+          window.kettu.artifacts.png(
+            artifactRefOf(id),
+            version,
+            page,
+            clampSize(width, height),
+            name,
+          ),
+        (error) =>
+          toast(t('canvas.pngFailed', { error: errorMessage(error) }), undefined, {
+            tone: 'warning',
+          }),
+      )
+    }
+    const canvasActions: DocPageActions = {
       download:
         renders && shown
           ? (page) => {
-              const index = indexOf(page.id)
-              takeVersion(
-                { id, version: shown.version, canvas: true, latest },
-                (version) =>
-                  window.kettu.artifacts.png(
-                    artifactRefOf(id),
-                    version,
-                    { group: 0, index: Math.max(0, index) + 1, file: page.file },
-                    clampSize(page.width, page.height),
-                    `${title} - ${page.name}`,
-                  ),
-                (error) =>
-                  toast(t('canvas.pngFailed', { error: errorMessage(error) }), undefined, {
-                    tone: 'warning',
-                  }),
+              const index = shown.canvas?.pages.findIndex((p) => p.id === page.id) ?? -1
+              download(
+                { group: 0, index: Math.max(0, index) + 1, file: page.file },
+                page.width,
+                page.height,
+                `${title} - ${page.name}`,
               )
             }
           : null,
+      hasFile: (page) => !!shown?.paths.has(page.file),
       present: (page) => present(page.id),
-      handOff: (ids) => {
-        if (!doc || !summary || !shown) return
-        const first = ids[0]
-        const canvas =
-          doc.pages.find((p) => p.id === first)?.canvas ??
-          doc.notes.find((n) => n.id === first)?.canvas ??
-          doc.canvases[0]!.id
-        const session =
-          agents.find((a) => a.doing && a.doing !== 'read')?.sessionId ?? summary.sessionId ?? null
-        void handOff({
-          artifact: { id, title, version: shown.version, project: summary.project },
-          layout: docLayout(doc, canvas),
-          ids,
-          session: session || null,
-        })
-          .then((sent) => {
-            if (sent) toast(t('board.handedOff'), undefined, { tone: 'success' })
-          })
-          .catch((error: unknown) =>
-            toast(t('board.handOffFailed', { error: errorMessage(error) }), undefined, {
-              tone: 'warning',
-            }),
-          )
-      },
+      handOff: askFrames,
     }
-  }, [renders, shown, latest, doc, summary, agents, id, title, present, t])
+    const legacyActions: PageActions = {
+      download: renders
+        ? (index) => {
+            const page = shown?.canvas?.pages[index]
+            if (!page) return
+            download(
+              { group: page.group, index: page.index, file: page.file ?? undefined },
+              page.width,
+              page.height,
+              pageName ? `${title} - ${pageName(index)}` : title,
+            )
+          }
+        : null,
+      present: (index) => present(String(index)),
+    }
+    const downloadWebPage =
+      renders && pageFile
+        ? () => {
+            const rect = area.current?.getBoundingClientRect()
+            const page = pageFile !== ARTIFACT_ENTRY ? { group: 0, index: 1, file: pageFile } : null
+            download(page, rect?.width ?? 1280, rect?.height ?? 800, title)
+          }
+        : undefined
+    return { canvasActions, legacyActions, downloadWebPage }
+  }, [id, title, shown, latest, pageName, pageFile, area, present, askFrames, renders, t])
 }

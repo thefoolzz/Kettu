@@ -1,7 +1,6 @@
 // Executes multi-artifact soft delete (with Undo), restore, and permanent deletion across hosts.
 
 import { Delete02Icon } from '@hugeicons/core-free-icons'
-import { CLOUDFLARE_FREE_WORKERS } from '@shared/sharing'
 import { toast } from '@renderer/components/ui/toast'
 import { errorMessage } from '@renderer/lib/host'
 import { i18n } from '@renderer/lib/i18n'
@@ -11,7 +10,8 @@ import {
   restoreArtifact,
   type BatchArtifactTarget,
 } from '@renderer/stores/artifacts'
-import { artifactHostNameNow, artifactSharing, isArtifactHostConnected } from './artifact-host'
+import { stopArtifactSharing } from './actions/publication'
+import { artifactHostNameNow, isArtifactHostConnected } from './artifact-host'
 import { runBatchArtifactOp, type BatchArtifactOpResult } from './batch-selection'
 import { deletedToast } from './menu-entries'
 
@@ -23,15 +23,6 @@ function offlineReason(id: string): string | null {
     : i18n.t('artifacts:batch.hostOfflineLocal')
 }
 
-async function unpublishOrThrow(id: string): Promise<void> {
-  const result = await artifactSharing(id).unpublish(id)
-  if ('failed' in result) {
-    throw new Error(
-      i18n.t(`artifacts:share.failures.${result.failed}`, { count: CLOUDFLARE_FREE_WORKERS }),
-    )
-  }
-}
-
 /** Moves multiple artifacts to Recently deleted and offers an Undo toast for every item moved. */
 export async function runBatchSoftDelete(
   items: readonly BatchArtifactTarget[],
@@ -41,7 +32,7 @@ export async function runBatchSoftDelete(
     items,
     async (item) => {
       if (options.unpublishPublished && item.published) {
-        await unpublishOrThrow(item.id)
+        await stopArtifactSharing(item.id)
       }
       await deleteArtifact(item.id)
     },
@@ -132,7 +123,7 @@ export async function runBatchErase(
     items,
     async (item) => {
       if (options.unpublishPublished && item.published) {
-        await unpublishOrThrow(item.id)
+        await stopArtifactSharing(item.id)
       }
       await eraseArtifact(item.id)
     },

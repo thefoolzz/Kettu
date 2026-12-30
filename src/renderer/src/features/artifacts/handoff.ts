@@ -8,7 +8,6 @@ import { artifactRefOf } from '@renderer/lib/host'
 import { i18n } from '@renderer/lib/i18n'
 import { block, boundary } from './anchors'
 import { contains, overlaps, type DocLayout } from './canvas-model'
-import { NEW_SESSION, sendToSession } from './send-targets'
 
 /** The widest a page's image goes into a message; a larger page is scaled down. */
 const IMAGE_WIDTH = 1600
@@ -208,24 +207,4 @@ export async function frameHandOff(input: {
       images.push({ type: 'ref', ref: { kind: 'image', mimeType: 'image/png', data: data64 } })
   }
   return { text, images }
-}
-
-/**
- * Sends the selection to a session as one user message, or opens New session with its text
- * drafted when there is no session to send to.
- */
-export async function handOff(input: {
-  artifact: { id: string; title: string; version: number; project: string }
-  layout: DocLayout
-  ids: readonly string[]
-  session: string | null
-}): Promise<boolean> {
-  const { text, images } = await frameHandOff({ ...input, images: !!input.session })
-  const how = await sendToSession(
-    input.artifact.project,
-    input.session ?? NEW_SESSION,
-    text,
-    images,
-  )
-  return how === 'sent'
 }

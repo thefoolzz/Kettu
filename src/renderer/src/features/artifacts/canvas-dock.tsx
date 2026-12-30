@@ -49,6 +49,7 @@ const FBAR_RISE = 70
 /** What a page's actions do, from the editor. */
 export interface DocPageActions {
   download: ((page: CanvasPage) => void) | null
+  hasFile: (page: CanvasPage) => boolean
   present: (page: CanvasPage) => void
   handOff: (ids: string[]) => void
   picture?: { inline: boolean; edit: () => void; reference: MenuItem; toChat: (() => void) | null }
@@ -184,6 +185,7 @@ export function FrameActs({
     )
   }
   const { picture } = actions
+  const ready = actions.hasFile(frame)
   const [renaming, setRenaming] = useState(false)
   if (renaming && picture && !readOnly && !frame.locked) {
     return (
@@ -230,7 +232,7 @@ export function FrameActs({
     ...(onRetry
       ? [{ label: t('viewer.retry'), icon: ArrowReloadHorizontalIcon, onSelect: onRetry }]
       : []),
-    ...((editMode || picture) && !readOnly
+    ...(ready && ((editMode && !readOnly) || picture)
       ? [{ label: t('canvas.presentFrom'), icon: PlayIcon, onSelect: () => actions.present(frame) }]
       : []),
     ...(!picture && !readOnly
@@ -239,7 +241,7 @@ export function FrameActs({
     ...(!picture && !readOnly && !editMode && tweaks
       ? [{ label: t('board.page.tweak'), icon: SlidersHorizontalIcon, onSelect: onTweak }]
       : []),
-    ...(actions.download
+    ...(ready && actions.download
       ? [
           {
             label: t('canvas.downloadPng'),
@@ -290,7 +292,8 @@ export function FrameActs({
           <HugeiconsIcon icon={SlidersHorizontalIcon} size={16} strokeWidth={1.9} />
         </button>
       ) : (
-        !picture && (
+        !picture &&
+        ready && (
           <button
             type="button"
             className="k-ce-acts__btn"

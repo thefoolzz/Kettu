@@ -4,7 +4,7 @@
 import type { PluginSlotExportResult } from '@shared/plugin-slot-content'
 import { MAX_SAFE_NAME_BYTES, safeName } from '@shared/file-name'
 import { savedVersion, type VersionTaken } from '@renderer/features/artifacts/saved-version'
-import { exportWith } from '@renderer/features/artifacts/menu-entries'
+import { exportWith } from '@renderer/features/artifacts/actions/export-progress'
 import { openPluginPage } from '@renderer/features/marketplace/plugin-landing'
 import { artifactHost, hostAt } from '@renderer/lib/host'
 import { currentLocale } from '@renderer/lib/i18n'
@@ -73,6 +73,7 @@ interface ExportedArtifact extends VersionTaken {
   type: string | null
   /** The workbook's sheet shown, from 0. */
   sheet?: number
+  pageFile?: string
 }
 
 const EXPORTED_AS: Record<string, 'md' | 'csv'> = { document: 'md', sheet: 'csv' }
@@ -85,7 +86,17 @@ async function artifactText(
   const { id } = taken
   const version = await savedVersion(taken)
   const format = EXPORTED_AS[type ?? '']
-  if (!format) return (await hostAt(hostId, 'artifacts.read', { id, version })).html
+  if (!format) {
+    if (taken.pageFile) {
+      const { bytes } = await hostAt(hostId, 'artifacts.file', {
+        id,
+        version,
+        path: taken.pageFile,
+      })
+      return new TextDecoder().decode(bytes)
+    }
+    return (await hostAt(hostId, 'artifacts.read', { id, version })).html
+  }
   const { files } = await hostAt(hostId, 'artifacts.export', {
     id,
     version,

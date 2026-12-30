@@ -21,21 +21,18 @@ import { useTranslation } from 'react-i18next'
 import type { ArtifactOfficeFile } from '@shared/artifact-office-file'
 import {
   CONTENT_ENTRIES,
-  EXPORT_FORMATS,
   type ArtifactExportFormat,
   type ArtifactTypeName,
 } from '@shared/artifact-types'
 import { Icon, type MenuItem } from '@renderer/components/affect/app-shell'
 import { toast } from '@renderer/components/ui/toast'
-import { useArtifactFormats } from '@renderer/features/slots/export-slot'
+import { useExportActions } from './actions/use-export-actions'
 import { copyOrTell } from '@renderer/lib/clipboard'
 import { basename } from '@renderer/lib/format'
-import { artifactRefOf, errorMessage, host } from '@renderer/lib/host'
-import { useHostHas, useHostHasRecord } from '@renderer/lib/host-features'
+import { errorMessage, host } from '@renderer/lib/host'
+import { useHostHasRecord } from '@renderer/lib/host-features'
 import { askArtifactDialog } from '@renderer/stores/artifacts'
-import { savedVersion, takeVersion } from './saved-version'
-import { canSaveFolders, exportWith } from './menu-entries'
-import { saveBack, saveBackBlocked, stopSaveBackSync } from './save-back'
+import { takeVersion } from './saved-version'
 
 const FORMATS = {
   docx: { label: 'doc.export.word', icon: Doc01Icon },
@@ -70,6 +67,7 @@ export interface ExportProps {
   officeFile?: ArtifactOfficeFile | null
   /** The workbook's sheet shown, from 0, which CSV writes, or the diagram's page. */
   sheet?: number
+  pageFile?: string
   /** Saves a single page as an image, where a host can render it. */
   onDownloadPng?: () => void
 }
@@ -87,13 +85,11 @@ export function useExportItems({
   projectFile,
   officeFile = null,
   sheet,
+  pageFile,
   onDownloadPng,
 }: ExportProps): MenuItem[] {
   const { t } = useTranslation('artifacts')
-  // A PDF is printed by a desktop app, also for the web client it serves.
-  const prints = useHostHas('thumbnails')
   const savesToProject = useHostHasRecord('projectFiles') === true
-  const noFolder = files > 1 && !canSaveFolders()
   const tile = (format: string, icon: IconSvgElement) => (
     <span className="ads-export__tile" data-format={format}>
       <Icon icon={icon} size={15} />
@@ -101,44 +97,42 @@ export function useExportItems({
   )
   const taken = { id, version, canvas, latest }
   const failed = (error: unknown) => toast(errorMessage(error), undefined, { tone: 'warning' })
-  const added = useArtifactFormats({
+  const { formats, plugins, office } = useExportActions({
     ...taken,
     title,
-    type: type ?? (canvas ? null : 'page'),
+    type,
     sheet,
-  }).map((format): MenuItem => ({
+    files,
+    officeFile,
+    pageFile,
+  })
+  const added = plugins.map((format): MenuItem => ({
     label: format.label,
     logo: tile('plugin', format.icon),
     description: format.plugin.title,
     onSelect: format.open,
   }))
   const items: MenuItem[] = []
-  if (type) {
-    for (const format of EXPORT_FORMATS[type]) {
-      if (format === 'pdf' && !prints) continue
-      const shape = FORMATS[format]
-      const blocked = format === 'md' && noFolder
-      items.push({
-        label: t(shape.label),
-        logo: tile(format, shape.icon),
-        description: blocked ? t('menu.exportNoFolders') : undefined,
-        shortcut: blocked
-          ? undefined
+  for (const { format, blocked, run } of formats) {
+    const shape = format
+      ? FORMATS[format]
+      : ({ label: 'export.files', icon: FolderOpenIcon } as const)
+    items.push({
+      label: t(shape.label),
+      logo: tile(format ?? 'files', shape.icon),
+      description: blocked ? t('menu.exportNoFolders') : undefined,
+      shortcut: blocked
+        ? undefined
+        : !format
+          ? t('export.fileCount', { count: files })
           : format === 'md' && files > 1
             ? t('doc.export.withPictures')
             : `.${format}`,
-        disabled: blocked,
-        onSelect: () =>
-          exportWith(title, async () =>
-            window.kettu.artifacts.exportAs(
-              artifactRefOf(id),
-              await savedVersion(taken),
-              format,
-              type === 'diagram' || format === 'csv' ? sheet : undefined,
-            ),
-          ),
-      })
-    }
+      disabled: blocked,
+      onSelect: run,
+    })
+  }
+  if (type) {
     items.push(...added)
     if (type === 'document' && project !== null && savesToProject) {
       const saveTo = (): void =>
@@ -184,14 +178,14 @@ export function useExportItems({
         )
       }
     }
-    if (officeFile) {
+    if (office) {
+      const { file: officeFile, blocked, save, toggle } = office
       const file = basename(officeFile.path)
       const folder = officeFile.path.includes('/')
         ? officeFile.path.slice(0, officeFile.path.lastIndexOf('/') + 1)
         : project
           ? basename(project)
           : undefined
-      const blocked = saveBackBlocked(officeFile)
       items.push(
         {
           label: t('saveBack.menu', { file }),
@@ -200,12 +194,7 @@ export function useExportItems({
           divider: true,
           disabled: blocked !== undefined,
           description: blocked,
-          onSelect: () =>
-            takeVersion(
-              taken,
-              (version) => saveBack(id, version, officeFile, officeFile.sync),
-              failed,
-            ),
+          onSelect: save,
         },
         {
           label: t('saveBack.sync'),
@@ -216,10 +205,7 @@ export function useExportItems({
             !officeFile.sync && officeFile.stopped === 'changed'
               ? t('saveBack.stoppedChanged')
               : undefined,
-          onSelect: () =>
-            officeFile.sync
-              ? stopSaveBackSync(id, officeFile)
-              : takeVersion(taken, (version) => saveBack(id, version, officeFile, true), failed),
+          onSelect: toggle,
         },
       )
     }
@@ -241,17 +227,6 @@ export function useExportItems({
       })
     }
   } else {
-    items.push({
-      label: t('export.files'),
-      logo: tile('files', FolderOpenIcon),
-      description: noFolder ? t('menu.exportNoFolders') : undefined,
-      shortcut: noFolder ? undefined : t('export.fileCount', { count: files }),
-      disabled: noFolder,
-      onSelect: () =>
-        exportWith(title, async () =>
-          window.kettu.artifacts.export(artifactRefOf(id), await savedVersion(taken)),
-        ),
-    })
     if (onDownloadPng) {
       items.push({
         label: t('canvas.downloadPng'),

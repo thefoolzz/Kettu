@@ -8,6 +8,7 @@ import {
   type ArtifactSession,
   type ArtifactSummary,
 } from '@shared/artifacts'
+import type { ArtifactKind } from '@shared/artifact-types'
 import type { AgentId } from '@shared/thread'
 import { basename } from '@renderer/lib/format'
 
@@ -21,19 +22,7 @@ export type ArtifactStatus = 'updated' | 'reply' | 'published'
 
 export const ARTIFACT_STATUSES: readonly ArtifactStatus[] = ['updated', 'reply', 'published']
 
-/** The kinds Kettu makes: the types first, then pages. */
-export type ArtifactKind =
-  'document' | 'slides' | 'sheet' | 'diagram' | 'article' | 'web' | 'canvas'
-
-export const ARTIFACT_KINDS: readonly ArtifactKind[] = [
-  'document',
-  'slides',
-  'sheet',
-  'diagram',
-  'article',
-  'web',
-  'canvas',
-]
+export { ARTIFACT_KINDS, type ArtifactKind } from '@shared/artifact-types'
 
 export function artifactKind(
   artifact: Pick<ArtifactSummary, 'type' | 'pages' | 'canvas'>,

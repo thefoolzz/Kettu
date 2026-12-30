@@ -1,6 +1,7 @@
 // The host an artifact is kept on, for the parts that show it: its sharing, what it offers and
 // whether it is reached. An artifact of this computer's takes the window's own.
 
+import type { SharingStatus } from '@shared/sharing'
 import { CLOUD_TYPES } from '@shared/cloud-works'
 import type { ArtifactRecord } from '@shared/remote/host-admin'
 import { hostDisplayName } from '@shared/remote/hosts'
@@ -22,15 +23,22 @@ export function useArtifactShareMode(id: string): 'work' | 'page' | null {
   const hostId = artifactHost(id)
   const scope = hostId === null ? LOCAL_SCOPE : hostScope(hostId)
   const known = scope.useInfoStore((s) => s.info?.sharing === true)
-  const published = useArtifactPublished(id)
+  const published = scope.sharing.useSharingStore(
+    (s) =>
+      s.status?.published.some((page) => page.id === id) ||
+      s.status?.unanswered?.some((sent) => sent.id === id && !sent.unmatched),
+  )
   const works = scope.sharing.useSharingStore((s) => s.status?.kettu.works)
   if (!published && (works || (!isWeb && hostId === null))) return 'work'
-  return (isWeb ? known : published) ? 'page' : null
+  return published || (isWeb && known) ? 'page' : null
 }
 
 export function useArtifactShares(id: string, kind?: string | null): boolean {
   const mode = useArtifactShareMode(id)
-  return mode === 'work' ? CLOUD_TYPES.some((type) => type === kind) : mode === 'page'
+  const linked = artifactSharing(id).useSharingStore((s) =>
+    s.status?.workLinks?.some((link) => link.id === id),
+  )
+  return mode === 'work' ? linked || CLOUD_TYPES.some((type) => type === kind) : mode === 'page'
 }
 
 /**
@@ -44,20 +52,23 @@ export function usePartThumbnails(id: string): boolean {
   return (isWeb || hostId !== null ? known : true) === true
 }
 
+function hasPublication(status: SharingStatus | null, id: string): boolean | null {
+  if (!status) return null
+  return (
+    status.published.some((page) => page.id === id) ||
+    status.workLinks?.some((link) => link.id === id) === true ||
+    status.unanswered?.some((sent) => sent.id === id && !sent.unmatched) === true
+  )
+}
+
 /** Whether the artifact is published by its host, or null until the host has said. */
 export function useArtifactPublished(id: string): boolean | null {
-  return artifactSharing(id).useSharingStore((s) =>
-    s.status ? s.status.published.some((page) => page.id === id) : null,
-  )
+  return artifactSharing(id).useSharingStore((s) => hasPublication(s.status, id))
 }
 
 /** Whether the artifact is currently known to be published on its host, outside any component. */
 export function isArtifactPublishedNow(id: string): boolean {
-  return (
-    artifactSharing(id)
-      .useSharingStore.getState()
-      .status?.published.some((page) => page.id === id) ?? false
-  )
+  return hasPublication(artifactSharing(id).useSharingStore.getState().status, id) ?? false
 }
 
 /** Whether the artifact's host answers now: this computer's agent host, or the other host's session. */

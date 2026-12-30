@@ -26,6 +26,7 @@ import { assertPdfPrintable } from './files'
 import { filterArtifactRequests, frameArtifact, mayNavigate } from './guards'
 import { artifactHost } from './origins'
 import { WINDOW_PROXY } from './policy'
+import { DIAGRAM_PAGE_PARAM } from '@shared/artifact-types'
 import { CAPTURE_LOOK, partPlan, type Size, type ViewerPart } from './part-thumbnails'
 import { printViewer, viewerResults } from './print'
 import { isStored, REMOTE_CONTENT_WAIT_MS, serveArtifacts, type ArtifactSource } from './protocol'
@@ -147,7 +148,7 @@ export function thumbnailDocument(
   if (part.theme) query.set('theme', part.theme)
   if (part.sheet !== undefined) query.set('sheet', String(part.sheet))
   if (part.section !== undefined) query.set('section', part.section)
-  if (part.page !== undefined) query.set('page', part.page)
+  if (part.page !== undefined) query.set(DIAGRAM_PAGE_PARAM, part.page)
   if (card) {
     query.set('channel', card.channel)
     query.set('card', card.block)
@@ -269,6 +270,11 @@ export class Thumbnails {
   private session: Session | null = null
 
   constructor(private readonly deps: ThumbnailDeps) {}
+
+  /** Presentations use this same no-permissions, no-capabilities session. */
+  get playbackSession(): Session | null {
+    return this.session
+  }
 
   /** The thumbnails' own session: the protocol, the request filter, no permissions, the proxy. */
   async install(session: Session): Promise<void> {
@@ -764,6 +770,10 @@ async function hideScrollbars(contents: WebContents): Promise<void> {
 /** The offscreen window opens nothing, moves nowhere and plays nothing. */
 function guardThumbnail(contents: WebContents): void {
   contents.setAudioMuted(true)
+  guardPlayback(contents)
+}
+
+export function guardPlayback(contents: WebContents, allowedHost?: string): void {
   contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
   contents.on('will-navigate', (event) => event.preventDefault())
@@ -774,7 +784,11 @@ function guardThumbnail(contents: WebContents): void {
     const host = frameArtifact(frame)
     const branch = frame.parent !== null && frame.parent.parent === null
     const allowed =
-      host === null ? artifactHost(details.url) !== null : mayNavigate(host, details.url, branch)
+      host === null
+        ? allowedHost
+          ? artifactHost(details.url) === allowedHost
+          : artifactHost(details.url) !== null
+        : mayNavigate(host, details.url, branch)
     if (!allowed) details.preventDefault()
   })
 }

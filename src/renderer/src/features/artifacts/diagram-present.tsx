@@ -1,12 +1,9 @@
+import { diagramSheets } from './presentation/sheets'
 import { useMemo } from 'react'
 import { useDark } from '@renderer/hooks/use-dark'
 import { PagePicture } from '@renderer/viewers/diagram/page-drawing'
 import { PresentStage, type PresentSheet } from './present-stage'
 import { drawingOf, type ReadDiagram } from './use-diagram'
-
-/** A page fills a slide's shape, whatever its own is. */
-const WIDTH = 1280
-const HEIGHT = 720
 
 /** Presenting a diagram page by page, on the stage a deck and a canvas present on. */
 export function DiagramPresent({
@@ -21,18 +18,7 @@ export function DiagramPresent({
   onExit: (last: string) => void
 }) {
   const { pages } = read.diagram
-  const sheets = useMemo<PresentSheet[]>(
-    () =>
-      pages.map((page) => ({
-        key: page.id,
-        width: WIDTH,
-        height: HEIGHT,
-        name: page.name,
-        group: '',
-        groupName: '',
-      })),
-    [pages],
-  )
+  const sheets = useMemo(() => diagramSheets(pages), [pages])
   // The stage is dark whatever the theme is; the page keeps the theme it is read in.
   const dark = useDark()
   const picture = (sheet: PresentSheet) => {

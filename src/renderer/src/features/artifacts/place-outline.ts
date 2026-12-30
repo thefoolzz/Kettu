@@ -38,46 +38,50 @@ async function text(id: string, version: number, path: string): Promise<string> 
 }
 
 async function outlineOf(id: string, version: number, kind: OutlineKind): Promise<ArtifactOutline> {
-  if (kind === 'canvas') {
-    const doc = parseCanvasDoc(await text(id, version, CANVAS_FILE))
-    return {
-      pages: doc.canvases.map((c) => ({ id: c.id, name: c.name })),
-      frames: doc.pages.map((p) => ({ id: p.id, name: p.name })),
+  switch (kind) {
+    case 'canvas': {
+      const doc = parseCanvasDoc(await text(id, version, CANVAS_FILE))
+      return {
+        pages: doc.canvases.map((c) => ({ id: c.id, name: c.name })),
+        frames: doc.pages.map((p) => ({ id: p.id, name: p.name })),
+      }
+    }
+    case 'slides': {
+      const [{ parseDeck }, { slideTitle }] = await Promise.all([
+        import('@shared/artifact-slides'),
+        import('@shared/artifact-changes'),
+      ])
+      const parsed = parseDeck(await text(id, version, CONTENT_ENTRIES.slides))
+      if (!('deck' in parsed)) return { slides: [] }
+      return {
+        slides: parsed.deck.slides.map((slide, i) => ({ number: i + 1, title: slideTitle(slide) })),
+      }
+    }
+    case 'diagram': {
+      const [{ parseDiagram }, { diagramOutline }] = await Promise.all([
+        import('@shared/diagram/format'),
+        import('@shared/diagram/changes'),
+      ])
+      const parsed = parseDiagram(await text(id, version, CONTENT_ENTRIES.diagram))
+      return 'diagram' in parsed ? diagramOutline(parsed.diagram) : { pages: [], nodes: [] }
+    }
+    case 'article': {
+      const parsed = parseArticle(await text(id, version, CONTENT_ENTRIES.article))
+      return 'article' in parsed
+        ? {
+            blocks: articleBlocks(parsed.article).map((block) => ({
+              id: block.id,
+              name: articleBlockText(block).slice(0, 120) || block.id,
+            })),
+          }
+        : { blocks: [] }
+    }
+    case 'document': {
+      const { documentSections } = await import('@shared/artifact-changes')
+      const sections = documentSections(await text(id, version, CONTENT_ENTRIES.document))
+      return { sections: sections.map((s) => ({ slug: s.slug, heading: s.heading })) }
     }
   }
-  if (kind === 'slides') {
-    const [{ parseDeck }, { slideTitle }] = await Promise.all([
-      import('@shared/artifact-slides'),
-      import('@shared/artifact-changes'),
-    ])
-    const parsed = parseDeck(await text(id, version, CONTENT_ENTRIES.slides))
-    if (!('deck' in parsed)) return { slides: [] }
-    return {
-      slides: parsed.deck.slides.map((slide, i) => ({ number: i + 1, title: slideTitle(slide) })),
-    }
-  }
-  if (kind === 'diagram') {
-    const [{ parseDiagram }, { diagramOutline }] = await Promise.all([
-      import('@shared/diagram/format'),
-      import('@shared/diagram/changes'),
-    ])
-    const parsed = parseDiagram(await text(id, version, CONTENT_ENTRIES.diagram))
-    return 'diagram' in parsed ? diagramOutline(parsed.diagram) : { pages: [], nodes: [] }
-  }
-  if (kind === 'article') {
-    const parsed = parseArticle(await text(id, version, CONTENT_ENTRIES.article))
-    return 'article' in parsed
-      ? {
-          blocks: articleBlocks(parsed.article).map((block) => ({
-            id: block.id,
-            name: articleBlockText(block).slice(0, 120) || block.id,
-          })),
-        }
-      : { blocks: [] }
-  }
-  const { documentSections } = await import('@shared/artifact-changes')
-  const sections = documentSections(await text(id, version, CONTENT_ENTRIES.document))
-  return { sections: sections.map((s) => ({ slug: s.slug, heading: s.heading })) }
 }
 
 /** The outline of an artifact's version, read now when it is not kept; null when it cannot be. */

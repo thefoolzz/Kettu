@@ -63,7 +63,8 @@ import {
   useViewStore,
   visibleSidePane,
 } from '@renderer/stores/view'
-import { artifactKind, type ArtifactKind } from '@renderer/features/artifacts/model'
+import { KIND_UI } from '@renderer/features/artifacts/kinds'
+import { artifactKind } from '@renderer/features/artifacts/model'
 import { useArtifactsStore } from '@renderer/stores/artifacts'
 import { useNarrowWindow, usePhoneWindow } from './narrow'
 import { OverlayBoundaryContext } from './overlay-boundary'
@@ -149,18 +150,8 @@ const MIN_WIDTH = 360
 let lastAreaWidth = 0
 // The panel keeps one width whatever tab it shows.
 const PANEL = { id: 'side-panel', defaultSize: '480px', minSize: MIN_WIDTH } as const
-// An artifact opens the panel at the width tier its kind reads at: the middle one for a canvas, a
-// deck or a web page, whose page list, slides and laid-out pages want the room; a document reads
-// narrow. Only while the content beside it keeps room to read.
-const ARTIFACT_PANEL: Record<ArtifactKind, number | null> = {
-  canvas: 648,
-  slides: 648,
-  web: 648,
-  document: null,
-  sheet: 648,
-  diagram: 648,
-  article: null,
-}
+// Leave room for a page list beside a wide artifact, if the main pane can spare it.
+const WIDE_ARTIFACT_PANEL = 648
 // The Swarm lanes + board view opens at 640px by default when room allows.
 const SWARM_PANEL_WIDTH = 640
 const CONTENT_ROOM = 560
@@ -335,7 +326,7 @@ export function SidePanelArea({
   const artifactId = doc?.kind === 'artifact' ? doc.id : undefined
   const artifactWidth = useArtifactsStore((s) => {
     const shown = artifactId ? s.list?.find((a) => a.id === artifactId) : undefined
-    return shown ? ARTIFACT_PANEL[artifactKind(shown)] : null
+    return shown && KIND_UI[artifactKind(shown)].widePanel ? WIDE_ARTIFACT_PANEL : null
   })
   const desiredWidth = held === 'swarm' ? SWARM_PANEL_WIDTH : artifactWidth
   const minContentRoom = held === 'swarm' ? MIN_WIDTH : CONTENT_ROOM

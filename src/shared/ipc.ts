@@ -1,4 +1,5 @@
 import type { ThemeComponentSource } from './theme-components/files'
+import type { PresentationPlan } from './artifact-presentation'
 import type { WorkRequest, WorkResult } from './cloud-works'
 import type { AccountStatus } from './account'
 import type { ModelPreview } from './operations'
@@ -686,8 +687,12 @@ export interface IpcInvokeContract
     args: [id: string, version: number, part: ThumbnailPart]
     result: string | null
   }
-  'artifact:open-external': { args: [id: string, version: number]; result: void }
-  'artifact:reveal': { args: [id: string, version: number]; result: void }
+  'artifact:present': { args: [id: string, plan: PresentationPlan]; result: string | null }
+  'artifact:open-external': {
+    args: [id: string, version: number, file: string | null]
+    result: void
+  }
+  'artifact:reveal': { args: [id: string, version: number, file: string | null]; result: void }
   // The path written; false when the user cancelled the save dialog.
   'artifact:export': { args: [id: string, version: number]; result: string | false }
   // A page's image as a base64 PNG, for a message to an agent; null when it cannot render.
@@ -1422,9 +1427,10 @@ export interface KettuApi
      */
     partThumbnail(id: string, version: number, part: ThumbnailPart): Promise<string | null>
     /** Opens a copy of the version in the default browser, outside the app's isolation. */
-    openExternal(id: string, version: number): Promise<void>
+    present(id: string, plan: PresentationPlan): Promise<string | null>
+    openExternal(id: string, version: number, file?: string): Promise<void>
     /** Selects a copy of the version in the system file manager, as `openExternal` would open it. */
-    reveal(id: string, version: number): Promise<void>
+    reveal(id: string, version: number, file?: string): Promise<void>
     /**
      * Asks where to save the version: its HTML file, or a folder for its files when it has
      * several. The path written, true where a browser saved it, or false when the user cancelled.

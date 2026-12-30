@@ -54,6 +54,7 @@ import { useHostName } from '@renderer/stores/window-host'
 import { ArtifactMoreButton } from './artifact-menu'
 import { artifactData } from './artifact-data'
 import { articleLabel, KIND_ICON } from './kinds'
+import { artifactTarget } from './actions/target'
 import { artifactKind, foldForMatch, isUnseen } from './model'
 import {
   dayGroups,
@@ -486,20 +487,7 @@ function ArtifactRow({
     <span onDoubleClick={(event) => event.stopPropagation()}>
       <ArtifactMoreButton
         pane
-        target={{
-          id: artifact.id,
-          title: artifact.title,
-          version: artifact.version,
-          latest: true,
-          versions: artifact.version,
-          files: artifact.files,
-          sessionId: artifact.sessionId,
-          kind: artifactKind(artifact),
-          project: artifact.project,
-          scratch: artifact.scratch,
-          deletedAt: artifact.deletedAt,
-          type: artifact.type,
-        }}
+        target={artifactTarget(artifact.id, artifact.title, artifact)}
         inSession={inSession}
         onReference={onReference}
         onOpen={() => onOpen(true)}

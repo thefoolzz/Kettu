@@ -12,6 +12,7 @@ import {
   SLIDE_LAYOUTS,
 } from '@shared/artifact-slides'
 import { MAX_EMBEDDED_DIAGRAMS } from '@shared/diagram-embed'
+import { EXPORT_FORMATS } from '@shared/artifact-types'
 import type { ContentDraft, TypePackage } from './registry'
 
 function checkSlides(draft: ContentDraft): string[] {
@@ -130,7 +131,7 @@ const DIAGRAMS =
   'Edits to the diagram appear live on the slide; PowerPoint, PDF exports and published copies ' +
   `freeze it as a picture at export time. Up to ${MAX_EMBEDDED_DIAGRAMS} distinct diagrams per deck.`
 
-export const slidesType: TypePackage = {
+export const slidesType = {
   name: 'slides',
   title: 'Slides',
   summary:
@@ -145,5 +146,5 @@ export const slidesType: TypePackage = {
     diagrams: { title: 'Embedded diagrams', text: DIAGRAMS },
   },
   capabilities: ['content'],
-  exports: ['pptx', 'pdf'],
-}
+  exports: EXPORT_FORMATS.slides,
+} satisfies TypePackage

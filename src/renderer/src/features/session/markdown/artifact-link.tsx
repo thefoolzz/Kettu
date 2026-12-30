@@ -14,7 +14,7 @@ import {
 } from '@renderer/components/ui/context-menu'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@renderer/components/ui/hover-card'
 import { usePartThumbnails } from '@renderer/features/artifacts/artifact-host'
-import { KIND_ICON } from '@renderer/features/artifacts/kinds'
+import { KIND_ICON, KIND_UI } from '@renderer/features/artifacts/kinds'
 import { artifactKind, type ArtifactKind } from '@renderer/features/artifacts/model'
 import { landingPlace } from '@renderer/features/artifacts/change-walk'
 import { readPlaceOutline, usePlaceOutline } from '@renderer/features/artifacts/place-outline'
@@ -92,7 +92,7 @@ export function ArtifactLink({
       : null
   const [hovered, setHovered] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const outlineKind = kind === 'web' || kind === 'sheet' ? null : kind
+  const outlineKind = kind ? KIND_UI[kind].outline : null
   const outline = usePlaceOutline(
     artifactId,
     summary?.version ?? null,

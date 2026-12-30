@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { documentFileName, projectFileProblem } from '@shared/artifact-project-file'
 import { ARTIFACT_TITLE_CHARS, longer } from '@shared/artifacts'
-import { CLOUDFLARE_FREE_WORKERS } from '@shared/sharing'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,7 +37,7 @@ import {
   useArtifactsStore,
   type ArtifactDialog,
 } from '@renderer/stores/artifacts'
-import { artifactSharing } from './artifact-host'
+import { stopArtifactSharing } from './actions/publication'
 import { runBatchErase, runBatchSoftDelete } from './batch-ops'
 import { removeCard } from './card-dust'
 import { deletedToast } from './menu-entries'
@@ -359,17 +358,7 @@ function DeleteDialog({
     onClose()
     try {
       if (takeDown) {
-        const result = await artifactSharing(target.id).unpublish(target.id)
-        if ('failed' in result) {
-          toast(
-            t(`share.failures.${result.failed}`, { count: CLOUDFLARE_FREE_WORKERS }),
-            undefined,
-            {
-              tone: 'warning',
-            },
-          )
-          return
-        }
+        await stopArtifactSharing(target.id)
       }
       await removeCard(target.id, () => deleteArtifact(target.id))
       deletedToast(target.id, target.title)
@@ -547,17 +536,7 @@ function EraseDialog({
     onClose()
     try {
       if (takeDown && target.published) {
-        const result = await artifactSharing(target.id).unpublish(target.id)
-        if ('failed' in result) {
-          toast(
-            t(`share.failures.${result.failed}`, { count: CLOUDFLARE_FREE_WORKERS }),
-            undefined,
-            {
-              tone: 'warning',
-            },
-          )
-          return
-        }
+        await stopArtifactSharing(target.id)
       }
       await removeCard(target.id, () => eraseArtifact(target.id))
     } catch (failure) {

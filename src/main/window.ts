@@ -220,6 +220,32 @@ export function isDevToolsContents(contents: WebContents): boolean {
   return window !== null && devtoolsWindows.has(window)
 }
 
+// A player is independent of the app's navigation and does not participate in session restore.
+const presentationWindows = new WeakSet<BrowserWindow>()
+let creatingPresentation = false
+
+export function createPresentationWindow(
+  options: Electron.BrowserWindowConstructorOptions,
+): BrowserWindow {
+  creatingPresentation = true
+  try {
+    const window = new BrowserWindow({
+      show: false,
+      backgroundColor: backgroundColor(),
+      autoHideMenuBar: true,
+      ...options,
+      webPreferences: {
+        ...options.webPreferences,
+        preload: join(__dirname, '../preload/presentation.js'),
+      },
+    })
+    presentationWindows.add(window)
+    return window
+  } finally {
+    creatingPresentation = false
+  }
+}
+
 // Windows that show another computer's screen: the user's to move and close, but none of the main
 // windows, so quitting, sessions and the app's zoom pass over them.
 const screenWindows = new WeakSet<BaseWindow>()
@@ -288,6 +314,8 @@ export function isAuxiliaryWindow(window: BrowserWindow): boolean {
     isHiddenBrowserHostWindow(window) ||
     isDevToolsWindow(window) ||
     isScreenWindow(window) ||
+    creatingPresentation ||
+    presentationWindows.has(window) ||
     liveContents(window)?.isOffscreen?.() === true
   )
 }
@@ -322,6 +350,7 @@ export function appWindows(): BrowserWindow[] {
       contents !== null &&
       !panels.has(window) &&
       !screenWindows.has(window) &&
+      !presentationWindows.has(window) &&
       !contents.isOffscreen?.()
     )
   })

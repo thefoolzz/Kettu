@@ -24,7 +24,7 @@ import { useTranslation } from 'react-i18next'
 import { lazyPart } from '@renderer/components/lazy-part'
 import { PartBoundary } from '@renderer/components/part-boundary'
 import type { ArtifactSummary, ArtifactWritingPlace, ThumbnailPart } from '@shared/artifacts'
-import { shownAccess } from '@shared/sharing'
+import { publicationAccess } from './actions/publication'
 import type { AgentId } from '@shared/thread'
 import { Icon, MenuList, Popover } from '@renderer/components/affect/app-shell'
 import { Button } from '@renderer/components/affect/button'
@@ -52,6 +52,7 @@ import { useMetaFit } from './meta-fit'
 import { useOutline } from './card-contents'
 import { changeNames } from './change-words'
 import { articleLabel, KIND_ICON } from './kinds'
+import { artifactTarget } from './actions/target'
 import { useArtifactMenu, type MenuOptions, type MenuTarget } from './menu-entries'
 import { artifactKind, daysLeft, matchAt, type ArtifactKind } from './model'
 import { KindSketch } from './sketch'
@@ -234,20 +235,7 @@ export const ArtifactCard = memo(function ArtifactCard({
     : undefined
   const metaFit = useMetaFit(metaKey)
 
-  const target: MenuTarget = {
-    id,
-    title,
-    version: summary?.version ?? 0,
-    latest: true,
-    versions: summary?.version ?? 0,
-    files: summary?.files ?? 0,
-    sessionId: summary?.sessionId ?? '',
-    kind: summary ? artifactKind(summary) : 'web',
-    project: summary?.project ?? '',
-    scratch: summary?.scratch ?? false,
-    deletedAt: summary?.deletedAt ?? null,
-    type: summary?.type ?? null,
-  }
+  const target = artifactTarget(id, title, summary)
   const selecting = selection?.active === true
   const isSelected = selecting && selection.selected
   // The thread offers only Restore on a deleted card; the page keeps its menu for Delete permanently.
@@ -890,24 +878,8 @@ function CardMorePopover({
   )
 }
 
-/** 产物公开发布状态标识：单次循环扫描避免在 Zustand selector 中分配临时数组。 */
 function useAccess(id: string): Access | null {
-  return artifactSharing(id).useSharingStore((s) => {
-    // A first publish without an answer may have made a page that others can open.
-    const sent = s.status?.unanswered?.find((entry) => entry.id === id && !entry.unmatched)
-    if (sent) return sent.access === 'private' ? null : sent.access
-    const pages = s.status?.published
-    if (!pages || pages.length === 0) return null
-    let hasCode = false
-    for (let i = 0; i < pages.length; i++) {
-      const page = pages[i]!
-      if (page.id !== id) continue
-      const access = shownAccess(page)
-      if (access === 'public') return 'public'
-      if (access === 'code') hasCode = true
-    }
-    return hasCode ? 'code' : null
-  })
+  return artifactSharing(id).useSharingStore((s) => publicationAccess(s.status, id))
 }
 
 /**

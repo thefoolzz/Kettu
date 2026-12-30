@@ -387,6 +387,14 @@ describe('isTrusted for the page overlay', () => {
 })
 
 describe('mayUse', () => {
+  it('keeps the presentation page off the app and panel channels', () => {
+    const contents = new FakeContents()
+    contents.mainFrame.url = 'http://localhost:5173/presentation.html'
+    for (const channel of ['settings:get', 'agent-host:connect', 'tray:open', 'artifact:present']) {
+      expect(mayUse(eventFrom(contents), channel)).toBe(false)
+    }
+  })
+
   it("takes every channel from the window's page and only its own from the panel's", () => {
     const contents = new FakeContents()
     expect(mayUse(eventFrom(contents), 'settings:update')).toBe(true)

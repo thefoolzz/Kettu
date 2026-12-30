@@ -1,5 +1,6 @@
 {
   "works": {
+    "manageLink": "管理分享链接",
     "library": "私有空间",
     "createLink": "分享并复制链接",
     "signIn": "登录 Kettu 后即可分享这份作品。",
@@ -1419,6 +1420,7 @@
     "heldSlide": "幻灯片"
   },
   "present": {
+    "failed": "无法打开演示，请检查当前版本的页面后重试。",
     "label": "正在演示 {{title}}",
     "controls": "演示",
     "position": "{{name}} · {{number}} / {{count}}",
@@ -1493,8 +1495,6 @@
     "undo": "撤销",
     "redo": "重做",
     "handOffPrompt": "照这些画框上的标注改，别的地方不动。",
-    "handedOff": "已交给智能体",
-    "handOffFailed": "没能交给智能体。{{error}}",
     "legacySplit": "在画布上编辑",
     "tweaks": {
       "empty": "这一页的画框还没有可调节的参数。",

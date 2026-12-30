@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { CanvasDoc } from '@shared/canvas-doc'
+import type { ArtifactTypeName } from '@shared/artifact-types'
 import type { CommentThread } from '@shared/artifact-comments'
 import { DOCUMENT_ENTRY } from '@shared/artifact-document-anchors'
 import type { DocWriting } from '@shared/artifact-runtime/document-sheet'
@@ -180,10 +181,7 @@ export function useViewerFollow({
   docOutline,
   deck,
   diagram,
-  isDocument,
-  isBook,
-  isDiagram,
-  isDeck,
+  type,
   webPage,
   currentPage,
   editor,
@@ -200,10 +198,7 @@ export function useViewerFollow({
   docOutline: DocOutline | null
   deck: DeckOutline | null | undefined
   diagram: ReadDiagram | null | undefined
-  isDocument: boolean
-  isBook: boolean
-  isDiagram: boolean
-  isDeck: boolean
+  type: ArtifactTypeName | null
   webPage: boolean
   currentPage: string | null
   editor: ArtifactEditor | null
@@ -291,7 +286,7 @@ export function useViewerFollow({
         setViewerState(id, { page: targetFrame.canvas, selection: [], opened: null })
       }
       void invokeCanvasRevealHandler(id, followedThread)
-    } else if (isDeck && followedThread.anchor.page?.number) {
+    } else if (type === 'slides' && followedThread.anchor.page?.number) {
       setDeckSlide(id, followedThread.anchor.page.number)
     } else if (webPage && isWebPageFile(followedThread.anchor.path)) {
       setViewerState(id, { file: normalizeWebPageFile(followedThread.anchor.path) })
@@ -299,7 +294,7 @@ export function useViewerFollow({
         void editor.revealPin(null, followedThread.anchor.offset)
       }
     }
-  }, [followedThread, followedThreadKey, docShown, doc, currentPage, id, isDeck, webPage, editor])
+  }, [followedThread, followedThreadKey, docShown, doc, currentPage, id, type, webPage, editor])
 
   // Turn canvas page (and reveal frame when no live reveal runs) whenever following an agent whose
   // writing, held piece, or reading focus is on another canvas page or frame.
@@ -384,11 +379,14 @@ export function useViewerFollow({
   }, [readingWebPath, readingWebKey, id])
 
   const docFollowThread =
-    isDocument && followedThread && followedThreadKey && followedThread.anchor.offset !== null
+    type === 'document' &&
+    followedThread &&
+    followedThreadKey &&
+    followedThread.anchor.offset !== null
       ? { at: followedThread.anchor.offset, key: followedThreadKey }
       : null
   const bookFollowThread =
-    isBook && followedThread && followedThreadKey && followedThread.anchor.page?.number
+    type === 'sheet' && followedThread && followedThreadKey && followedThread.anchor.page?.number
       ? {
           sheet: followedThread.anchor.page.number - 1,
           range: followedThread.anchor.text || null,
@@ -396,7 +394,7 @@ export function useViewerFollow({
         }
       : null
   const diagramFollowThread =
-    isDiagram && followedThread?.anchor.nodes && followedThreadKey
+    type === 'diagram' && followedThread?.anchor.nodes && followedThreadKey
       ? {
           page: followedThread.anchor.nodes.page,
           ids: followedThread.anchor.nodes.ids,
@@ -550,7 +548,8 @@ export function useViewerFollow({
   }
 }
 
-/** What the contents card of a kind lists. */
+export type ViewerFollow = ReturnType<typeof useViewerFollow>
+
 /** Shows the unified held-turn toast when the user tries to edit a document section held by an agent. */
 export function useDocHeldAttempt({
   latest,

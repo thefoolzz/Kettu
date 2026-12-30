@@ -33,6 +33,7 @@
     "antigravity-config-link.ts",
     // Runs inside an artifact's page.
     "artifact-runtime/runtime.ts",
+    "artifact-runtime/page-keys.ts",
     "artifact-runtime/follow-track.ts"
   ]
 }

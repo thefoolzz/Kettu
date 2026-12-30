@@ -15,11 +15,9 @@ import {
   ArrowDown01Icon,
   ArrowRight01Icon,
   ArrowUp01Icon,
-  BrowserIcon,
   Clock01Icon,
   ComputerIcon,
   Download04Icon,
-  File01Icon,
   FlashIcon,
   FolderOpenIcon,
   GitBranchIcon,
@@ -27,13 +25,8 @@ import {
   InboxDownloadIcon,
   InboxIcon,
   KeyboardIcon,
-  PaintBoardIcon,
-  GridTableIcon,
-  HierarchySquare02Icon,
   PencilEdit02Icon,
   PieChartIcon,
-  Presentation01Icon,
-  News01Icon,
   Settings02Icon,
   SidebarLeftIcon,
   StackStarIcon,
@@ -66,7 +59,7 @@ import { openPluginMain } from '@renderer/stores/plugin-page'
 import { Button } from '@renderer/components/ui/button'
 import { Dialog, DialogPortal } from '@renderer/components/ui/dialog'
 import { Skeleton } from '@renderer/components/ui/skeleton'
-import type { ArtifactKind } from '@renderer/features/artifacts/model'
+import { KIND_ICON } from '@renderer/features/artifacts/kinds'
 import { keyCaps } from '@renderer/features/shell/shortcuts'
 import { ProjectMark } from '@renderer/features/shell/project-icon'
 import { useThemeComponent } from '@renderer/features/theme-components/hooks'
@@ -868,16 +861,6 @@ const ACTION_ICON: Record<SearchAction, IconSvgElement> = {
   gitNextChange: ArrowDown01Icon,
   gitPreviousChange: ArrowUp01Icon,
   gitInit: GitBranchIcon,
-}
-
-const KIND_ICON: Record<ArtifactKind, IconSvgElement> = {
-  document: File01Icon,
-  slides: Presentation01Icon,
-  web: BrowserIcon,
-  canvas: PaintBoardIcon,
-  sheet: GridTableIcon,
-  diagram: HierarchySquare02Icon,
-  article: News01Icon,
 }
 
 /** One result as the menu's row: its mark, its name, a line about it and when, and its keys. */

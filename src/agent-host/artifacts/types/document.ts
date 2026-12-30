@@ -8,6 +8,7 @@ import {
   isKettuTarget,
   markdownDiagramRefs,
 } from '@shared/diagram-embed'
+import { EXPORT_FORMATS } from '@shared/artifact-types'
 import type { ContentDraft, TypePackage } from './registry'
 
 /** The pictures and diagram references the Markdown shows that are invalid or missing, by line. */
@@ -108,7 +109,7 @@ const DIAGRAMS =
   `${MAX_EMBEDDED_DIAGRAMS} distinct diagrams per document. Fenced \`\`\`mermaid code blocks ` +
   'continue to render inline as before and are not converted into diagram references.'
 
-export const documentType: TypePackage = {
+export const documentType = {
   name: 'document',
   title: 'Document',
   summary:
@@ -121,5 +122,5 @@ export const documentType: TypePackage = {
     diagrams: { title: 'Embedded diagrams', text: DIAGRAMS },
   },
   capabilities: ['content'],
-  exports: ['docx', 'pdf', 'md'],
-}
+  exports: EXPORT_FORMATS.document,
+} satisfies TypePackage

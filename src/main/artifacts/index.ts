@@ -1,6 +1,7 @@
 // Main's side of artifacts: the protocol, its guards, and the origins each window opened.
 
 import { join } from 'node:path'
+import { ARTIFACT_ENTRY } from '@shared/artifact-files'
 import {
   app,
   type BrowserWindow,
@@ -36,7 +37,7 @@ import { locale, t } from '../i18n'
 import { rasterizeImageToPng } from '../media-rasterize'
 import { ArtifactFiles, parseVersion } from './files'
 import { filterArtifactRequests, guardArtifactFrames } from './guards'
-import { ARTIFACT_SCHEME, ArtifactOrigins, originId } from './origins'
+import { ARTIFACT_SCHEME, ArtifactOrigins, artifactUrl, originId } from './origins'
 import { WINDOW_PROXY } from './policy'
 import { serveArtifacts, type ArtifactSource } from './protocol'
 import { parseLayout, parsePage, parseSize, THUMBNAIL_PARTITION, Thumbnails } from './thumbnails'
@@ -258,6 +259,31 @@ export class Artifacts {
     })
   }
 
+  async present(contents: WebContents, rawId: unknown, rawPlan: unknown): Promise<string | null> {
+    const { parsePresentation } = await import('./presentation-plan')
+    const plan = parsePresentation(rawPlan)
+    const { id } = parseVersion(rawId, plan.version)
+    const session = this.thumbnails.playbackSession
+    const origin = artifactUrl(id)
+    if (!session || !this.origins.isOpenedIn(contents, origin)) throw new Error('Artifact not open')
+    const found = await this.deps.content(id, plan.version)
+    if (found.kind !== 'found' || found.version !== plan.version)
+      throw new Error('Version unavailable')
+    const paths = new Set(found.files.map((file) => file.path))
+    for (const { target } of plan.sheets) {
+      const type = target.kind === 'slide' ? 'slides' : target.kind === 'diagram' ? 'diagram' : null
+      if (
+        type !== (found.type?.name ?? null) ||
+        (!type && !paths.has(target.kind === 'file' ? target.file : ARTIFACT_ENTRY))
+      ) {
+        throw new Error('Presentation page unavailable')
+      }
+    }
+    const { playPresentation } = await import('./presentation-window')
+    if (contents.isDestroyed() || !this.origins.isOpenedIn(contents, origin)) return null
+    return playPresentation(contents, session, origin, plan)
+  }
+
   /** `artifact:open`: lets the window frame an artifact the host knows. */
   async open(contents: WebContents, id: unknown): Promise<ArtifactOpenResult> {
     if (typeof id !== 'string' || !parseArtifactRef(id)) throw new Error('Not an artifact id')
@@ -323,13 +349,13 @@ export class Artifacts {
   }
 
   /** `artifact:open-external`. */
-  openExternal(id: unknown, version: unknown): Promise<void> {
-    return this.files.openExternal(id, version)
+  openExternal(id: unknown, version: unknown, file?: unknown): Promise<void> {
+    return this.files.openExternal(id, version, file)
   }
 
   /** `artifact:reveal`. */
-  reveal(id: unknown, version: unknown): Promise<void> {
-    return this.files.reveal(id, version)
+  reveal(id: unknown, version: unknown, file?: unknown): Promise<void> {
+    return this.files.reveal(id, version, file)
   }
 
   /** `artifact:export`. */

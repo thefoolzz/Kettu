@@ -4,10 +4,67 @@
 import { ARTIFACT_RESERVED } from './artifact-files'
 import type { Locale } from './locale'
 
-/** The built-in types. An artifact made from one holds only its content files. */
-export const ARTIFACT_TYPES = ['document', 'slides', 'sheet', 'diagram', 'article'] as const
+export type ArtifactMode = 'view' | 'comment' | 'edit'
 
-export type ArtifactTypeName = (typeof ARTIFACT_TYPES)[number]
+interface ArtifactDefinition {
+  entry: string
+  /** Keep a viewer for each readable format. The highest is the format new writes use. */
+  viewers: Readonly<Record<number, string>>
+  exports: readonly ArtifactExportFormat[]
+  modes: readonly ArtifactMode[]
+}
+
+const EDITABLE = ['view', 'comment', 'edit'] as const
+
+/** Format and viewer contracts only. The host and renderer register their own implementations. */
+export const ARTIFACT_DEFINITIONS = {
+  document: {
+    entry: 'document.md',
+    viewers: { 1: 'document' },
+    exports: ['docx', 'pdf', 'md'],
+    modes: EDITABLE,
+  },
+  slides: {
+    entry: 'slides.json',
+    viewers: { 1: 'slides' },
+    exports: ['pptx', 'pdf'],
+    modes: EDITABLE,
+  },
+  sheet: {
+    entry: 'workbook.json',
+    viewers: { 1: 'sheet' },
+    exports: ['xlsx', 'csv', 'pdf'],
+    modes: EDITABLE,
+  },
+  diagram: {
+    entry: 'diagram.json',
+    viewers: { 1: 'diagram' },
+    exports: ['png', 'svg', 'mmd'],
+    modes: EDITABLE,
+  },
+  article: { entry: 'article.json', viewers: { 1: 'article' }, exports: [], modes: EDITABLE },
+} as const satisfies Record<string, ArtifactDefinition>
+
+export type ArtifactTypeName = keyof typeof ARTIFACT_DEFINITIONS
+export const ARTIFACT_TYPES = Object.keys(ARTIFACT_DEFINITIONS) as readonly ArtifactTypeName[]
+
+/** All user-facing kinds, including the two HTML-based formats. */
+export type ArtifactKind = ArtifactTypeName | 'web' | 'canvas'
+export const ARTIFACT_KINDS: readonly ArtifactKind[] = [...ARTIFACT_TYPES, 'web', 'canvas']
+
+function byType<T>(
+  select: (definition: ArtifactDefinition) => T,
+): Readonly<Record<ArtifactTypeName, T>> {
+  return Object.fromEntries(
+    ARTIFACT_TYPES.map((name) => [name, select(ARTIFACT_DEFINITIONS[name])]),
+  ) as Record<ArtifactTypeName, T>
+}
+
+export const VIEWER_ENTRIES = byType((type) => type.viewers)
+export const CURRENT_FORMATS = byType((type) => Math.max(...Object.keys(type.viewers).map(Number)))
+export const CONTENT_ENTRIES = byType((type) => type.entry)
+export const EXPORT_FORMATS = byType((type) => type.exports)
+export const ARTIFACT_MODES = byType((type) => type.modes)
 
 export function isArtifactTypeName(value: unknown): value is ArtifactTypeName {
   return (ARTIFACT_TYPES as readonly unknown[]).includes(value)
@@ -29,38 +86,12 @@ export interface ArtifactTypeInfo {
   format: number
 }
 
-/** The newest format of each type, which new artifacts are written in. */
-export const CURRENT_FORMATS: Readonly<Record<ArtifactTypeName, number>> = {
-  document: 1,
-  slides: 1,
-  sheet: 1,
-  diagram: 1,
-  article: 1,
-}
-
-/** The file holding each type's content, beside its images. */
-export const CONTENT_ENTRIES: Readonly<Record<ArtifactTypeName, string>> = {
-  document: 'document.md',
-  slides: 'slides.json',
-  sheet: 'workbook.json',
-  diagram: 'diagram.json',
-  article: 'article.json',
-}
-
 /** Where the types keep their pictures. */
 export const IMAGES_FOLDER = 'images/'
 
 /** What a type exports to; each is one file, except Markdown with pictures, a folder. */
 export type ArtifactExportFormat =
   'docx' | 'md' | 'pptx' | 'xlsx' | 'csv' | 'pdf' | 'png' | 'svg' | 'mmd'
-
-export const EXPORT_FORMATS: Readonly<Record<ArtifactTypeName, readonly ArtifactExportFormat[]>> = {
-  document: ['docx', 'pdf', 'md'],
-  slides: ['pptx', 'pdf'],
-  sheet: ['xlsx', 'csv', 'pdf'],
-  diagram: ['png', 'svg', 'mmd'],
-  article: [],
-}
 
 export const EXPORT_EXTENSIONS: Readonly<Record<ArtifactExportFormat, string>> = {
   docx: 'docx',
@@ -102,18 +133,8 @@ export interface ExportedFile {
 /** The viewers' built files, on every typed artifact's origin. */
 export const VIEWER_PREFIX = `${ARTIFACT_RESERVED}/viewer/`
 
-/**
- * The viewer of each format a type has had, by its built entry's name. Kettu keeps the old ones,
- * so an artifact whose content could not be moved to a new format still shows.
- */
-export const VIEWER_ENTRIES: Readonly<Record<ArtifactTypeName, Readonly<Record<number, string>>>> =
-  {
-    document: { 1: 'document' },
-    slides: { 1: 'slides' },
-    sheet: { 1: 'sheet' },
-    diagram: { 1: 'diagram' },
-    article: { 1: 'article' },
-  }
+/** The entry's "page" query is reserved for numeric legacy canvas positions. */
+export const DIAGRAM_PAGE_PARAM = 'diagramPage'
 
 /** How a viewer page shows: as the user sees it, on a card's thumbnail, or every page to print. */
 export type ViewerView = 'normal' | 'thumbnail' | 'print'

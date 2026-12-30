@@ -10,7 +10,8 @@ import {
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { ArrowLeft01Icon, ArrowRight01Icon, GridViewIcon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
-import type { PageKey } from '@shared/artifact-runtime/page-messages'
+import type { PresentSheet } from '@shared/artifact-presentation'
+import type { PresentKey } from '@shared/artifact-runtime/page-messages'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { Dialog, DialogPortal, DialogTitle } from '@renderer/components/ui/dialog'
 import { Kbd } from '@renderer/components/ui/kbd'
@@ -22,17 +23,7 @@ import { PositionBar } from './position-bar'
 import { readingFit, type Reading } from './reading'
 import './present-stage.css'
 
-/** One thing presented at a time: a canvas's frame, or a deck's slide. */
-export interface PresentSheet {
-  key: string
-  width: number
-  height: number
-  name: string
-  /** What it belongs to, such as a canvas's page; the count runs within it. */
-  group: string
-  /** Empty for the one group of a deck. */
-  groupName: string
-}
+export type { PresentSheet } from '@shared/artifact-presentation'
 
 /** Around a sheet: room beside it, above it, and below it for the bar. */
 const SIDE = 48
@@ -65,18 +56,21 @@ export function PresentStage({
   renderSheet,
   renderThumb,
   onExit,
+  onChange,
 }: {
   title: string
   sheets: readonly PresentSheet[]
   start: string
-  renderSheet: (sheet: PresentSheet, onKey: (key: PageKey) => void) => ReactNode
+  renderSheet: (sheet: PresentSheet, onKey: (key: PresentKey, shift?: boolean) => void) => ReactNode
   renderThumb: (sheet: PresentSheet) => ReactNode
   onExit: (last: string) => void
+  onChange?: (key: string) => void
 }) {
   const { t } = useTranslation('artifacts')
   const [current, setCurrent] = useState(() =>
     sheets.some((s) => s.key === start) ? start : (sheets[0]?.key ?? ''),
   )
+  useLayoutEffect(() => onChange?.(current), [current, onChange])
   const [layers, setLayers] = useState<Layer[]>([{ key: current, n: 0, dir: 0 }])
   const [fit, setFit] = useState<FitMode>('auto')
   const [grid, setGrid] = useState(false)
@@ -102,6 +96,11 @@ export function PresentStage({
     observer.observe(stageEl)
     return () => observer.disconnect()
   }, [stageEl])
+
+  // Removing a focused sheet or grid would leave subsequent keys on the document body.
+  useLayoutEffect(() => {
+    if (!grid) stage.current?.focus({ preventScroll: true })
+  }, [current, grid])
 
   const wake = useCallback(() => {
     setBar(true)
@@ -184,7 +183,11 @@ export function PresentStage({
     keys.current = onKeys
   })
   // Called from the pages' key events only, never while rendering.
-  const [fromPage] = useState(() => (key: PageKey) => void keys.current(key, false))
+  const [fromPage] = useState(
+    () =>
+      (key: PresentKey, shift = false) =>
+        void keys.current(key, shift),
+  )
 
   // Escape goes through the keys above, so the grid closes first.
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -281,7 +284,6 @@ export function PresentStage({
                 onPick={(key) => {
                   go(key, 0)
                   setGrid(false)
-                  requestAnimationFrame(() => stage.current?.focus({ preventScroll: true }))
                 }}
               />
             )}

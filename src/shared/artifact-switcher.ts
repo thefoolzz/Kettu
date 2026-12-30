@@ -1,5 +1,6 @@
 // Pure switcher menu entry builder and main-bar back-button policy for the Artifact viewer.
 
+import type { ArtifactKind } from './artifact-types'
 import type { ArtifactSummary } from './artifacts'
 
 /** How many recent artifacts in the same project the title switcher menu lists. */
@@ -9,8 +10,7 @@ export const SWITCHER_MAX_SHOWN = 8
 export type ArtifactViewerPlace = 'main' | 'panel'
 
 /** Kinds supported by the Artifact switcher's create action. */
-export type SwitcherArtifactKind =
-  'document' | 'slides' | 'sheet' | 'diagram' | 'article' | 'web' | 'canvas'
+export type SwitcherArtifactKind = ArtifactKind
 
 /** A structured entry in the Artifact viewer's title switcher menu. */
 export type ArtifactSwitcherEntry<T extends Pick<ArtifactSummary, 'id'> = ArtifactSummary> =

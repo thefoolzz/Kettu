@@ -514,7 +514,10 @@ export function HistoryCard({
 }) {
   const changes = useArtifactRecord(id, 'changes')
   const published = artifactSharing(id).useSharingStore(
-    (s) => s.status?.published.find((page) => page.id === id)?.version ?? null,
+    (s) =>
+      s.status?.workLinks?.find((link) => link.id === id && link.active)?.version ??
+      s.status?.published.find((page) => page.id === id)?.version ??
+      null,
   )
   return (
     <VersionHistory

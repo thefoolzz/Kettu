@@ -90,7 +90,7 @@ export type RevealOutcome = 'inline' | Box | null
  * which draw their own pins, bring their own place forward when the thread is pinned there.
  */
 export interface ToolContent {
-  reveal(thread: CommentThread): RevealOutcome | Promise<RevealOutcome>
+  reveal(thread: CommentThread, showResolved: boolean): RevealOutcome | Promise<RevealOutcome>
 }
 
 /** What Ask is about: frames of a canvas, one element, or the whole artifact. */
@@ -603,7 +603,7 @@ export function useViewerTools(input: ToolsInput) {
       setForcedDraft(null)
       editor?.clearPick()
       editor?.clearPin()
-      const outcome = input.content.reveal(thread)
+      const outcome = input.content.reveal(thread, tab === 'resolved')
       const apply = (result: RevealOutcome) => {
         if (focusSeq.current !== seq) return
         setCardThread(result === 'inline' ? null : { id: thread.id, at: result })
@@ -614,7 +614,7 @@ export function useViewerTools(input: ToolsInput) {
         apply(outcome)
       }
     },
-    [editor, input.content, onPreviewBefore],
+    [editor, input.content, onPreviewBefore, tab],
   )
 
   // Jump directly to a specific thread when clicked from a chat comment-batch card.
@@ -1722,7 +1722,6 @@ export function useViewerTools(input: ToolsInput) {
     overlay,
     sendControl,
     commentSurface,
-    commentTab: tab,
     heldIds,
     openSendPopover: () => setSendOpen(true),
     startReviewWalk,

@@ -439,7 +439,7 @@ export function mayUse(event: IpcMainInvokeEvent | IpcMainEvent, channel: string
     isDevToolsContents(event.sender)
   )
     return false
-  if (page === 'overlay' || page === 'computer-overlay') return false
+  if (page === 'overlay' || page === 'computer-overlay' || page === 'presentation') return false
   if (isScreenContents(event.sender) || page === 'screen') return SCREEN_CHANNELS.has(channel)
   return !fromPanel(event) || PANEL_CHANNELS.has(channel)
 }
@@ -1618,8 +1618,11 @@ export function registerIpcHandlers({
   handle('artifact:part-thumbnail', 3, (_, id, version, part) =>
     artifacts.partThumbnail(id, version, part),
   )
-  handle('artifact:open-external', 2, (_, id, version) => artifacts.openExternal(id, version))
-  handle('artifact:reveal', 2, (_, id, version) => artifacts.reveal(id, version))
+  handle('artifact:present', 2, ({ event }, id, plan) => artifacts.present(event.sender, id, plan))
+  handle('artifact:open-external', 3, (_, id, version, file) =>
+    artifacts.openExternal(id, version, file),
+  )
+  handle('artifact:reveal', 3, (_, id, version, file) => artifacts.reveal(id, version, file))
   handle('artifact:export', 2, ({ window }, id, version) => artifacts.export(window, id, version))
   handle('artifact:page-image', 4, async (_, id, version, page, size) => {
     const image = await artifacts.png(id, version, page, size)

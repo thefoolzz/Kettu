@@ -29,7 +29,6 @@ import {
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { artifactModifiedAt, NO_SESSION, type ArtifactSummary } from '@shared/artifacts'
-import { shownAccess } from '@shared/sharing'
 import type { AgentId } from '@shared/thread'
 import {
   Dropdown,
@@ -108,7 +107,7 @@ import {
 } from '@renderer/stores/artifacts'
 import { findProjectForPath, useProjectsStore } from '@renderer/stores/projects'
 import { isProjectRepository } from '@renderer/stores/project-repos'
-import { localSharing } from '@renderer/stores/sharing'
+import { usePublishedFilter } from './actions/publication'
 import { useSessionsStore } from '@renderer/stores/sessions'
 import {
   ONLINE_HOSTS,
@@ -119,7 +118,7 @@ import {
 } from '@renderer/stores/view'
 import { TurnDots } from '@renderer/features/session/turn-dots'
 import { WorkLibraryButton } from './work-button'
-import { artifactSharing, isArtifactPublishedNow } from './artifact-host'
+import { isArtifactPublishedNow } from './artifact-host'
 import { ArtifactCard, CardSkeleton, type SelectEvent } from './artifact-card'
 import type { OpenAt } from './artifact-tile'
 import { askForArtifact } from './ask'
@@ -228,12 +227,6 @@ function VersionTime({ artifact }: { artifact: ArtifactSummary }) {
   )
 }
 
-/** Published so that someone else can open it, by its code or its link. */
-function isPublished(id: string): boolean {
-  const pages = artifactSharing(id).useSharingStore.getState().status?.published ?? []
-  return pages.some((page) => page.id === id && shownAccess(page) !== 'private')
-}
-
 /**
  * Every artifact as a card, the most recently modified first or as the user arranges them, under
  * its search and filters, with what changed since the user last opened it; Recently deleted is a
@@ -299,9 +292,7 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
   const wantsPublished = statusFilter.includes('published')
   // 仅当启用“待回复”或“已发布”状态筛选时才订阅全量映射，避免卡片逐个拉取评论数触发整页级联重渲染。
   const replies = useWaitingCounts(wantsReplies)
-  const published = localSharing.useSharingStore((s) =>
-    wantsPublished ? s.status?.published : undefined,
-  )
+  const published = usePublishedFilter(wantsPublished, windowHostList)
   const shortcutsRef = useRef({
     selecting: false,
     exitSelectMode: () => {},
@@ -430,9 +421,7 @@ export default function ArtifactsPage({ deleted }: { deleted: boolean }) {
           ? isUnseen(artifact)
           : status === 'reply'
             ? (replies.get(artifact.id) ?? 0) > 0
-            : isPublished(artifact.id),
-    // Published pages are read when the filter runs; this keeps it in step with them.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+            : published.has(artifact.id),
     [replies, published],
   )
   // The search's count is out of what the other filters keep.

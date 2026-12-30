@@ -61,6 +61,7 @@ function extractHeldConflict(reason: unknown): HeldConflictInfo | null {
 }
 
 export interface DiagramEditorState {
+  editable: boolean
   /** The diagram currently shown (includes unsaved local edits when `enabled`). */
   diagram: Diagram
   version: number
@@ -596,6 +597,7 @@ export function useDiagramEditor(
   return {
     diagram,
     version,
+    editable: active,
     canUndo: active && snap.canUndo,
     canRedo: active && snap.canRedo,
     saveState: active ? snap.saveState : null,

@@ -19,82 +19,25 @@ import {
 import { useTranslation } from 'react-i18next'
 import { NO_SESSION } from '@shared/artifacts'
 import type { ArtifactOfficeFile } from '@shared/artifact-office-file'
-import { EXPORT_FORMATS, type ArtifactTypeName } from '@shared/artifact-types'
+import type { ArtifactTypeName } from '@shared/artifact-types'
 import { copyText } from '@renderer/lib/copy-text'
 import { basename } from '@renderer/lib/format'
-import { useArtifactFormats } from '@renderer/features/slots/export-slot'
+import { useExportActions } from './actions/use-export-actions'
 import { artifactHost, artifactRefOf, errorMessage } from '@renderer/lib/host'
 import { i18n } from '@renderer/lib/i18n'
 import type { MenuItem } from '@renderer/components/affect/app-shell'
-import { progressToast, toast } from '@renderer/components/ui/toast'
+import { toast } from '@renderer/components/ui/toast'
 import { askArtifactDialog, deleteArtifact, restoreArtifact } from '@renderer/stores/artifacts'
 import { useSessionsStore } from '@renderer/stores/sessions'
-import { useHostHas } from '@renderer/lib/host-features'
 import { fileManagerName, isWeb } from '@renderer/lib/platform'
 import { openSessionWithArtifact } from '@renderer/stores/view'
 import { useArtifactPublished } from './artifact-host'
-import { savedVersion, takeVersion } from './saved-version'
+import { takeVersion } from './saved-version'
 import { removeCard } from './card-dust'
 import type { ArtifactKind } from './model'
-import { saveBack, saveBackBlocked, stopSaveBackSync } from './save-back'
 import { editInNewSession, referenceText } from './send-targets'
 
-/** Whether this browser can save a folder, which exporting a version of several files needs. */
-export function canSaveFolders(): boolean {
-  return (
-    !isWeb ||
-    typeof (window as { showDirectoryPicker?: unknown }).showDirectoryPicker === 'function'
-  )
-}
-
-/** What an export's toast says while it runs, once it saved and when it failed. */
-export interface ExportText {
-  exporting: string
-  exported: string
-  failed: (error: string) => string
-}
-
-const artifactText = (title: string): ExportText => ({
-  exporting: i18n.t('artifacts:menu.exporting', { title }),
-  exported: i18n.t('artifacts:menu.exported', { title }),
-  failed: (error) => i18n.t('artifacts:menu.exportFailed', { title, error }),
-})
-
-/**
- * Saves a copy where the user chooses, saying how it went; `save` gives the path written, true
- * where there is none to show, or false when cancelled.
- */
-export function exportWith(
-  title: string,
-  save: () => Promise<string | boolean>,
-  text: ExportText = artifactText(title),
-): void {
-  const shown = progressToast(text.exporting)
-  save().then(
-    (saved) => {
-      if (saved === false) return shown.close()
-      shown.done(
-        text.exported,
-        typeof saved === 'string'
-          ? {
-              label: i18n.t('artifacts:menu.showIn', { name: fileManagerName() }),
-              onClick: () =>
-                void window.kettu.shell
-                  .showItem(saved)
-                  .catch((error: unknown) =>
-                    toast(errorMessage(error), undefined, { tone: 'warning' }),
-                  ),
-            }
-          : undefined,
-      )
-    },
-    (error: unknown) =>
-      shown.failed(text.failed(errorMessage(error)), {
-        label: i18n.t('common:actions.retry'),
-        onClick: () => exportWith(title, save, text),
-      }),
-  )
-}
+export { exportWith } from './actions/export-progress'
 
 /** Confirms a delete, whose card or viewer is gone: Undo brings it back from Recently deleted. */
 export function deletedToast(id: string, title: string): void {
@@ -135,6 +78,7 @@ export interface MenuTarget {
   officeFile?: ArtifactOfficeFile | null
   /** The workbook's sheet shown in the viewer, from 0, which CSV writes. */
   sheet?: number
+  pageFile?: string
 }
 
 export interface MenuOptions {
@@ -185,17 +129,13 @@ export function useEntries(target: MenuTarget, options: MenuOptions): Entry[] {
   )
   // Deleting a published artifact asks first, so the link can be taken down with it.
   const asks = useArtifactPublished(target.id) ?? false
-  // A PDF is printed by a desktop app, also for the web client it serves.
-  const prints = useHostHas('thumbnails')
   const failed = (error: unknown) => toast(errorMessage(error), undefined, { tone: 'warning' })
   const typed = target.type ?? null
   const { onOpen, onReload, onVersionHistory, onDeleted, onDownloadPng, onShare } = options
 
   const taken = { ...target, canvas: target.kind === 'canvas' }
-  const formats = useArtifactFormats(
-    target.deletedAt === null
-      ? { ...taken, type: typed ?? (target.kind === 'web' ? 'page' : null) }
-      : null,
+  const actions = useExportActions(
+    target.deletedAt === null && !options.exportsApart ? { ...taken, type: typed } : null,
   )
 
   if (target.deletedAt !== null) {
@@ -224,44 +164,15 @@ export function useEntries(target: MenuTarget, options: MenuOptions): Entry[] {
     ]
   }
 
-  const noFolder = target.files > 1 && !canSaveFolders()
-  const exports: Entry[] = typed
-    ? EXPORT_FORMATS[typed]
-        .filter((format) => format !== 'pdf' || prints)
-        .map((format) => {
-          // Markdown with pictures is saved as a folder.
-          const blocked = format === 'md' && noFolder
-          return {
-            key: `export-${format}`,
-            label: t(`menu.exportAs.${format}`),
-            note: blocked ? t('menu.exportNoFolders') : undefined,
-            icon: Download04Icon,
-            disabled: blocked,
-            run: () =>
-              exportWith(target.title, async () =>
-                window.kettu.artifacts.exportAs(
-                  artifactRefOf(target.id),
-                  await savedVersion(taken),
-                  format,
-                  typed === 'diagram' || format === 'csv' ? target.sheet : undefined,
-                ),
-              ),
-          }
-        })
-    : [
-        {
-          key: 'export',
-          label: t('menu.export'),
-          note: noFolder ? t('menu.exportNoFolders') : undefined,
-          icon: Download04Icon,
-          disabled: noFolder,
-          run: () =>
-            exportWith(target.title, async () =>
-              window.kettu.artifacts.export(artifactRefOf(target.id), await savedVersion(taken)),
-            ),
-        },
-      ]
-  for (const format of formats) {
+  const exports: Entry[] = actions.formats.map(({ format, blocked, run }) => ({
+    key: format ? `export-${format}` : 'export',
+    label: format ? t(`menu.exportAs.${format}`) : t('menu.export'),
+    note: blocked ? t('menu.exportNoFolders') : undefined,
+    icon: Download04Icon,
+    disabled: blocked,
+    run,
+  }))
+  for (const format of actions.plugins) {
     exports.push({
       key: `export-${format.key}`,
       label: format.label,
@@ -270,9 +181,8 @@ export function useEntries(target: MenuTarget, options: MenuOptions): Entry[] {
       run: format.open,
     })
   }
-  const office = target.officeFile ?? null
-  if (office) {
-    const blocked = saveBackBlocked(office)
+  if (actions.office) {
+    const { file: office, blocked, save, toggle } = actions.office
     exports.push(
       {
         key: 'save-back',
@@ -281,12 +191,7 @@ export function useEntries(target: MenuTarget, options: MenuOptions): Entry[] {
         divider: true,
         disabled: blocked !== undefined,
         note: blocked,
-        run: () =>
-          takeVersion(
-            taken,
-            (version) => saveBack(target.id, version, office, office.sync),
-            failed,
-          ),
+        run: save,
       },
       {
         key: 'save-back-sync',
@@ -296,10 +201,7 @@ export function useEntries(target: MenuTarget, options: MenuOptions): Entry[] {
         disabled: blocked !== undefined,
         note:
           !office.sync && office.stopped === 'changed' ? t('saveBack.stoppedChanged') : undefined,
-        run: () =>
-          office.sync
-            ? stopSaveBackSync(target.id, office)
-            : takeVersion(taken, (version) => saveBack(target.id, version, office, true), failed),
+        run: toggle,
       },
     )
   }
@@ -325,7 +227,8 @@ export function useEntries(target: MenuTarget, options: MenuOptions): Entry[] {
       run: () =>
         takeVersion(
           taken,
-          (version) => window.kettu.artifacts.openExternal(artifactRefOf(target.id), version),
+          (version) =>
+            window.kettu.artifacts.openExternal(artifactRefOf(target.id), version, target.pageFile),
           failed,
         ),
     })
@@ -336,7 +239,8 @@ export function useEntries(target: MenuTarget, options: MenuOptions): Entry[] {
       run: () =>
         takeVersion(
           taken,
-          (version) => window.kettu.artifacts.reveal(artifactRefOf(target.id), version),
+          (version) =>
+            window.kettu.artifacts.reveal(artifactRefOf(target.id), version, target.pageFile),
           failed,
         ),
     })
@@ -356,17 +260,19 @@ export function useEntries(target: MenuTarget, options: MenuOptions): Entry[] {
       ),
   })
   if (!options.exportsApart) {
-    entries.push(
-      exports.length > 1
-        ? {
-            key: 'export',
-            label: t('menu.exportTo'),
-            icon: Download04Icon,
-            divider: true,
-            submenu: exports,
-          }
-        : { ...exports[0]!, divider: true },
-    )
+    const [first] = exports
+    if (first)
+      entries.push(
+        exports.length > 1
+          ? {
+              key: 'export',
+              label: t('menu.exportTo'),
+              icon: Download04Icon,
+              divider: true,
+              submenu: exports,
+            }
+          : { ...first, divider: true },
+      )
     if (onDownloadPng && !typed) {
       entries.push({
         key: 'png',

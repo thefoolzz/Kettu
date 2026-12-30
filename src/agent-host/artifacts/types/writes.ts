@@ -7,7 +7,7 @@ import { compareArticles, compareDecks, compareDocuments } from '@shared/artifac
 import type { ArtifactPiece } from '@shared/artifacts'
 import { parseDeck } from '@shared/artifact-slides'
 import { compareDiagrams } from '@shared/diagram/changes'
-import { CONTENT_ENTRIES, type ArtifactTypeName } from '@shared/artifact-types'
+import { ARTIFACT_MODES, CONTENT_ENTRIES, type ArtifactTypeName } from '@shared/artifact-types'
 import type { LogFn } from '../../storage'
 import { t } from '../../i18n'
 import type { FileChange } from '../model'
@@ -56,6 +56,9 @@ export async function writeContent(
   const base = await store.get(input.id)
   const type = base.type
   if (!type) throw new ContentWriteError('unsupported', `${input.id} is not made from a type`)
+  if (!ARTIFACT_MODES[type.name].includes('edit')) {
+    throw new ContentWriteError('unsupported', `${type.name} is read-only`)
+  }
   if (base.artifact.deletedAt !== null) {
     throw new ArtifactError('deleted', `${input.id} is in Recently deleted`, {
       version: base.artifact.head,
@@ -100,7 +103,7 @@ export async function writeContent(
   if (store.held(input.id).length > 0) {
     const file = base.files.find((f) => f.path === entry)
     const before = file ? (await store.bytes(base, file)).toString('utf8') : ''
-    store.refuseHeld(input.id, base.artifact.head, touches(type.name, before, input.text))
+    store.refuseHeld(input.id, base.artifact.head, touches[type.name](before, input.text))
   }
   return store.write({
     id: input.id,
@@ -117,42 +120,42 @@ export async function writeContent(
   })
 }
 
-/** Whether an edit from `before` to `after` changes a held section, slide, node or workbook. */
-function touches(
-  type: ArtifactTypeName,
-  before: string,
-  after: string,
-): (piece: ArtifactPiece) => boolean {
-  if (type === 'article') {
+type Touches = (before: string, after: string) => (piece: ArtifactPiece) => boolean
+
+/** A new format must choose how it overlaps an agent's held pieces. */
+const touches: Record<ArtifactTypeName, Touches> = {
+  article(before, after) {
     const ids = new Set(
       compareArticles(before, after)
         .filter((b) => !b.sourceChanged)
         .map((b) => b.id),
     )
     return (piece) => piece.kind === 'block' && ids.has(piece.id)
-  }
-  if (type === 'document') {
+  },
+  document(before, after) {
     const slugs = new Set(compareDocuments(before, after).sections.map((s) => s.slug ?? ''))
     return (piece) => piece.kind === 'section' && slugs.has(piece.slug)
-  }
+  },
   // An agent's write holds a workbook whole.
-  if (type === 'sheet') return () => true
-  if (type === 'diagram') {
+  sheet: () => () => true,
+  diagram(before, after) {
     const nodes = compareDiagrams(before, after)
     return (piece) =>
       piece.kind === 'node' &&
       (!nodes || nodes.some((node) => node.page === piece.page && node.id === piece.id))
-  }
-  const changed = compareDecks(before, after)
-  if (!changed) return (piece) => piece.kind === 'slide'
-  const numbers = new Set(changed.map((s) => s.number))
-  const old = parseDeck(before)
-  const now = parseDeck(after)
-  // Slides removed from the end are changed too, though the later version has no number for them.
-  if ('deck' in old && 'deck' in now) {
-    for (let n = now.deck.slides.length + 1; n <= old.deck.slides.length; n++) numbers.add(n)
-  }
-  return (piece) => piece.kind === 'slide' && numbers.has(piece.number)
+  },
+  slides(before, after) {
+    const changed = compareDecks(before, after)
+    if (!changed) return (piece) => piece.kind === 'slide'
+    const numbers = new Set(changed.map((s) => s.number))
+    const old = parseDeck(before)
+    const now = parseDeck(after)
+    // Slides removed from the end are changed too, though the later version has no number for them.
+    if ('deck' in old && 'deck' in now) {
+      for (let n = now.deck.slides.length + 1; n <= old.deck.slides.length; n++) numbers.add(n)
+    }
+    return (piece) => piece.kind === 'slide' && numbers.has(piece.number)
+  },
 }
 
 /**

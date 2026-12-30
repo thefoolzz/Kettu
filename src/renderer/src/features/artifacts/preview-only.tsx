@@ -6,7 +6,7 @@ import { Icon } from '@renderer/components/affect/app-shell'
 import { Button } from '@renderer/components/affect/button'
 import { useHostScope } from '@renderer/stores/host-scope'
 import { canChange } from '@renderer/stores/sharing'
-import { useArtifactShares } from './artifact-host'
+import { useArtifactShareMode, useArtifactShares } from './artifact-host'
 import { ArtifactHostScope } from './artifact-host-scope'
 import { ShareButton } from './share-popover'
 import { useThumbnail, type ThumbnailOf } from './thumbnails'
@@ -22,14 +22,26 @@ export function PreviewOnly({
 }: {
   id: string
   canvas: boolean
-  summary: ThumbnailOf | null
+  summary: (ThumbnailOf & { type?: string | null; deletedAt?: number | null }) | null
 }) {
-  const shares = useArtifactShares(id)
+  const mode = useArtifactShareMode(id)
+  const shares = useArtifactShares(id, summary?.type)
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 overflow-auto p-6 text-center">
       {summary && <Preview summary={summary} />}
       <div className="flex max-w-[calc(24rem*var(--ui-scale))] flex-col items-center gap-1">
-        {shares ? (
+        {shares && summary && !summary.deletedAt && mode === 'work' ? (
+          <>
+            <Elsewhere />
+            <ShareButton
+              id={id}
+              shown={summary.version}
+              head={summary.version}
+              canvas={canvas}
+              latest
+            />
+          </>
+        ) : shares && !summary?.deletedAt ? (
           <ArtifactHostScope id={id}>
             <Where id={id} canvas={canvas} latest={summary?.version ?? null} />
           </ArtifactHostScope>

@@ -36,6 +36,7 @@ import { NotSignedIn } from '../account'
 import { AccountNetworkError } from '../account/service'
 import type { JsonFileFlushOptions } from '../json-file'
 import { createLogger } from '../log'
+import { WorkLinks } from './work-links'
 import { planAuto, type AutoStep } from './auto'
 import type { DiagramRasterizer } from './bake-diagrams'
 import { accountSubdomain, Cloudflare, findAccounts, workerName, type Fetch } from './cloudflare'
@@ -241,7 +242,8 @@ interface Storage {
 export class Sharing {
   private reconciling: Promise<void> | null = null
   private storage: Storage | null = null
-  /** The Kettu account the status was last made for, to notice another one signing in. */
+  private readonly workLinks: WorkLinks
+  /** The Kettu account and service the status was last made for. */
   private workOriginSeen: string | null | undefined
   private kettuSeen: string | null = null
   /** Incremented whenever the signed-in Kettu account changes, invalidating in-flight listings. */
@@ -285,27 +287,25 @@ export class Sharing {
     private readonly deps: SharingDeps,
     private readonly store: SharingStore,
   ) {
+    this.workLinks = new WorkLinks(deps)
     this.kettuSeen = deps.kettu.account()?.id ?? null
     this.workOriginSeen = deps.kettu.workOrigin?.()
     for (const sent of store.unanswered()) this.lostAt.set(sent.publishId, this.now())
     this.autoState()
   }
 
-  async works(request: unknown): Promise<import('@shared/cloud-works').WorkResult> {
-    const { workRequest } = await import('./work-client')
-    const result = await workRequest(this.deps, request)
-    if ('library' in result) {
-      const accountId = this.deps.kettu.account()?.id
-      if (accountId) {
-        this.storage = {
-          accountId,
-          used: result.library.usage.bytes,
-          limit: result.library.usage.limit,
-        }
+  async works(
+    request: unknown,
+    known?: ArtifactBrief[],
+  ): Promise<import('@shared/cloud-works').WorkResult> {
+    return this.workLinks.run(
+      request,
+      (accountId, library) => {
+        this.storage = { accountId, used: library.usage.bytes, limit: library.usage.limit }
         this.deps.changed?.(this.status())
-      }
-    }
-    return result
+      },
+      known,
+    )
   }
 
   static async load(deps: SharingDeps): Promise<Sharing> {
@@ -347,6 +347,7 @@ export class Sharing {
   status(): SharingStatus {
     const cloudflare = this.store.account()
     const kettu = this.deps.kettu.account()
+    const workLinks = this.workLinks.current()
     const storage = kettu && this.storage?.accountId === kettu.id ? this.storage : null
     const unanswered = this.store
       .unanswered()
@@ -378,6 +379,7 @@ export class Sharing {
           }
         : null,
       auto: this.autoStatus(),
+      ...(workLinks && { workLinks }),
       published: this.store
         .published()
         .filter((page) => this.isPageVisible(page))
@@ -412,6 +414,7 @@ export class Sharing {
     const id = this.deps.kettu.account()?.id ?? null
     const origin = this.deps.kettu.workOrigin?.()
     if (id === this.kettuSeen && origin === this.workOriginSeen) return
+    this.workLinks.clear()
     this.workOriginSeen = origin
     this.kettuSeen = id
     this.kettuEpoch++
@@ -431,6 +434,8 @@ export class Sharing {
    * the addresses the service gives now, the pages it no longer has, and the storage.
    */
   async refresh(): Promise<SharingStatus> {
+    if (this.deps.kettu.workOrigin?.() && this.deps.kettu.account())
+      await this.works({ action: 'list' })
     const unreached = this.kettuUnreached
     let changed = false
     try {
@@ -1531,6 +1536,9 @@ export class Sharing {
       return
     }
     if (this.recordArtifactOwners(artifacts)) changed = true
+    if (this.deps.kettu.workOrigin?.() && this.deps.kettu.account()) {
+      await this.works({ action: 'list' }, artifacts)
+    }
     const ids = new Set(artifacts.map((artifact) => artifact.id))
     this.forgetDeclined(ids, artifactsSeq)
     for (const sent of this.store.unanswered()) {

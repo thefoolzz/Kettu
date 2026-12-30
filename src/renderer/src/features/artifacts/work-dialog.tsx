@@ -196,6 +196,7 @@ function ShareSignIn({ onClose }: { onClose: () => void }) {
 
 function ShareWork({ sharing, onClose, artifact }: Target & { artifact: ShareProps }) {
   const { t } = useTranslation('artifacts')
+  const [manage, setManage] = useState<string | null>(null)
   const [state, setState] = useState<{ library: WorkLibrary; source: string } | null>(null)
   const [reload, setReload] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -289,6 +290,7 @@ function ShareWork({ sharing, onClose, artifact }: Target & { artifact: SharePro
       setBusy(false)
     }
   }
+  if (manage) return <PrivateSpace sharing={sharing} onClose={onClose} initial={manage} />
   return (
     <Dialog
       open
@@ -307,6 +309,11 @@ function ShareWork({ sharing, onClose, artifact }: Target & { artifact: SharePro
             </DialogDescription>
           )}
         </DialogHeader>
+        {work && link && (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setManage(work.id)}>
+            {t('works.manageLink')}
+          </Button>
+        )}
         {local && error === 'signed_out' ? (
           <ShareSignIn onClose={onClose} />
         ) : error ? (
@@ -364,11 +371,11 @@ function ShareWork({ sharing, onClose, artifact }: Target & { artifact: SharePro
   )
 }
 
-function PrivateSpace({ sharing, onClose }: Target) {
+function PrivateSpace({ sharing, onClose, initial = null }: Target & { initial?: string | null }) {
   const { t } = useTranslation('artifacts')
   const email = sharing.useSharingStore((s) => s.status?.kettu.account?.email)
   const [data, setData] = useState<WorkLibrary | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(initial)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')

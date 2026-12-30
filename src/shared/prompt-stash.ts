@@ -3,6 +3,7 @@
 // preview formatting (expanding quote and session tokens), mention counting, atomic swap/clear/
 // delete transitions, and shortcut matching / focus isolation for `Alt+Shift+S`.
 
+import { ARTIFACT_KINDS, type ArtifactKind } from './artifact-types'
 import { ATTACHMENT_LIMIT } from './attachments'
 import {
   findSessionMentionTokens,
@@ -63,8 +64,7 @@ export interface DelegateTarget {
 }
 
 /** The artifact kind badge shown on an attached artifact chip and reference block. */
-export type AttachedArtifactKind =
-  'document' | 'slides' | 'web' | 'canvas' | 'sheet' | 'diagram' | 'article'
+export type AttachedArtifactKind = ArtifactKind
 
 /** A project artifact attached to a composer draft as a lightweight reference. */
 export interface AttachedArtifact {
@@ -189,15 +189,7 @@ const SESSION_TOKEN_RE = /\[\[session:([A-Za-z0-9_-]+)\]\]/g
 const INLINE_MENTION_RE =
   /(?:^|[\s([{"'\u201C\u2018\uFF0C\u3002\u3001\uFF1A\uFF1B\uFF01\uFF1F])[@\uFF20]([^\s@]+)/g
 
-const ARTIFACT_KINDS: ReadonlySet<string> = new Set([
-  'document',
-  'slides',
-  'web',
-  'canvas',
-  'sheet',
-  'diagram',
-  'article',
-])
+const artifactKinds: ReadonlySet<string> = new Set(ARTIFACT_KINDS)
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -300,7 +292,7 @@ export function isAttachedArtifact(value: unknown): value is AttachedArtifact {
     value.id.length > 0 &&
     typeof value.title === 'string' &&
     typeof value.kind === 'string' &&
-    ARTIFACT_KINDS.has(value.kind) &&
+    artifactKinds.has(value.kind) &&
     (value.hostId === undefined || typeof value.hostId === 'string')
   )
 }

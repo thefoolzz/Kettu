@@ -1,9 +1,10 @@
-// Shared comment-surface context passed from ArtifactViewer to all six viewer kinds so every
+// Shared comment-surface context passed from ArtifactViewer to each viewer kind so every
 // surface renders unified 7-state pins, Resolved-tab pins, hover sync, drag-to-repin, and
 // area/frame comment drafts without verbose prop threading.
 
 import { createContext, useContext } from 'react'
 import type { CommentAnchor, CommentThread } from '@shared/artifact-comments'
+import type { ArtifactTypeName } from '@shared/artifact-types'
 import type { CanvasDoc } from '@shared/canvas-doc'
 import type { ActiveThreadAgent } from './use-agent-work'
 import type { ArtifactEditor } from './editor'
@@ -97,6 +98,18 @@ export function useCommentSurface(): CommentSurfaceValue {
   return useContext(CommentSurfaceContext)
 }
 
+type InlineCheck = (
+  thread: CommentThread,
+  options: { latest: boolean; commentsOpen: boolean; slideCount: number; showResolved: boolean },
+) => boolean
+
+const inlineThreads: Partial<Record<ArtifactTypeName, InlineCheck>> = {
+  document: canInlineDocThread,
+  slides: canInlineDeckThread,
+  sheet: canInlineBookThread,
+  diagram: canInlineDiagramThread,
+}
+
 /** Builds the `ToolContent` reveal adapter for each artifact kind. */
 export function viewerToolContent(input: {
   id: string
@@ -106,15 +119,10 @@ export function viewerToolContent(input: {
   editor: ArtifactEditor | null
   focusLegacy: (index: number) => void
   revealCanvasThread?: (thread: CommentThread) => Promise<ViewportBox | null>
-  isDocument: boolean
-  isArticle: boolean
-  isDeck: boolean
-  isBook: boolean
-  isDiagram: boolean
+  type: ArtifactTypeName | null
   latest: boolean
   commentsShown: boolean
   deckSlides: number
-  isResolvedTab: () => boolean
   focusInline: (threadId: string) => void
 }): ToolContent {
   if (input.shown?.canvas) {
@@ -128,7 +136,7 @@ export function viewerToolContent(input: {
       revealCanvasThread: input.revealCanvasThread,
     })
   }
-  if (input.isArticle) {
+  if (input.type === 'article') {
     return {
       reveal: (thread) => {
         if (
@@ -144,70 +152,19 @@ export function viewerToolContent(input: {
       },
     }
   }
-  if (input.isDocument) {
+  const accepts = input.type && inlineThreads[input.type]
+  if (accepts) {
     return {
-      reveal: (thread) => {
+      reveal: (thread, showResolved) => {
         if (
-          !canInlineDocThread(thread, {
-            latest: input.latest,
-            commentsOpen: input.commentsShown,
-            showResolved: input.isResolvedTab(),
-          })
-        ) {
-          return null
-        }
-        input.focusInline(thread.id)
-        return 'inline'
-      },
-    }
-  }
-  if (input.isDeck) {
-    return {
-      reveal: (thread) => {
-        if (
-          !canInlineDeckThread(thread, {
+          !accepts(thread, {
             latest: input.latest,
             commentsOpen: input.commentsShown,
             slideCount: input.deckSlides,
-            showResolved: input.isResolvedTab(),
+            showResolved,
           })
-        ) {
+        )
           return null
-        }
-        input.focusInline(thread.id)
-        return 'inline'
-      },
-    }
-  }
-  if (input.isBook) {
-    return {
-      reveal: (thread) => {
-        if (
-          !canInlineBookThread(thread, {
-            latest: input.latest,
-            commentsOpen: input.commentsShown,
-            showResolved: input.isResolvedTab(),
-          })
-        ) {
-          return null
-        }
-        input.focusInline(thread.id)
-        return 'inline'
-      },
-    }
-  }
-  if (input.isDiagram) {
-    return {
-      reveal: (thread) => {
-        if (
-          !canInlineDiagramThread(thread, {
-            latest: input.latest,
-            commentsOpen: input.commentsShown,
-            showResolved: input.isResolvedTab(),
-          })
-        ) {
-          return null
-        }
         input.focusInline(thread.id)
         return 'inline'
       },
