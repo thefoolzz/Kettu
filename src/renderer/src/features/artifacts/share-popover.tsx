@@ -1,14 +1,13 @@
 // The viewer's Share button and the popover its panel opens in. The button says who can open the
 // page once others can. Main holds the accounts and makes every request.
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Globe02Icon, LockPasswordIcon, Share08Icon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
-import type { ShareAccess } from '@shared/sharing'
 import { Icon, Popover } from '@renderer/components/affect/app-shell'
 import { Button } from '@renderer/components/affect/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
-import { artifactSharing } from './artifact-host'
+import { artifactSharing, useArtifactShareMode } from './artifact-host'
 import { WorkShareButton } from './work-button'
 import { ArtifactHostScope } from './artifact-host-scope'
 import { SharePanel } from './share-panel'
@@ -23,31 +22,26 @@ interface ShareButtonProps extends ShareProps {
   showButton?: boolean
   /** Its icon alone, where the bar has no room for its word. */
   compact?: boolean
-  /** Told who else can open the page, null for nobody, where another control says it. */
-  onOthers?: (others: SharedWith) => void
 }
 
-/** Who besides the user can open a page, at the widest it may stand. */
-export type SharedWith = Exclude<ShareAccess, 'private'> | null
-
-/** Publishing happens on the artifact's host, with that host's accounts. */
+/** Sharing happens on the artifact's host, with that host's accounts. */
 export function ShareButton(props: ShareButtonProps) {
   const sharing = artifactSharing(props.id)
-  const account = sharing.useSharingStore((s) =>
-    s.status?.kettu.works && !s.status.published.some((entry) => entry.id === props.id)
-      ? s.status.kettu.account?.email
-      : null,
-  )
-  if (account)
-    return (
-      <ArtifactHostScope id={props.id}>
-        <WorkShareButton key={JSON.stringify([props.id, account])} {...props} sharing={sharing} />
-      </ArtifactHostScope>
-    )
+  const mode = useArtifactShareMode(props.id)
+  const account = sharing.useSharingStore((s) => s.status?.kettu.account?.email)
+  const enabled = sharing.useSharingStore((s) => s.status?.kettu.works)
+  if (!mode) return null
   return (
     <ArtifactHostScope id={props.id}>
-      {/* Another artifact in the same viewer starts afresh: nothing typed or said carries over. */}
-      <ShareButtonBody key={props.id} {...props} />
+      {mode === 'work' ? (
+        <WorkShareButton
+          key={JSON.stringify([props.id, account, enabled])}
+          {...props}
+          sharing={sharing}
+        />
+      ) : (
+        <ShareButtonBody key={props.id} {...props} />
+      )}
     </ArtifactHostScope>
   )
 }
@@ -57,7 +51,6 @@ function ShareButtonBody({
   onOpenChange,
   showButton,
   compact = false,
-  onOthers,
   ...props
 }: ShareButtonProps) {
   const { t } = useTranslation('artifacts')
@@ -72,7 +65,6 @@ function ShareButtonBody({
   }
   // Only who else can open it is worth a word; a private page reads as Share.
   const others = (share.page || share.pending) && share.access !== 'private' ? share.access : null
-  useEffect(() => onOthers?.(others), [others, onOthers])
   const word = others ? t(`share.access.${others}`) : t('share.button')
   // With no room for the word, the icon says it, as on the artifact's card.
   const mark =

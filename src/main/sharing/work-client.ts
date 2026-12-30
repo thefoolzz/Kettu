@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { ARTIFACT_ID } from '@shared/artifacts'
 import { DISK_FILE_BYTES, VERSION_BYTES, VERSION_FILES } from '@shared/artifact-files'
 import { CONTENT_ENTRIES } from '@shared/artifact-types'
-import { isArticleChannel } from '@shared/article'
 import { parseAccessCode } from '@shared/sharing'
 import {
   CLOUD_LINK,
@@ -16,7 +15,6 @@ import {
   type CloudManifest,
   type CloudType,
   type WorkLibrary,
-  type WorkPreview,
   type WorkRequest,
   type WorkResult,
   type WorkSource,
@@ -28,7 +26,7 @@ import type { SharingDeps } from './index'
 import { projectWork, requireWork, WorkError } from './work-snapshot'
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
-const validId = (id: unknown) => typeof id === 'string' && CLOUD_ID.test(id)
+const validId = (id: unknown): id is string => typeof id === 'string' && CLOUD_ID.test(id)
 const validLink = (id: unknown) => typeof id === 'string' && CLOUD_LINK.test(id)
 const positive = (value: unknown) =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0
@@ -133,14 +131,17 @@ function parseList(body: Record<string, unknown>, origin: string): WorkLibrary {
   }
 }
 
+function sourceFor(owner: string, id: string) {
+  requireWork(typeof id === 'string' && ARTIFACT_ID.test(id))
+  return hash(JSON.stringify([owner, id]))
+}
+
 async function prepare(deps: SharingDeps, owner: string, input: WorkSource) {
-  const { id, version, channel } = input
-  requireWork(
-    typeof id === 'string' &&
-      ARTIFACT_ID.test(id) &&
-      positive(version) &&
-      (channel === undefined || isArticleChannel(channel)),
-  )
+  const { id, version, source } = input
+  requireWork(positive(version))
+  // A legacy request for one edition must never expand to the whole canvas.
+  requireWork(!('channel' in input) || input.channel === undefined)
+  requireWork(source === sourceFor(owner, id), 'conflict')
   const content = await deps.host.content(id, version)
   requireWork(content.kind === 'found' && content.version === version, 'missing')
   requireWork(!content.ownerAccountId || owner === content.ownerAccountId, 'other_account')
@@ -158,6 +159,7 @@ async function prepare(deps: SharingDeps, owner: string, input: WorkSource) {
     return resolved
   }
   const entry = await safe(CONTENT_ENTRIES[type])
+  const locale = deps.locale?.()
   const baked = await preparePublishedDiagrams({
     id,
     version,
@@ -165,44 +167,29 @@ async function prepare(deps: SharingDeps, owner: string, input: WorkSource) {
     files: content.files,
     embeddedDiagrams: deps.host.embeddedDiagrams,
     rasterize: deps.rasterizeDiagram,
-    locale: deps.locale?.(),
+    locale,
   })
   const text = Buffer.from(baked?.entryBytes ?? (await readFile(entry))).toString('utf8')
-  const { snapshot, images, channels } = projectWork(type, text, content.title, channel)
+  const { snapshot, images } = projectWork(type, text, content.title, locale)
   const files = [{ path: SNAPSHOT_ENTRY, bytes: Buffer.from(JSON.stringify(snapshot)) }]
   let bytes = files[0]!.bytes.length
   requireWork(bytes <= 4 * 1024 * 1024 && images.length + 1 <= VERSION_FILES, 'page_too_large')
   const assets = [
     ...new Set(snapshot.blocks.flatMap((block) => (block.kind === 'image' ? [block.path] : []))),
   ]
-  const localImages: Record<string, string> = {}
   for (const [index, path] of images.entries()) {
     const extra = baked?.extraFiles.find((file) => file.path === path)
     const data = extra ? Buffer.from(extra.bytes) : await readFile(await safe(path))
-    if (!extra) localImages[assets[index]!] = path
     bytes += data.length
     requireWork(bytes <= VERSION_BYTES && data.length <= DISK_FILE_BYTES, 'page_too_large')
     files.push({ path: assets[index]!, bytes: data })
   }
-  // The local proxy and the account server share one library for this owner.
-  const source = hash(JSON.stringify([owner, id]))
   const manifest: CloudManifest = { source, type, version, viewer: SNAPSHOT_VIEWER, files: [] }
   for (const file of files) {
     const digest = Buffer.from(await crypto.subtle.digest('SHA-256', file.bytes)).toString('hex')
     manifest.files.push({ path: file.path, bytes: file.bytes.length, digest })
   }
-  const preview: WorkPreview = {
-    channels,
-    localImages,
-    title: snapshot.title,
-    source,
-    bytes,
-    files: files.length,
-    type,
-    digest: hash(JSON.stringify(manifest)),
-    snapshot,
-  }
-  return { preview, files, manifest }
+  return { files, manifest }
 }
 
 class Client {
@@ -255,14 +242,11 @@ class Client {
   private async list() {
     return parseList(await this.send('works'), this.origin)
   }
-  private async save(
-    input: Extract<WorkRequest, { action: 'save' }>,
-    prepared: Awaited<ReturnType<typeof prepare>>,
-  ) {
-    const { manifest, preview, files } = prepared
-    requireWork(typeof input.digest === 'string' && input.digest === preview.digest, 'conflict')
+  private async save(input: WorkSource) {
     const { work, expected } = input
     requireWork((work === null && expected === null) || (validId(work) && validId(expected)))
+    const { manifest, files } = await prepare(this.deps, this.owner, input)
+    this.sameAccount()
     if (work && expected) {
       manifest.work = work
       manifest.expected = expected
@@ -299,6 +283,7 @@ class Client {
       )
       this.deps.host.claimOwner?.(input.id, this.owner)
       await clear()
+      return { work: saved.id, revision: job.id }
     } catch (error) {
       if (
         error instanceof WorkError &&
@@ -310,15 +295,31 @@ class Client {
   }
   async run(request: WorkRequest): Promise<WorkResult> {
     switch (request.action) {
-      case 'list':
+      case 'list': {
+        const source = request.id === undefined ? undefined : sourceFor(this.owner, request.id)
+        return { library: await this.list(), source }
+      }
+      case 'save':
+        await this.save(request)
         break
-      case 'preview':
-      case 'save': {
-        const prepared = await prepare(this.deps, this.owner, request)
-        this.sameAccount()
-        if (request.action === 'preview') return { preview: prepared.preview }
-        await this.save(request, prepared)
-        break
+      case 'share': {
+        const { target } = request
+        fields(target)
+        // Bind the link to this upload even if another device saves in between.
+        if ('link' in target) {
+          requireWork(request.work && validLink(target.link) && positive(target.generation))
+          const { revision } = await this.save(request)
+          return this.run({
+            action: 'update',
+            link: target.link,
+            generation: target.generation,
+            revision,
+          })
+        }
+        const code = parseAccessCode(target.code)
+        requireWork(code, 'invalid_code')
+        const saved = await this.save(request)
+        return this.run({ action: 'publish', ...saved, access: 'code', code })
       }
       case 'open': {
         requireWork(validId(request.work) && validId(request.revision))
@@ -375,7 +376,17 @@ class Client {
           )
         }
         requireWork(changed.access === access && validLink(changed.id), 'unavailable')
-        break
+        const library = await this.list()
+        const link = library.works.find((work) => work.link?.id === changed.id)?.link
+        requireWork(
+          link &&
+            link.generation === changed.generation &&
+            link.access === access &&
+            (request.action !== 'publish' ||
+              (link.revision === request.revision && link.publishId === changed.publishId)),
+          'conflict',
+        )
+        return { library }
       }
       case 'update': {
         requireWork(
@@ -386,10 +397,18 @@ class Client {
           generation: request.generation,
         })
         requireWork(
-          result.id === request.link && result.revision === request.revision,
+          result.id === request.link &&
+            result.revision === request.revision &&
+            result.generation === request.generation + 1,
           'unavailable',
         )
-        break
+        const library = await this.list()
+        const link = library.works.find((work) => work.link?.id === request.link)?.link
+        requireWork(
+          link?.revision === request.revision && link.generation === result.generation,
+          'conflict',
+        )
+        return { library }
       }
       case 'stop': {
         requireWork(validLink(request.link))

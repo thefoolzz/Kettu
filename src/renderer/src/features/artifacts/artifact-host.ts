@@ -17,15 +17,20 @@ export function artifactSharing(id: string): Sharing {
   return hostId === null ? localSharing : hostScope(hostId).sharing
 }
 
-/** The host advertises the private library only after checking the signed-in account. */
-export function useArtifactShares(id: string, kind?: string | null): boolean {
+/** The desktop can offer sign-in before the account has advertised its private space. */
+export function useArtifactShareMode(id: string): 'work' | 'page' | null {
   const hostId = artifactHost(id)
   const scope = hostId === null ? LOCAL_SCOPE : hostScope(hostId)
-  const known = scope.useInfoStore((s) => (s.info ? s.info.sharing : null))
+  const known = scope.useInfoStore((s) => s.info?.sharing === true)
   const published = useArtifactPublished(id)
   const works = scope.sharing.useSharingStore((s) => s.status?.kettu.works)
-  if (works && !published) return CLOUD_TYPES.some((type) => type === kind)
-  return isWeb ? known === true : published === true
+  if (!published && (works || (!isWeb && hostId === null))) return 'work'
+  return (isWeb ? known : published) ? 'page' : null
+}
+
+export function useArtifactShares(id: string, kind?: string | null): boolean {
+  const mode = useArtifactShareMode(id)
+  return mode === 'work' ? CLOUD_TYPES.some((type) => type === kind) : mode === 'page'
 }
 
 /**

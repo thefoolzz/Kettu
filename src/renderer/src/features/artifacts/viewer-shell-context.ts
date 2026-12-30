@@ -23,7 +23,7 @@ export function tierOf(width: number): Tier {
   return width >= 960 ? 'wide' : width >= 640 ? 'middle' : 'narrow'
 }
 
-/** Under this width the bar folds Present, Share, Export and the zoom into More. */
+/** Under this width the bar folds Present, Export and the zoom into More. */
 export const TIGHT_PX = 480
 /** Under this width the bar no longer shares the window's corner with the window's own buttons. */
 export const STACK_PX = 560

@@ -1,17 +1,20 @@
 # Private works on Operations
 
-An author can save a read-only edition from **Share**, review it under **Private space** on
-the works page and explicitly publish it. Saving a new edition leaves the live edition alone.
-**Update shared version** moves the existing link to the current private copy. Changing the
-code invalidates old reader sessions. **Stop sharing** keeps the private copy. **Delete cloud
+**Share** offers **Share and copy link** for the current work. It saves a reading copy and
+copies the link with a generated access code. The code is visible until the dialog closes.
+Reopen **Share** to copy the link or **Update shared version** with the current content.
+**Save to private space** saves a copy for the author alone. Manage saved copies and link
+access in **Private space** on the works page. Changing the code invalidates old reader
+sessions. **Stop sharing** keeps the private copy. **Delete cloud
 copy** revokes the link and releases quota without changing the local original. Readers can
 keep anything already downloaded.
 
 The first release supports articles, simple Markdown documents and structured slides. The
-desktop projects one article edition, drops hidden rows, omits presenter notes and includes
-only referenced images. It renders supported embedded diagrams as static images. The preview
-shows ordinary source images and labels for generated diagrams. A short reading layout replaces
-the editable layout. Review the saved copy before sharing. Arbitrary HTML, spreadsheets,
+desktop saves all visible article editions in canvas order in one reading copy with one link.
+An article with no platform editions uses the original. Hidden rows and empty editions are
+omitted, and images shared by multiple editions are stored once. The desktop omits presenter
+notes, includes only referenced images and renders supported embedded diagrams as static images.
+Readers see a compact reading layout. Arbitrary HTML, spreadsheets,
 canvases, standalone diagrams and complex slide layouts remain outside this service. Anyone
 operating storage can read the contents. Protect originals, backups and credentials accordingly.
 

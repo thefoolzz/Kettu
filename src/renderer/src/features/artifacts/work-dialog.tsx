@@ -6,21 +6,15 @@ import {
   Globe02Icon,
   LockPasswordIcon,
 } from '@hugeicons/core-free-icons'
-import type { ArticleChannelName } from '@shared/article'
 import { generateRandomAccessCode, parseAccessCode } from '@shared/sharing'
-import type {
-  CloudWork,
-  WorkLibrary,
-  WorkPreview,
-  WorkRequest,
-  WorkResult,
-} from '@shared/cloud-works'
+import type { CloudWork, WorkLibrary, WorkRequest, WorkResult } from '@shared/cloud-works'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { GlideList } from '@renderer/components/glide-list'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@renderer/components/ui/dialog'
@@ -28,19 +22,19 @@ import { Button } from '@renderer/components/ui/button'
 import { Empty, EmptyHeader, EmptyDescription, EmptyTitle } from '@renderer/components/ui/empty'
 import { Input } from '@renderer/components/ui/input'
 import { Skeleton } from '@renderer/components/ui/skeleton'
+import { useCloudOff } from '@renderer/lib/cloud'
 import { storageBytes } from '@renderer/lib/format'
-import { host } from '@renderer/lib/host'
 import { copyText } from '@renderer/lib/copy-text'
-import type { Sharing } from '@renderer/stores/sharing'
+import { isWeb } from '@renderer/lib/platform'
+import { checkAccount, signIn, useAccountStore } from '@renderer/stores/account'
+import { localSharing, type Sharing } from '@renderer/stores/sharing'
+import { openSettings } from '@renderer/stores/view'
 import type { ShareProps } from './use-share'
 import { savedVersion } from './saved-version'
-import { useInView } from './use-in-view'
 
-type Target = { sharing: Sharing; onClose: () => void; artifact?: ShareProps }
+type Target = { sharing: Sharing; onClose: () => void }
 type Confirm = 'code' | 'public' | 'update' | 'stop' | 'delete'
-type Draft = { preview: WorkPreview; version: number; channel?: ArticleChannelName }
 const pageSize = 10
-const previewPageSize = 50
 
 function linkAvailable(data: WorkLibrary, work: CloudWork) {
   return work.link && data.sharing && !(data.codeOnly && work.link.access === 'public')
@@ -139,143 +133,6 @@ function Library({ data, pick }: { data: WorkLibrary; pick: (work: CloudWork) =>
   )
 }
 
-interface ImageProps {
-  id: string
-  version: number
-  path: string
-  caption: string
-}
-
-function PreviewImage(props: ImageProps) {
-  const ref = useRef<HTMLElement>(null)
-  const visible = useInView(ref)
-  return (
-    <figure ref={ref} className="my-2 text-center">
-      <div className="grid h-28 place-items-center rounded-md bg-(--bg-subtle)">
-        {visible && <VisibleImage {...props} />}
-      </div>
-      {props.caption && (
-        <figcaption className="text-ui text-(--text-secondary)">{props.caption}</figcaption>
-      )}
-    </figure>
-  )
-}
-
-function VisibleImage({ id, version, path, caption }: ImageProps) {
-  const { t } = useTranslation('artifacts')
-  const [src, setSrc] = useState<string | null>(null)
-  useEffect(() => {
-    let active = true
-    let url: string | undefined
-    void host('artifacts.file', { id, version, path }).then(
-      ({ bytes, type }) => {
-        if (!active) return
-        url = URL.createObjectURL(new Blob([bytes], { type }))
-        setSrc(url)
-      },
-      () => {
-        if (active) setSrc('')
-      },
-    )
-    return () => {
-      active = false
-      if (url) URL.revokeObjectURL(url)
-    }
-  }, [id, version, path])
-  if (src === null) return <Skeleton className="size-full" />
-  if (!src) return <span>{t('works.imageUnavailable')}</span>
-  return (
-    <img
-      className="h-28 w-full object-contain"
-      src={src}
-      alt={caption}
-      decoding="async"
-      onError={() => setSrc('')}
-    />
-  )
-}
-
-function Preview({
-  id,
-  draft,
-  change,
-  save,
-  busy,
-}: {
-  id: string
-  draft: Draft
-  change: (channel?: ArticleChannelName) => void
-  save: () => void
-  busy: boolean
-}) {
-  const { t } = useTranslation('artifacts')
-  const { preview, channel, version } = draft
-  const [start, setStart] = useState(0)
-  const blocks = preview.snapshot.blocks
-  return (
-    <section className="grid min-w-0 gap-3">
-      {preview.channels.length > 0 && (
-        <div
-          className="flex flex-wrap items-center gap-1.5"
-          role="group"
-          aria-label={t('works.scope')}
-        >
-          {[undefined, ...preview.channels].map((name) => (
-            <Button
-              key={name ?? 'original'}
-              variant={channel === name ? 'default' : 'outline'}
-              size="sm"
-              aria-pressed={channel === name}
-              disabled={busy}
-              onClick={() => change(name)}
-            >
-              {name ? t(`article.${name}`) : t('works.original')}
-            </Button>
-          ))}
-        </div>
-      )}
-      <div className="flex flex-wrap items-baseline justify-between gap-1">
-        <span className="font-medium">{t('works.preview', { version })}</span>
-        <span className="text-(--text-secondary) tabular-nums">
-          {t('works.files', { count: preview.files, size: storageBytes(preview.bytes) })}
-        </span>
-      </div>
-      <div
-        key={start}
-        className="max-h-48 overflow-auto rounded-lg border p-4 leading-relaxed wrap-anywhere"
-        tabIndex={0}
-        aria-label={t('works.preview', { version })}
-      >
-        <h3 className="mb-2 font-medium text-(--text-primary)">{preview.title}</h3>
-        {blocks.slice(start, start + previewPageSize).map((block, index) =>
-          block.kind === 'divider' ? (
-            <hr key={index} className="my-3" />
-          ) : block.kind === 'image' && preview.localImages[block.path] ? (
-            <PreviewImage
-              key={index}
-              id={id}
-              version={version}
-              path={preview.localImages[block.path]!}
-              caption={block.text}
-            />
-          ) : (
-            <p key={index} className="mb-1 whitespace-pre-wrap" data-kind={block.kind}>
-              {block.kind === 'image'
-                ? t('works.image', { caption: block.text || block.path })
-                : block.text}
-            </p>
-          ),
-        )}
-      </div>
-      <Pager start={start} size={previewPageSize} total={blocks.length} move={setStart} />
-      <p className="text-(--text-secondary)">{t('works.privateHint')}</p>
-      <Button disabled={busy} onClick={save}>
-        {t('works.save')}
-      </Button>
-    </section>
-  )
-}
-
 const errorNames = [
   'incomplete',
   'missing',
@@ -293,11 +150,224 @@ const errorNames = [
   'unsaved',
   'unavailable',
 ] as const
-export default function WorkDialog({ sharing, onClose, artifact }: Target) {
+
+function WorkFailure({ error, retry }: { error: string; retry: () => void }) {
+  const { t } = useTranslation('artifacts')
+  const failure = errorNames.find((name) => name === error) ?? 'unavailable'
+  return (
+    <div role="alert" className="grid gap-2">
+      <p>{t(`works.errors.${failure}`)}</p>
+      <Button variant="outline" onClick={retry}>
+        {t('works.refresh')}
+      </Button>
+    </div>
+  )
+}
+
+export default function WorkDialog({ artifact, ...props }: Target & { artifact?: ShareProps }) {
+  return artifact ? <ShareWork {...props} artifact={artifact} /> : <PrivateSpace {...props} />
+}
+
+function ShareSignIn({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation(['artifacts', 'sidebar'])
+  const cloudOff = useCloudOff()
+  const signingIn = useAccountStore((s) => s.status?.state === 'signing-in')
+  if (signingIn) return <p role="status">{t('sidebar:account.signingIn')}</p>
+  return (
+    <>
+      <DialogDescription>{t(cloudOff ? 'works.cloudOff' : 'works.signIn')}</DialogDescription>
+      <DialogFooter>
+        {cloudOff ? (
+          <Button
+            onClick={() => {
+              onClose()
+              openSettings('account')
+            }}
+          >
+            {t('share.selfHosted.openSettings')}
+          </Button>
+        ) : (
+          <Button onClick={() => void signIn()}>{t('share.signIn')}</Button>
+        )}
+      </DialogFooter>
+    </>
+  )
+}
+
+function ShareWork({ sharing, onClose, artifact }: Target & { artifact: ShareProps }) {
+  const { t } = useTranslation('artifacts')
+  const [state, setState] = useState<{ library: WorkLibrary; source: string } | null>(null)
+  const [reload, setReload] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [code, setCode] = useState('')
+  const active = useRef(false)
+  const { id, shown, latest, canvas } = artifact
+  const local = sharing === localSharing && !isWeb
+  useEffect(() => {
+    let current = true
+    active.current = true
+    async function load() {
+      const kettu = sharing.useSharingStore.getState().status?.kettu
+      if (local && kettu?.account && !kettu.works) {
+        await checkAccount()
+        if (!current) return
+      }
+      const result = await sharing.works({ action: 'list', id })
+      if (!current) return
+      if ('library' in result && result.source) {
+        setState({ library: result.library, source: result.source })
+      } else setError('error' in result ? result.error : 'unavailable')
+    }
+    void load()
+    return () => {
+      current = false
+      active.current = false
+    }
+  }, [sharing, id, local, reload])
+  const data = state?.library
+  const work = data?.works.find((item) => item.source === state?.source)
+  const link = work?.link
+  const live = data && work && linkAvailable(data, work)
+  const canShare = data?.sharing && (!link || live)
+
+  async function copy(url: string, accessCode: string) {
+    const text = accessCode ? t('share.copyWithCode', { url, code: accessCode }) : url
+    const copied = await copyText(text)
+    setNotice(t(copied ? 'share.copied' : 'share.copyFailed'))
+  }
+
+  async function save(action: 'save' | 'share') {
+    if (busy || !state) return
+    setBusy(true)
+    setNotice('')
+    try {
+      const version = await savedVersion({ id, version: shown, latest, canvas })
+      if (!active.current) return
+      const base = {
+        id,
+        version,
+        source: state.source,
+        work: work?.id ?? null,
+        expected: work?.revision ?? null,
+      }
+      const newCode =
+        action === 'share' && !link ? generateRandomAccessCode() + generateRandomAccessCode() : ''
+      const result = await sharing.works(
+        action === 'save'
+          ? { action, ...base }
+          : {
+              action,
+              ...base,
+              target: link ? { link: link.id, generation: link.generation } : { code: newCode },
+            },
+      )
+      if (!active.current) return
+      if (!('library' in result)) {
+        setError('error' in result ? result.error : 'unavailable')
+        return
+      }
+      setState({ library: result.library, source: state.source })
+      if (action === 'save') {
+        setNotice(t('works.saved'))
+        return
+      }
+      const saved = result.library.works.find((item) => item.source === state.source)
+      if (!saved?.link || !linkAvailable(result.library, saved)) {
+        setError('conflict')
+        return
+      }
+      if (link) setNotice(t('works.linkUpdated'))
+      else {
+        setCode(newCode)
+        await copy(saved.link.url, newCode)
+      }
+    } catch {
+      setError('unsaved')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog
+      open
+      protected
+      surface="publish"
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent size="confirm" showCloseButton>
+        <DialogHeader>
+          <DialogTitle>{t('share.button')}</DialogTitle>
+          {!error && live && link && (
+            <DialogDescription className="select-text whitespace-pre-line wrap-anywhere">
+              {code ? t('share.copyWithCode', { url: link.url, code }) : link.url}
+            </DialogDescription>
+          )}
+        </DialogHeader>
+        {local && error === 'signed_out' ? (
+          <ShareSignIn onClose={onClose} />
+        ) : error ? (
+          <WorkFailure
+            error={error}
+            retry={() => {
+              setState(null)
+              setError('')
+              setCode('')
+              setReload((n) => n + 1)
+            }}
+          />
+        ) : !data ? (
+          <Skeleton role="status" aria-label={t('share.loading')} className="h-8 w-full" />
+        ) : (
+          <>
+            {!canShare && <p>{t('works.suspended')}</p>}
+            {data.uploadsPaused && <p>{t('works.errors.uploads_paused')}</p>}
+            {live && link && !code && (
+              <p className="text-(--text-secondary)">
+                {t(link.access === 'code' ? 'works.needsCode' : 'share.accessHint.public')}
+              </p>
+            )}
+            {busy && <p role="status">{t('works.pending')}</p>}
+            {notice && <p role="status">{notice}</p>}
+            <DialogFooter>
+              {!data.uploadsPaused && !code && (
+                <Button
+                  variant={canShare ? 'ghost' : 'default'}
+                  disabled={busy}
+                  onClick={() => void save('save')}
+                >
+                  {t('works.save')}
+                </Button>
+              )}
+              {!code && (
+                <Button
+                  variant={link ? 'outline' : 'default'}
+                  disabled={busy || !canShare || data.uploadsPaused}
+                  onClick={() => void save('share')}
+                >
+                  {t(link ? 'works.actions.update' : 'works.createLink')}
+                </Button>
+              )}
+              {live && link && (
+                <Button disabled={busy} onClick={() => void copy(link.url, code)}>
+                  {t(code ? 'share.copyBoth' : 'works.copy')}
+                </Button>
+              )}
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function PrivateSpace({ sharing, onClose }: Target) {
   const { t } = useTranslation('artifacts')
   const email = sharing.useSharingStore((s) => s.status?.kettu.account?.email)
   const [data, setData] = useState<WorkLibrary | null>(null)
-  const [draft, setDraft] = useState<Draft | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
@@ -305,61 +375,27 @@ export default function WorkDialog({ sharing, onClose, artifact }: Target) {
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [code, setCode] = useState('')
   const [reload, setReload] = useState(0)
-  const [channel, setChannel] = useState<ArticleChannelName>()
-  const [justSaved, setJustSaved] = useState(false)
-  const artifactId = artifact?.id
-  const shown = artifact?.shown
-  const latest = artifact?.latest
-  const work = data?.works.find((item) =>
-    artifact ? item.source === draft?.preview.source : item.id === selected,
-  )
+  const work = data?.works.find((item) => item.id === selected)
   const link = work?.link
   const live = data && work && linkAvailable(data, work)
   useEffect(() => {
     let current = true
-    async function load() {
-      const result = await sharing.works({ action: 'list' })
+    void sharing.works({ action: 'list' }).then((result) => {
       if (!current) return
-      if (!('library' in result)) {
-        setError('error' in result ? result.error : 'unavailable')
-        setBusy(false)
-        return
-      }
-      setData(result.library)
-      if (artifactId && shown) {
-        const version = await savedVersion({
-          id: artifactId,
-          version: shown,
-          canvas: false,
-          latest: !!latest,
-        })
-        if (!current) return
-        const local = await sharing.works({ action: 'preview', id: artifactId, version, channel })
-        if (!current) return
-        if ('preview' in local) setDraft({ preview: local.preview, version, channel })
-        else setError('error' in local ? local.error : 'unavailable')
-      }
+      if ('library' in result) setData(result.library)
+      else setError('error' in result ? result.error : 'unavailable')
       setBusy(false)
-    }
-    void load().catch(() => {
-      if (current) {
-        setBusy(false)
-        setError('unsaved')
-      }
     })
     return () => {
       current = false
     }
-  }, [artifactId, shown, latest, sharing, channel, reload])
-  function refresh(next?: ArticleChannelName) {
+  }, [sharing, reload])
+  function refresh() {
     setError('')
     setNotice('')
     setBusy(true)
     setConfirm(null)
-    setJustSaved(false)
     setCode('')
-    setDraft(null)
-    setChannel(next)
     setReload((n) => n + 1)
   }
   function consume(result: WorkResult) {
@@ -382,15 +418,12 @@ export default function WorkDialog({ sharing, onClose, artifact }: Target) {
       setConfirm(null)
       setCode('')
       if (request.action === 'delete') setSelected(null)
-      setJustSaved(request.action !== 'delete')
       setNotice(
-        request.action === 'save'
-          ? t('works.saved')
-          : request.action === 'stop'
-            ? t('works.stopped')
-            : request.action === 'delete'
-              ? t('works.deleted')
-              : t('works.updated'),
+        request.action === 'stop'
+          ? t('works.stopped')
+          : request.action === 'delete'
+            ? t('works.deleted')
+            : t('works.updated'),
       )
     }
   }
@@ -420,7 +453,6 @@ export default function WorkDialog({ sharing, onClose, artifact }: Target) {
       )
     }
   }
-  const failure = errorNames.find((name) => name === error) ?? 'unavailable'
   const destructive = confirm === 'delete' || confirm === 'stop'
   return (
     <Dialog
@@ -433,7 +465,7 @@ export default function WorkDialog({ sharing, onClose, artifact }: Target) {
     >
       <DialogContent className="max-h-[85dvh] grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{artifact ? t('works.title') : t('works.library')}</DialogTitle>
+          <DialogTitle>{t('works.library')}</DialogTitle>
           <DialogDescription className="wrap-anywhere">{email}</DialogDescription>
         </DialogHeader>
         {data && (
@@ -445,7 +477,7 @@ export default function WorkDialog({ sharing, onClose, artifact }: Target) {
                   limit: storageBytes(data.usage.limit),
                 })}
               </span>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => refresh(channel)}>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={refresh}>
                 {t('works.refresh')}
               </Button>
             </div>
@@ -472,47 +504,15 @@ export default function WorkDialog({ sharing, onClose, artifact }: Target) {
             {t('works.pending')}
           </div>
         )}
-        {error && (
-          <div role="alert" className="grid gap-2">
-            <p>{t(`works.errors.${failure}`)}</p>
-            <Button variant="outline" onClick={() => refresh(channel)}>
-              {t('works.refresh')}
-            </Button>
-            {channel && (
-              <Button variant="outline" onClick={() => refresh()}>
-                {t('works.original')}
-              </Button>
-            )}
-          </div>
-        )}
+        {error && <WorkFailure error={error} retry={refresh} />}
         {notice && <p role="status">{notice}</p>}
-        {data && !artifact && !work && !error && (
+        {data && !work && !error && (
           <Library
             data={data}
             pick={(entry) => {
               setSelected(entry.id)
               setNotice('')
             }}
-          />
-        )}
-        {draft && artifact && !data?.uploadsPaused && !confirm && !justSaved && !error && (
-          <Preview
-            key={draft.preview.digest}
-            id={artifact.id}
-            draft={draft}
-            busy={busy}
-            change={refresh}
-            save={() =>
-              void run({
-                action: 'save',
-                id: artifact.id,
-                version: draft.version,
-                channel: draft.channel,
-                digest: draft.preview.digest,
-                work: work?.id ?? null,
-                expected: work?.revision ?? null,
-              })
-            }
           />
         )}
         {work && !error && (
@@ -593,16 +593,6 @@ export default function WorkDialog({ sharing, onClose, artifact }: Target) {
                   >
                     {t('works.view')}
                   </Button>
-                  {artifact && justSaved && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => refresh(channel)}
-                    >
-                      {t('works.another')}
-                    </Button>
-                  )}
                   {link && live && (
                     <Button
                       size="sm"
@@ -673,18 +663,16 @@ export default function WorkDialog({ sharing, onClose, artifact }: Target) {
                     {t('works.actions.delete')}
                   </Button>
                 </div>
-                {!artifact && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setSelected(null)
-                      setNotice('')
-                    }}
-                  >
-                    {t('works.back')}
-                  </Button>
-                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setSelected(null)
+                    setNotice('')
+                  }}
+                >
+                  {t('works.back')}
+                </Button>
               </>
             )}
           </section>

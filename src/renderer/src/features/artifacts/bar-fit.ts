@@ -120,7 +120,7 @@ export function fitBar(s: BarSizes): BarFit {
   return fit
 }
 
-/** The room in px at the default size under which Present, Share and Export go into More. */
+/** The room in px at the default size under which Present and Export go into More. */
 const FOLD_PX = 360
 
 const FIRST: BarFit = { ...ALL, time: false, words: false, title: 'cut', saveWords: false }
@@ -154,11 +154,11 @@ export function useBarFit(state: {
   /** The title opens a menu, so an arrow follows it. */
   menu: boolean
   writer: boolean
-  /** Which parts the left group has, standing or not. */
-  has: { back: boolean; title: boolean; contents: boolean; place: boolean; faces: boolean }
+  /** Which controls the bar has before measuring what fits. */
+  has: { back: boolean; title: boolean; contents: boolean; place: boolean; share: boolean }
 }): {
   fit: BarFit
-  /** Present, Share and Export are in More: the viewer is that narrow, or the window's buttons are. */
+  /** Present and Export are in More: the viewer is that narrow, or the window's buttons are. */
   tight: boolean
   bar: RefObject<HTMLDivElement | null>
   ruler: RefObject<HTMLSpanElement | null>
@@ -241,7 +241,7 @@ export function useBarFit(state: {
       gap: parseFloat(getComputedStyle(el).columnGap) || 0,
       modes: modesNow + (wide || !modes ? 0 : even(widest('mode-') - of(`mode-${mode}`))),
       centred: !tight,
-      rightWords: wide ? rightWords + gaps : null,
+      rightWords: !tight && (wide || now.current.share) ? rightWords + gaps : null,
       rightIcons: rightIcons + gaps,
       // As wide as the longest makes them, so they give back the longest too, and to each side half
       // of it while they stand in the middle.

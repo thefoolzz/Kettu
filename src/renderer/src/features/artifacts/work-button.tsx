@@ -81,7 +81,7 @@ export function WorkShareButton({
           >
             {compact ? null : label}
           </TooltipTrigger>
-          <TooltipContent>{t('works.title')}</TooltipContent>
+          <TooltipContent>{label}</TooltipContent>
         </Tooltip>
       )}
       {open && (

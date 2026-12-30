@@ -17,7 +17,6 @@ import {
   MoreHorizontalIcon,
   PlayIcon,
   Search01Icon,
-  Share08Icon,
   SquareArrowExpand01Icon,
   Undo02Icon,
   UserMultiple02Icon,
@@ -63,7 +62,7 @@ import {
   type ViewerPresence,
 } from './presence-faces-model'
 import { modesOf } from './viewer-modes'
-import { ShareButton, type SharedWith } from './share-popover'
+import { ShareButton } from './share-popover'
 import { useShell, type FoldedZoom } from './viewer-shell-context'
 import './viewer-bar.css'
 
@@ -186,7 +185,6 @@ function Bar(props: BarProps) {
   const now = useNow()
   const [sharing, setSharing] = useState(false)
   const [publishing, setPublishing] = useState<string | null>(null)
-  const [sharedWith, setSharedWith] = useState<SharedWith>(null)
   const wide = tier === 'wide'
   const { fit, tight, bar, ruler } = useBarFit({
     wide,
@@ -199,7 +197,7 @@ function Bar(props: BarProps) {
       title: where === 'main',
       contents: !!leftCard,
       place: !!place,
-      faces: false,
+      share: !!share,
     },
   })
   const words = fit.words
@@ -401,14 +399,13 @@ function Bar(props: BarProps) {
     />
   )
   const shareButton = share && (
-    <span className="avs-share" data-word="share" data-folded={tight || undefined}>
+    <span className="avs-share" data-word="share">
       <ShareButton
         {...share}
         compact={!words}
-        onOthers={setSharedWith}
         open={sharing}
         onOpenChange={setSharing}
-        showButton={!tight}
+        showButton
       />
     </span>
   )
@@ -417,8 +414,6 @@ function Bar(props: BarProps) {
     who: whoMenuItem,
     extra,
     onPresent: tight ? onPresent : null,
-    onShare: tight && share ? () => setSharing(true) : null,
-    sharedWith,
     zoom: narrow ? foldedZoom : null,
   }
   const more =
@@ -614,7 +609,7 @@ function Bar(props: BarProps) {
               icon={publish.icon}
               label={publish.label}
               word="publish"
-              words={words && !tight}
+              words={words}
               onClick={openPublishing}
             />
           )}
@@ -807,10 +802,8 @@ interface MoreProps {
   who: MenuItem | null
   /** What the bar has no room for, or no button. */
   extra: MenuItem[]
-  /** These lead the menu under 480 px, in the bar's order; null while the bar shows them. */
+  /** Present moves here when the bar runs out of room. */
   onPresent: (() => void) | null
-  onShare: (() => void) | null
-  sharedWith: SharedWith
   zoom: FoldedZoom | null
 }
 
@@ -823,8 +816,6 @@ function MoreMenu({
   who,
   extra,
   onPresent,
-  onShare,
-  sharedWith,
   zoom,
   exports,
 }: MoreProps & { exports: MenuItem[] | null }) {
@@ -833,16 +824,6 @@ function MoreMenu({
   const lead: MenuItem[] = [
     ...(who ? [who] : []),
     ...(onPresent ? [{ label: t('viewer.present'), icon: PlayIcon, onSelect: onPresent }] : []),
-    ...(onShare
-      ? [
-          {
-            label: t('menu.share'),
-            icon: Share08Icon,
-            value: sharedWith ? t(`share.access.${sharedWith}`) : undefined,
-            onSelect: onShare,
-          },
-        ]
-      : []),
     ...(exports && exports.length > 0
       ? [{ label: t('doc.export.button'), icon: Download04Icon, submenu: exports }]
       : []),

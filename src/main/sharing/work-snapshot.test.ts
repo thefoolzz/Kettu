@@ -1,9 +1,9 @@
 import { it, expect } from 'vitest'
 import { projectWork } from './work-snapshot'
 
-it('exports only the visible projection of a selected article and its referenced images', () => {
+it('shares visible editions in canvas order without the original, hidden rows or unused images', () => {
   const base = { title: 'Private title', summary: 'Private summary', coverAssetId: 'other' }
-  const source = JSON.stringify({
+  const article = {
     schemaVersion: 1,
     metadata: base,
     assets: [
@@ -16,9 +16,11 @@ it('exports only the visible projection of a selected article and its referenced
       { id: 'image', type: 'image', assetId: 'a' },
     ],
     channels: {
-      wechat: {
+      douyin: {
         title: 'Post',
         summary: 'Summary',
+        coverAssetId: 'a',
+        tags: ['#Travel'],
         blocks: [
           {
             id: 'one',
@@ -29,22 +31,48 @@ it('exports only the visible projection of a selected article and its referenced
           { id: 'three', blockId: 'image' },
         ],
       },
-      douyin: {
+      xiaohongshu: { title: 'Private placeholder', blocks: [] },
+      wechat: {
+        title: 'News',
+        summary: 'News text',
+        blocks: [
+          { id: 'first', blockId: 'image' },
+          {
+            id: 'last',
+            sourceBlockId: 'intro',
+            block: { id: 'news', type: 'paragraph', text: 'News text' },
+          },
+        ],
+      },
+      bilibili: {
         title: 'Private title',
         summary: 'Private post',
-        blocks: [{ id: 'four', blockId: 'intro' }],
+        coverAssetId: 'other',
+        blocks: [{ id: 'four', blockId: 'intro', hidden: true }],
       },
     },
-  })
-  const result = projectWork('article', source, 'Private fallback', 'wechat')
+  }
+  const result = projectWork('article', JSON.stringify(article), 'Private fallback')
   expect(JSON.stringify(result)).not.toMatch(/private/i)
   expect(result.images).toEqual(['images/one.png'])
-  expect(result.snapshot.blocks).toContainEqual({ kind: 'p', text: 'Public text' })
-  expect(() => projectWork('article', source, 'Title', 'xiaohongshu')).toThrow()
+  expect(result.snapshot.title).toBe('Post')
+  expect(result.snapshot.blocks).toEqual([
+    { kind: 'heading', text: 'Douyin' },
+    { kind: 'p', text: 'Summary' },
+    { kind: 'p', text: 'Public text' },
+    { kind: 'image', path: 'images/1.png', text: 'A' },
+    { kind: 'p', text: '#Travel' },
+    { kind: 'divider', text: '' },
+    { kind: 'heading', text: 'WeChat · News' },
+    { kind: 'image', path: 'images/1.png', text: 'A' },
+    { kind: 'p', text: 'News text' },
+  ])
+  const hidden = { ...article, channels: { bilibili: article.channels.bilibili } }
+  expect(() => projectWork('article', JSON.stringify(hidden), 'Private')).toThrow('unsupported')
 })
 
 it('keeps the projected list order and numbered steps in the stored reading copy', () => {
-  const source = JSON.stringify({
+  const article = {
     schemaVersion: 1,
     theme: { id: 'editorial', blockStyles: { list: 'ordered' } },
     blocks: [
@@ -59,14 +87,17 @@ it('keeps the projected list order and numbered steps in the stored reading copy
         ],
       },
     },
-  })
-  expect(projectWork('article', source, 'Guide').snapshot.blocks).toEqual([
+  }
+  const original = JSON.stringify({ ...article, channels: { wechat: { blocks: [] } } })
+  expect(projectWork('article', original, 'Guide').snapshot.blocks).toEqual([
     { kind: 'p', text: '1. First' },
     { kind: 'p', text: '2. Second' },
     { kind: 'p', text: '1. Start' },
     { kind: 'p', text: '2. Finish' },
   ])
-  expect(projectWork('article', source, 'Guide', 'wechat').snapshot.blocks).toEqual([
+  const result = projectWork('article', JSON.stringify(article), 'Guide', 'zh-CN')
+  expect(result.snapshot.title).toBe('公众号')
+  expect(result.snapshot.blocks).toEqual([
     { kind: 'item', text: 'First' },
     { kind: 'item', text: 'Second' },
     { kind: 'item', text: 'Start' },

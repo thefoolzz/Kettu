@@ -1,4 +1,3 @@
-import type { ArticleChannelName } from './article'
 import type { ShareAccess } from './sharing'
 
 export const CLOUD_TYPES = ['article', 'document', 'slides'] as const
@@ -78,31 +77,21 @@ export interface WorkSnapshot {
 export interface WorkSource {
   id: string
   version: number
-  channel?: ArticleChannelName
-}
-export interface WorkPreview {
-  channels: ArticleChannelName[]
-  /** Maps projected image names to existing artifact files. Never sent to the account service. */
-  localImages: Record<string, string>
-  title: string
   source: string
-  bytes: number
-  files: number
-  type: CloudType
-  digest: string
-  snapshot: WorkSnapshot
+  work: string | null
+  expected: string | null
 }
 export type WorkRequest =
-  | { action: 'list' }
-  | ({ action: 'preview' } & WorkSource)
-  | ({ action: 'save'; digest: string; work: string | null; expected: string | null } & WorkSource)
+  | { action: 'list'; id?: string }
+  | ({ action: 'save' } & WorkSource)
+  | ({
+      action: 'share'
+      target: { code: string } | { link: string; generation: number }
+    } & WorkSource)
   | { action: 'open' | 'delete'; work: string; revision: string }
   | { action: 'publish'; work: string; revision: string; access: LinkAccess; code?: string }
   | { action: 'update'; link: string; revision: string; generation: number }
   | { action: 'access'; link: string; generation: number; access: LinkAccess; code?: string }
   | { action: 'stop'; link: string }
 export type WorkResult =
-  | { library: WorkLibrary; source?: string }
-  | { preview: WorkPreview }
-  | { url: string }
-  | { error: string }
+  { library: WorkLibrary; source?: string } | { url: string } | { error: string }

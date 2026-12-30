@@ -287,10 +287,6 @@
 .avs-share .k-share > .ui-buttonc:is(:hover, [aria-expanded='true']) svg {
   color: var(--text-primary);
 }
-/* Folded into More, Share keeps only its popover, which opens from where the button was. */
-.avs-share[data-folded] .k-share > :not(.ui-as-popover) {
-  display: none;
-}
 
 /* ---------- Where you are ---------- */
 

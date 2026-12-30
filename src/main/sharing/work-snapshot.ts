@@ -1,28 +1,21 @@
-import {
-  articleChannels,
-  parseArticle,
-  projectArticle,
-  type ArticleChannelName,
-} from '@shared/article'
+import { articleChannels, parseArticle, projectArticle, type ArticleItem } from '@shared/article'
+import { postIntro, postTags } from '@shared/article-post'
 import { imagePathOf, markdownBlocks, markdownImages } from '@shared/artifact-document'
 import { bulletParts, parseDeck, type Bullet } from '@shared/artifact-slides'
 import { artifactPathProblem } from '@shared/artifact-files'
 import type { CloudType, SnapshotBlock, WorkSnapshot } from '@shared/cloud-works'
+import type { Locale } from '@shared/locale'
+import { article as articleEn } from '@shared/locales/en/artifacts.json'
+import { article as articleZh } from '@shared/locales/zh-CN/artifacts.json'
 
 export class WorkError extends Error {}
 export function requireWork(value: unknown, reason = 'invalid'): asserts value {
   if (!value) throw new WorkError(reason)
 }
 
-// Never send an editor's version directory. The same projection feeds preview and upload.
-export function projectWork(
-  type: CloudType,
-  source: string,
-  name: string,
-  channel?: ArticleChannelName,
-) {
+// Project only reader-visible content, never the editor's version directory.
+export function projectWork(type: CloudType, source: string, name: string, locale: Locale = 'en') {
   const images: string[] = []
-  let channels: ArticleChannelName[] = []
   const blocks: SnapshotBlock[] = []
   let title = name
   const add = (kind: Exclude<SnapshotBlock['kind'], 'image'>, text?: string) => {
@@ -39,22 +32,17 @@ export function projectWork(
     const ext = path.split('.').pop()!.toLowerCase().replace('jpeg', 'jpg')
     blocks.push({ kind: 'image', text, path: 'images/' + (images.indexOf(path) + 1) + '.' + ext })
   }
-  requireWork(type === 'article' || !channel)
   if (type === 'article') {
     const parsed = parseArticle(source)
     requireWork('article' in parsed, 'unsupported')
     const { article } = parsed
-    channels = articleChannels(article)
-    const metadata = channel ? article.channels[channel] : article.metadata
-    requireWork(metadata, 'unsupported')
-    title = metadata.title.trim() || (channel ? 'Untitled' : name)
+    const labels = locale === 'zh-CN' ? articleZh : articleEn
+    const assets = new Map(article.assets.map((asset) => [asset.id, asset]))
     const photo = (id: string, caption?: string) => {
-      const asset = article.assets.find((item) => item.id === id)
+      const asset = assets.get(id)
       requireWork(asset, 'incomplete')
       image(asset.path, caption ?? asset.caption ?? asset.alt)
     }
-    if (metadata.coverAssetId) photo(metadata.coverAssetId)
-    add('p', metadata.summary)
     const list = (items: string[], style: string) => {
       const numbered = style === 'ordered' || style === 'steps'
       items.forEach((item, i) => {
@@ -62,8 +50,7 @@ export function projectWork(
         else add('item', item)
       })
     }
-    for (const { block, hidden, style } of projectArticle(article, channel ?? null)) {
-      if (hidden) continue
+    const addRow = ({ block, style }: ArticleItem) => {
       switch (block.type) {
         case 'paragraph':
           add('p', block.text)
@@ -102,6 +89,37 @@ export function projectWork(
           if (block.items) list(block.items, style)
           break
       }
+    }
+    // Decide whether the original is on the canvas before filtering hidden rows.
+    const canvas = articleChannels(article)
+    const editions = (canvas.length ? canvas : [null])
+      .map((channel) => ({
+        channel,
+        rows: projectArticle(article, channel).filter((item) => !item.hidden),
+      }))
+      .filter(({ channel, rows }) => !channel || rows.length > 0)
+    for (const [index, { channel, rows }] of editions.entries()) {
+      const metadata = channel ? article.channels[channel]! : article.metadata
+      const headline = metadata.title.trim()
+      if (index === 0) title = headline || (channel ? labels[channel] : name)
+      if (index > 0) add('divider')
+      if (channel && editions.length > 1) {
+        const label = labels[channel]
+        const section = headline && headline !== title ? label + ' · ' + headline : label
+        if (index > 0 || section !== title) add('heading', section)
+      }
+      const cover = metadata.coverAssetId
+      if (cover) {
+        const inBody = rows.some(({ block }) =>
+          block.type === 'image'
+            ? block.assetId === cover
+            : block.type === 'gallery' && block.assetIds.includes(cover),
+        )
+        if (!inBody) photo(cover)
+      }
+      add('p', postIntro(rows, metadata.summary))
+      rows.forEach(addRow)
+      add('p', postTags(metadata.tags ?? []).join(' '))
     }
   } else if (type === 'slides') {
     const parsed = parseDeck(source)
@@ -195,5 +213,5 @@ export function projectWork(
     'unsupported',
   )
   const snapshot: WorkSnapshot = { title: title.trim(), blocks }
-  return { images, snapshot, channels }
+  return { images, snapshot }
 }
