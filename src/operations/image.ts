@@ -45,8 +45,8 @@ interface EditFiles {
   mask?: Blob
 }
 
-// Normalize multipart uploads before forwarding through a second gateway. Only image bytes and
-// supported scalar fields survive. Filenames, paths and external URLs never reach the provider.
+// Keep only image bytes and supported scalar fields. Filenames, paths and external URLs
+// must never reach the provider.
 export async function multipartEdit(form: FormData): Promise<Record<string, unknown>> {
   const fields: Record<string, unknown> = Object.create(null)
   const images: unknown[] = []

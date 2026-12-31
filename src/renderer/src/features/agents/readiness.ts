@@ -1,4 +1,5 @@
 import type { AgentStatus } from '@shared/agent-host'
+import { needsPackageInstall } from '@shared/harness-install-state'
 import { i18n } from '@renderer/lib/i18n'
 import { awaitsPackage, hasProgram } from '@renderer/stores/agents'
 import { harnessProblem, type HarnessProblem } from './harness-problem'
@@ -50,15 +51,9 @@ export function usesModelProviders(
   return status?.modelProviders !== undefined
 }
 
-/**
- * Listed under Installed: it can run now. A package agent whose adapter is not installed yet is
- * listed with the agents to install, since installing is one click away. Claude Code's SDK is no
- * such case beside the user's own CLI: its first start installs it, and nothing waits on the user.
- */
+/** Include SDKs that the host can set up on first use without a separate install step. */
 export function listedInstalled(status: AgentStatus): boolean {
-  if (status.uninstalled || readiness(status).kind === 'missing') return false
-  const pkg = status.package
-  return !(pkg && !pkg.installed && !(pkg.isSdk && status.cli?.installed))
+  return !status.uninstalled && readiness(status).kind !== 'missing' && !needsPackageInstall(status)
 }
 
 /**

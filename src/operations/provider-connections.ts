@@ -1,9 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
-import { request } from 'node:https'
-import { Readable } from 'node:stream'
 import { classifyHost, isPublicIpAddress } from '@shared/network-host'
-import { isTextModel, type ModelProtocol, type Upstream } from '@shared/operations'
+import type { ModelProtocol, Upstream } from '@shared/operations'
+import { readOsSystemProxy, resolveProxyForUrl } from '../agent-host/proxy-resolve'
 import { check, Database, Fault, key, object, str } from './database'
 
 const endpoints = {
@@ -11,9 +10,11 @@ const endpoints = {
   messages: '/messages',
   responses: '/responses',
   image: '/images/generations',
+  speech: '/tools/tts',
+  transcription: '/tools/asr',
 }
-function supported(protocol: ModelProtocol) {
-  return isTextModel(protocol) || protocol === 'image'
+function supported(protocol: ModelProtocol): protocol is keyof typeof endpoints {
+  return Object.hasOwn(endpoints, protocol)
 }
 
 function baseAddress(value: unknown) {
@@ -33,7 +34,7 @@ function baseAddress(value: unknown) {
   return url.href.replace(/\/+$/, '')
 }
 
-// Connect to the checked address directly. TLS and the Host header still use the supplier name.
+// Select the proxy by supplier name, but pin both direct and tunneled requests to a checked IP.
 export async function providerRequest(endpoint: string, init: RequestInit) {
   const url = new URL(endpoint)
   const addresses = await lookup(url.hostname, { all: true }).catch(() => {
@@ -43,46 +44,22 @@ export async function providerRequest(endpoint: string, init: RequestInit) {
     addresses.length && addresses.every(({ address }) => isPublicIpAddress(address)),
     'providerAddress',
   )
-  const address = addresses[0]!
+  // Prefer IPv4 on dual-stack networks where IPv6 streams reset after the response headers.
+  const address = addresses.find((a) => a.family === 4) ?? addresses[0]!
+  const proxy = await resolveProxyForUrl(url, process.env, process.platform, readOsSystemProxy)
   const headers = new Headers(init.headers)
   headers.set('host', url.hostname)
-  headers.set('accept-encoding', 'identity')
-  check(!init.body || typeof init.body === 'string')
-  const body = init.body
-  if (body) headers.set('content-length', String(Buffer.byteLength(body)))
-  init.signal?.throwIfAborted()
-  return new Promise<Response>((resolve, reject) => {
-    const req = request(
-      {
-        hostname: address.address,
-        servername: url.hostname,
-        path: url.pathname,
-        method: init.method,
-        headers: Object.fromEntries(headers),
-        agent: false,
-        signal: init.signal ?? undefined,
-      },
-      (res) => {
-        if (
-          !res.statusCode ||
-          res.statusCode < 200 ||
-          res.statusCode >= 300 ||
-          res.statusCode === 204
-        ) {
-          res.destroy()
-          resolve(new Response(null, { status: res.statusCode || 502 }))
-          return
-        }
-        resolve(
-          new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>, {
-            status: res.statusCode,
-          }),
-        )
-      },
-    )
-    req.on('error', reject)
-    req.end(body)
-  })
+  const addressHost = address.family === 6 ? '[' + address.address + ']' : address.address
+  const options = {
+    method: init.method,
+    headers,
+    body: init.body,
+    signal: init.signal,
+    redirect: 'manual' as const,
+    proxy: proxy.url ?? false,
+    tls: { serverName: url.hostname },
+  }
+  return fetch('https://' + addressHost + url.pathname, options)
 }
 
 export type ProviderTransport = typeof providerRequest

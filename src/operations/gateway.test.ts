@@ -1,20 +1,48 @@
 import { testDatabase, postgresTests } from './test-database'
 import { describe, expect, it } from 'vitest'
 import type { Protocol, Rate } from '@shared/operations'
-import { Gateway, channelsFromEnvironment, type GatewayInput } from './gateway'
+import { saveChannel } from './catalog'
+import { ProviderConnections, type ProviderTransport } from './provider-connections'
+import { Gateway, type GatewayInput } from './gateway'
 import { Ledger, latestRates } from './ledger'
 
-async function provider(protocol: Protocol, transport: typeof fetch) {
+async function provider(protocol: Protocol, transport: ProviderTransport) {
   const db = await testDatabase()
   const ledger = new Ledger(db)
   await db.run("INSERT INTO members VALUES('u','u@example.test','',0,?)", db.now())
   await ledger.issue('u', 'grant', 'bonus', 6_500_000, null)
-  const gateway = new Gateway(
-    ledger,
-    { [protocol]: { secret: 'mock', model: 'upstream', endpoint: 'https://example.test/mock' } },
-    transport,
-  )
-  await gateway.initialize()
+  const providers = new ProviderConnections(db, Buffer.alloc(32, 1), transport)
+  const channel = {
+    id: 'test',
+    name: 'Test',
+    provider: 'Test',
+    protocols: [protocol],
+    budget: 50000000,
+    parallel: 5,
+    version: 0,
+    enabled: 1,
+  }
+  await saveChannel(db, channel)
+  await providers.save(channel, { apiKey: 'mock', baseUrl: 'https://api.example.com/v1' })
+  const rate = await db.get<Rate>(latestRates + ' AND protocol=?', protocol)
+  const { costIn, costOut, costCached, costWrite } = rate
+  await ledger.rate({
+    ...rate,
+    name: rate.model,
+    simulated: 0,
+    routes: [
+      {
+        channel: channel.id,
+        upstream: 'upstream',
+        connected: true,
+        costIn,
+        costOut,
+        costCached,
+        costWrite,
+      },
+    ],
+  })
+  const gateway = new Gateway(ledger, providers)
   const args: GatewayInput = {
     protocol,
     user: 'u',
@@ -22,13 +50,13 @@ async function provider(protocol: Protocol, transport: typeof fetch) {
     body: {
       messages: [{ role: 'user', content: 'private input' }],
       max_tokens: 100,
-      model: protocol === 'chat' ? 'writer' : 'standard',
+      model: rate.model,
       usage: { input_tokens: 0, output_tokens: 0 },
       authorization: 'ignored',
     },
     signal: new AbortController().signal,
   }
-  return { db, ledger, gateway, args }
+  return { db, ledger, gateway, args, channel }
 }
 function stream(lines: object[], done = false) {
   const text =
@@ -64,10 +92,7 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
       expect(request.authorization).toBeUndefined()
       expect(request.usage).toBeUndefined()
       expect(new Headers(init?.headers).get('authorization')).toBe('Bearer mock')
-      if (!request.stream) {
-        if (gateway.channels.responses?.streamOnly) return new Response(null, { status: 400 })
-        return Response.json(response)
-      }
+      expect(request.stream).toBe(true)
       return stream([
         { type: 'response.output_text.delta', delta: 'ok' },
         { type: 'response.completed', response },
@@ -97,7 +122,6 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
       expect(events).toEqual(['response.output_text.delta', 'response.completed'])
       expect(run.charged).toBe(json.charged)
       // A stream-only provider must also serve JSON clients, with one reservation and settlement.
-      gateway.channels.responses!.streamOnly = true
       const buffered = await gateway.run({ ...args, requestKey: 'buffered', body })
       expect(buffered.result).toEqual(json.result)
       expect(buffered.charged).toBe(json.charged)
@@ -194,7 +218,6 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
   })
 
   it('requires complete channel settings and bills a funded account once', async () => {
-    expect(() => channelsFromEnvironment({ KETTU_OPS_CLAUDE_KEY: 'only' })).toThrow('configuration')
     let calls = 0
     const { gateway, db, args, ledger } = await provider('messages', async (_, init) => {
       calls++
@@ -225,19 +248,29 @@ describe.skipIf(!postgresTests)('metered gateway protocol boundary', () => {
     expect((await ledger.member('u')).held).toBe(0)
     await db.close()
   })
-  it('revises pricing snapshots when a live channel changes model or endpoint, without recording credentials', async () => {
-    const { db, gateway, ledger, args } = await provider('messages', async () => new Response(null))
-    const version = async () => (await db.get<Rate>(latestRates + " AND model='standard'")).version
-    const before = await version()
-    const channel = { ...gateway.channels.messages!, secret: 'other-test-key' }
-    await new Gateway(ledger, { messages: channel }).initialize()
-    expect(await version()).toBe(before)
-    await new Gateway(ledger, { messages: { ...channel, model: 'another-model' } }).initialize()
-    expect(await version()).toBe(before + 1)
-    await expect(gateway.run(args)).rejects.toThrow('configuration')
-    expect(await db.number('SELECT count(*) FROM requests')).toBe(0)
-    expect(JSON.stringify(await db.all('SELECT * FROM config'))).not.toContain(channel.secret)
-    await db.close()
+  it('reads key rotations from the database and rejects an older route version before reserving', async () => {
+    const { db, gateway, ledger, args, channel } = await provider(
+      'messages',
+      async () => new Response(null),
+    )
+    try {
+      const rate = await db.get<Rate>(latestRates + " AND model='standard'")
+      const other = new ProviderConnections(db, Buffer.alloc(32, 1))
+      await other.save(channel, { apiKey: 'other-test-key' }, true)
+      const destination = await gateway.providers.resolve('messages', {
+        channel: channel.id,
+        upstream: 'upstream',
+      })
+      expect(destination.secret).toBe('other-test-key')
+      expect(JSON.stringify(await db.all('SELECT * FROM config'))).not.toContain(destination.secret)
+      await ledger.rate({ ...rate, input: 100 })
+      await expect(
+        gateway.run({ ...args, body: { ...args.body, version: rate.version } }),
+      ).rejects.toThrow('estimateChanged')
+      expect(await db.number('SELECT count(*) FROM requests')).toBe(0)
+    } finally {
+      await db.close()
+    }
   })
   it('meters split Messages usage and never bills for incomplete events', async () => {
     const { db, gateway, args, ledger } = await provider('messages', async () =>

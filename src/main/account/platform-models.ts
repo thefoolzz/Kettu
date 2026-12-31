@@ -73,6 +73,7 @@ async function previewModels(base: string, fetch: AccountFetch): Promise<ModelPr
 function readModels(data: unknown, token: string, imageToken: string) {
   if (!Array.isArray(data)) throw new Error('Invalid platform catalog')
   const models: PlatformCatalog['models'] = []
+  const previews: ModelPreview[] = []
   const images: ImageModel[] = []
   const speech: NonNullable<PlatformCatalog['speech']> = { token }
   for (const entry of data) {
@@ -99,7 +100,7 @@ function readModels(data: unknown, token: string, imageToken: string) {
       if (entry.id === 'deepseek-asr' && entry.protocol === 'transcription')
         speech.asr = entry.version
     }
-    if (entry?.ready !== true || !textProtocols.includes(entry.protocol)) continue
+    if (!textProtocols.includes(entry?.protocol)) continue
     const { id, protocol, version, simulated, max_output_tokens: maxOutput } = entry
     if (
       typeof id !== 'string' ||
@@ -111,14 +112,23 @@ function readModels(data: unknown, token: string, imageToken: string) {
       maxOutput < 1
     )
       continue
-    const name = typeof entry.display_name === 'string' ? entry.display_name : id
+    const name =
+      typeof entry.display_name === 'string' && entry.display_name.length <= 160
+        ? entry.display_name
+        : id
     const window = entry.context_window
     const contextWindow =
       Number.isSafeInteger(window) && window > 0 && window <= 100000000 ? window : undefined
-    models.push({ id, name, protocol, version, simulated, maxOutput, contextWindow })
+    const preview = { id, name, contextWindow: contextWindow ?? null }
+    if (entry.ready === true) {
+      models.push({ id, name, protocol, version, simulated, maxOutput, contextWindow })
+      previews.push(preview)
+    } else if (entry.ready === false && entry.unavailable_reason === 'provider') {
+      previews.push({ ...preview, unavailable: 'provider' })
+    }
   }
   const image = images.length ? { token: imageToken, models: images } : undefined
-  return { models, image, speech: speech.tts || speech.asr ? speech : undefined }
+  return { models, previews, image, speech: speech.tts || speech.asr ? speech : undefined }
 }
 
 class Refused extends Error {}
@@ -146,6 +156,7 @@ class ModelSession {
   private timer?: NodeJS.Timeout
   private balanceTimer?: NodeJS.Timeout
   catalog: PlatformCatalog | null = null
+  previews: ModelPreview[] = []
 
   constructor(
     readonly id: string,
@@ -269,12 +280,13 @@ class ModelSession {
         AbortSignal.any([signal, AbortSignal.timeout(15000)]),
       )
       if (!result.ok) throw new Error('Catalog unavailable')
-      const { models, speech, image } = readModels(
+      const { models, previews, speech, image } = readModels(
         ((await result.json()) as { data?: unknown })?.data,
         this.speechToken,
         this.imageToken,
       )
       signal.throwIfAborted()
+      this.previews = previews
       if (
         JSON.stringify(models) === JSON.stringify(this.catalog?.models) &&
         JSON.stringify(image) === JSON.stringify(this.catalog?.image) &&
@@ -517,17 +529,13 @@ export class PlatformModels {
     private readonly publish: Publish,
   ) {}
 
-  /** Only names, IDs and context sizes may cross into the renderer. */
+  /** Keep provider details and grants out of the renderer. */
   async models(): Promise<ModelPreview[]> {
     const session = this.session
     if (!session) return previewModels(this.options.base, this.options.fetch)
     await session.refresh()
     if (session !== this.session || !session.catalog) throw new Error('Catalog unavailable')
-    return session.catalog.models.map(({ id, name, contextWindow }) => ({
-      id,
-      name,
-      contextWindow: contextWindow ?? null,
-    }))
+    return session.previews
   }
 
   async connect(id: string | null): Promise<void> {

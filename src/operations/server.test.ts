@@ -1,9 +1,9 @@
 import { testDatabase, postgresTests } from './test-database'
 import { createHash } from 'node:crypto'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { managedRoutes } from './managed'
+import { modelDraft, saveChannel } from './catalog'
+import { ProviderConnections } from './provider-connections'
+import type { Database } from './database'
+import { Ledger } from './ledger'
 import { imageJob, openAIImages, multipartEdit } from './image'
 import { DEFAULT_IMAGE_CAPABILITIES } from '@shared/generated-image'
 import { AccountApi, DESKTOP_CLIENT } from '@shared/account-api'
@@ -12,7 +12,7 @@ import type { Server } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import { Access, secret } from './access'
 import { operationsServer } from './server'
-import type { StaffData, UserSnapshot } from '@shared/operations'
+import type { ModelProtocol, StaffData, UserSnapshot } from '@shared/operations'
 
 async function listen(server: Server) {
   server.listen(0, '127.0.0.1')
@@ -22,16 +22,94 @@ async function listen(server: Server) {
   return 'http://127.0.0.1:' + address.port
 }
 
+const testMaster = Buffer.alloc(32, 7)
+
+async function provision(db: Database, providers: ProviderConnections) {
+  const ledger = new Ledger(db)
+  const connect = async (
+    id: string,
+    protocols: ModelProtocol[],
+    baseUrl: string,
+    apiKey: string,
+  ) => {
+    const channel = {
+      id,
+      name: id,
+      provider: id,
+      protocols,
+      enabled: 1,
+      budget: 50000000,
+      parallel: 5,
+      version: 0,
+    }
+    await saveChannel(db, channel)
+    await providers.save(channel, { baseUrl, apiKey })
+  }
+  await connect('chat', ['responses'], 'https://chat.example.com/v1', 'test-only')
+  await connect('studio', ['image'], 'https://images.example.com/v1', 'studio-secret')
+  await connect(
+    'voice',
+    ['speech', 'transcription'],
+    'https://voice.example.com/v1',
+    'voice-secret',
+  )
+  const publish = async (
+    model: string,
+    protocol: ModelProtocol,
+    channel: string,
+    maxOutput: number,
+    output: number,
+    costOut: number,
+  ) => {
+    const text = protocol === 'responses'
+    const draft = await modelDraft(db, model, {
+      version: 0,
+      enabled: 1,
+      premium: 0,
+      simulated: 0,
+      budget: 50000000,
+      name: text ? 'GPT-6.3 Astra' : model,
+      protocol,
+      maxOutput,
+      output,
+      input: 57.6,
+      cached: 2.88,
+      write: 72,
+      contextWindow: text ? 300000 : null,
+      routes: [
+        {
+          channel,
+          upstream: model,
+          costIn: 0.32,
+          costOut,
+          costCached: 0.016,
+          costWrite: 0.4,
+          ...(protocol === 'image' && {
+            imageCapabilities: { ...DEFAULT_IMAGE_CAPABILITIES, edits: true },
+          }),
+        },
+      ],
+    })
+    await ledger.rate(draft)
+  }
+  await publish('gpt-6.3-astra', 'responses', 'chat', 16384, 288, 1.6)
+  await publish('gpt-image-2.6-flare', 'image', 'studio', 1, 40000, 1300000)
+  await publish('deepseek-tts', 'speech', 'voice', 10000, 300, 150)
+  await publish('deepseek-asr', 'transcription', 'voice', 120, 216.666667, 108.333333)
+}
+
 async function local(
-  options: Pick<
-    Parameters<typeof operationsServer>[2],
-    'transport' | 'managed' | 'gatewayOrigin' | 'providerKey' | 'providerTransport'
-  > = {},
+  options: Pick<Parameters<typeof operationsServer>[2], 'providerKey' | 'providerTransport'> & {
+    live?: boolean
+  } = {},
 ) {
   const db = await testDatabase()
+  const providerKey = options.live ? testMaster : options.providerKey
+  if (options.live) await provision(db, new ProviderConnections(db, providerKey))
   let initialPassword = ''
   const { server, access, ledger, gateway } = await operationsServer(db, '.', {
-    ...options,
+    providerKey,
+    providerTransport: options.providerTransport,
     saveInitialPassword: async (value) => {
       initialPassword = value
     },
@@ -662,30 +740,17 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
     }
   })
   it('binds live images to a reviewed route and charges only one valid image', async () => {
-    const temp = await mkdtemp(join(tmpdir(), 'kettu-image-'))
-    const file = join(temp, 'key')
-    await writeFile(file, 'test-only')
-    const managed = await managedRoutes({ KETTU_OPS_CENTOS_KEY_FILE: file }).finally(() =>
-      rm(temp, { recursive: true, force: true }),
-    )
     const png =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
     const model = 'gpt-image-2.6-flare'
     let sent = 0
     const { ledger, user, call, get, close } = await local({
-      managed,
-      gatewayOrigin: 'https://gateway.example.test',
-      transport: async (url, init) => {
-        if (String(url) === 'https://gateway.example.test/v1/models') {
-          const image = { id: model, protocol: 'image', version: 1, ready: true, simulated: false }
-          return Response.json({
-            data: [image, { ...image, version: 2 }, { ...image, image_price_micro_cny: 51000 }],
-          })
-        }
+      live: true,
+      providerTransport: async (url, init) => {
         sent++
-        expect(String(url)).toBe('https://api.centos.hk/v1/images/generations')
+        expect(String(url)).toBe('https://images.example.com/v1/images/generations')
         expect(init?.redirect).toBe('error')
-        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-only')
+        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer studio-secret')
         expect(JSON.parse(String(init?.body))).toEqual({
           model,
           prompt: 'hill',
@@ -702,12 +767,14 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
     try {
       const a = await user('image')
       const { token } = await get<{ token: string }>('/api/member/gateway', a.token, {})
-      const catalog = await get<{ data: { image_price_micro_cny?: number }[] }>('/v1/models', token)
-      expect(catalog.data.map((item) => item.image_price_micro_cny)).toEqual([
-        40000,
-        undefined,
-        51000,
-      ])
+      const catalog = await get<{ data: { id: string }[] }>('/v1/models', token)
+      expect(catalog.data.find((item) => item.id === model)).toMatchObject({
+        version: 1,
+        ready: true,
+        simulated: false,
+        image_price_micro_cny: 40000,
+      })
+      expect(sent).toBe(0)
       const body = { prompt: 'hill', transparent_background: true }
       const send = (key: string, version = '1', args: object = body) =>
         call('/v1/tools/image', token, args, { 'x-model-version': version, 'idempotency-key': key })
@@ -770,7 +837,7 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       expect(await get(receiptPath, other, { ids: [id] })).toEqual({ calls: [] })
       expect(sent).toBe(3)
       const snapshot = await get<UserSnapshot>('/api/member/me', a.token)
-      expect(JSON.stringify(snapshot)).not.toMatch(/test-only|ai\.centos|hill/)
+      expect(JSON.stringify(snapshot)).not.toMatch(/studio-secret|images\.example|hill/)
       const paid = snapshot.requests.filter((r) => r.charged > 0)
       expect(paid).toHaveLength(2)
       expect(paid[0]?.charged).toBe(snapshot.models.find((m) => m.model === model)?.output)
@@ -779,24 +846,18 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
     }
   })
   it('checks the image edit balance and deduplicates both edit endpoints', async () => {
-    const temp = await mkdtemp(join(tmpdir(), 'kettu-edit-'))
-    const file = join(temp, 'key')
-    await writeFile(file, 'edit-only')
-    const managed = await managedRoutes({ KETTU_OPS_CENTOS_KEY_FILE: file }).finally(() =>
-      rm(temp, { recursive: true, force: true }),
-    )
     const model = 'gpt-image-2.6-flare'
     const png =
       'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAC0lEQVR4nGNgQAcAABIAAXfx+gAAAAAASUVORK5CYII='
     const ref = { image_url: 'data:image/png;base64,' + png }
     const calls: string[] = []
     const { ledger, user, get, call, base, close } = await local({
-      managed,
-      transport: async (url, init) => {
+      live: true,
+      providerTransport: async (url, init) => {
         calls.push(String(url))
         expect(init?.redirect).toBe('error')
         const headers = new Headers(init?.headers)
-        expect(headers.get('authorization')).toBe('Bearer edit-only')
+        expect(headers.get('authorization')).toBe('Bearer studio-secret')
         expect(headers.has('content-type')).toBe(false)
         const form = init?.body as FormData
         expect(form.get('model')).toBe(model)
@@ -851,19 +912,15 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
         created: expect.any(Number),
         data: [{ b64_json: png }],
       })
-      expect(calls).toEqual(Array(2).fill('https://api.centos.hk/v1/images/edits'))
+      expect(calls).toEqual(Array(2).fill('https://images.example.com/v1/images/edits'))
       const snapshot = await get<UserSnapshot>('/api/member/me', a.token)
       expect(snapshot.requests.map((r) => r.state)).toEqual(['settled', 'settled'])
-      expect(JSON.stringify(snapshot)).not.toMatch(/edit-only|private.png|iVBORw0KGgo/)
+      expect(JSON.stringify(snapshot)).not.toMatch(/studio-secret|private.png|iVBORw0KGgo/)
     } finally {
       await close()
     }
   })
   it('uses only the chosen image model capabilities, price, credential and upstream', async () => {
-    const temp = await mkdtemp(join(tmpdir(), 'image-routes-'))
-    const config = join(temp, 'models.json')
-    const keyFile = join(temp, 'key')
-    const cent = join(temp, 'cent')
     const capabilities = {
       sizes: ['auto'],
       formats: ['png'],
@@ -872,33 +929,11 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       compression: false,
     }
     const model = 'studio-image'
-    const endpoint = 'https://images.example.test/v1/images/generations'
-    const route = {
-      model,
-      channel: 'studio',
-      provider: 'Studio',
-      name: 'Studio Image',
-      upstream: 'vendor/photo',
-      adapter: 'openai-images',
-      endpoint,
-      keyFile,
-      capabilities,
-      priceMicroCny: 40000,
-      microCny: 1234,
-    }
-    const env = { KETTU_OPS_CENTOS_KEY_FILE: cent, KETTU_OPS_IMAGE_MODELS_FILE: config }
-    await writeFile(keyFile, 'studio-secret')
-    await writeFile(cent, 'cent-secret')
-    await writeFile(config, JSON.stringify([{ ...route, endpoint: 'http://images.example.test' }]))
-    await expect(managedRoutes(env)).rejects.toThrow('configuration')
-    await writeFile(config, JSON.stringify([route]))
-    const managed = await managedRoutes(env).finally(() =>
-      rm(temp, { recursive: true, force: true }),
-    )
+    const endpoint = 'https://images.example.com/v1/images/generations'
     let sent = 0
     const { db, ledger, user, call, get, close } = await local({
-      managed,
-      transport: async (url, init) => {
+      live: true,
+      providerTransport: async (url, init) => {
         sent++
         expect(url).toBe(endpoint)
         expect(new Headers(init?.headers).get('authorization')).toBe('Bearer studio-secret')
@@ -921,6 +956,26 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       },
     })
     try {
+      const draft = await modelDraft(db, model, {
+        name: 'Studio Image',
+        protocol: 'image',
+        simulated: 0,
+        enabled: 1,
+        premium: 0,
+        budget: 50000000,
+        version: 0,
+        output: 40000,
+        maxOutput: 1,
+        routes: [
+          {
+            channel: 'studio',
+            upstream: 'vendor/photo',
+            costOut: 1234,
+            imageCapabilities: capabilities,
+          },
+        ],
+      })
+      await ledger.rate(draft)
       const a = await user('images')
       await ledger.issue(a.id, 'grant', 'bonus', 50_000, null)
       const { token } = await get<{ token: string }>('/api/member/gateway', a.token, {})
@@ -955,19 +1010,56 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       await close()
     }
   })
-  it('lists managed models at zero balance and refuses unfunded calls before dispatch', async () => {
-    const temp = await mkdtemp(join(tmpdir(), 'chat-balance-'))
-    const file = join(temp, 'key')
-    await writeFile(file, 'test-only')
-    const managed = await managedRoutes({
-      KETTU_OPS_PANSHI_KEY_FILE: file,
-      KETTU_OPS_CENTOS_KEY_FILE: file,
-      KETTU_OPS_DEEPSEEK_KEY_FILE: file,
-    }).finally(() => rm(temp, { recursive: true, force: true }))
+  it('uses the approved database channel for both speech tools without exposing supplier keys', async () => {
+    const paths: string[] = []
+    const wav = Buffer.alloc(60)
+    wav.write('RIFF')
+    wav.write('WAVE', 8)
+    const { user, base, get, ledger, call, close } = await local({
+      live: true,
+      providerTransport: async (url, init) => {
+        paths.push(url)
+        expect(new Headers(init.headers).get('authorization')).toBe('Bearer voice-secret')
+        if (url.endsWith('/tts')) {
+          expect(JSON.parse(String(init.body))).toEqual({
+            text: 'test',
+            voice_id: 'stella',
+            format: 'wav',
+          })
+          return new Response(wav)
+        }
+        expect((init.body as FormData).get('file')).toBeInstanceOf(Blob)
+        return Response.json({ text: 'test', duration_ms: 1200 })
+      },
+    })
+    try {
+      const account = await user('voice')
+      await ledger.issue(account.id, 'bonus', 'bonus', 50000, null)
+      const { token } = await get<{ token: string }>('/api/member/gateway', account.token, {})
+      const speech = await call('/v1/tools/tts', token, { text: 'test' })
+      expect(speech.status).toBe(200)
+      const response = await fetch(base + '/v1/tools/asr', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/octet-stream' },
+        body: await speech.arrayBuffer(),
+      })
+      expect(await response.json()).toEqual({ text: 'test', duration_ms: 1200 })
+      expect(paths).toEqual([
+        'https://voice.example.com/v1/tools/tts',
+        'https://voice.example.com/v1/tools/asr',
+      ])
+      const profile = await get<UserSnapshot>('/api/member/me', account.token)
+      expect(JSON.stringify(profile)).not.toMatch(/voice-secret|voice\.example/)
+      expect(profile.requests.map((r) => r.state)).toEqual(['settled', 'settled'])
+    } finally {
+      await close()
+    }
+  })
+  it('lists database models at zero balance and refuses unfunded calls before dispatch', async () => {
     let dispatched = 0
     const { db, gateway, user, get, call, close } = await local({
-      managed,
-      transport: async () => {
+      live: true,
+      providerTransport: async () => {
         dispatched++
         throw Error('Unexpected dispatch')
       },
@@ -980,7 +1072,7 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       const member = await user('chat')
       const { token } = await get<{ token: string }>('/api/member/gateway', member.token, {})
       const list = await get<{ data: { id: string; ready: boolean }[] }>('/v1/models', token)
-      const models = [...managed.keys()].sort()
+      const models = ['deepseek-asr', 'deepseek-tts', 'gpt-6.3-astra', 'gpt-image-2.6-flare']
       expect(
         list.data
           .filter((m) => m.ready)
@@ -1028,17 +1120,17 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       await close()
     }
   })
-  it('checks and settles local member generation through the shared gateway', async () => {
-    const temp = await mkdtemp(join(tmpdir(), 'member-gateway-'))
-    const file = join(temp, 'key')
-    await writeFile(file, 'test-only')
-    const managed = await managedRoutes({ KETTU_OPS_PANSHI_KEY_FILE: file }).finally(() =>
-      rm(temp, { recursive: true, force: true }),
-    )
+  it('dispatches local generation directly and settles once on the shared ledger', async () => {
     let calls = 0
-    const { db, user, ledger, base, close } = await local({
-      managed,
-      transport: async () => {
+    const { db, user, get, ledger, close } = await local({ live: true })
+    const account = await user('local')
+    const { server } = await operationsServer(db, '.', {
+      providerKey: testMaster,
+      saveInitialPassword: async () => {},
+      providerTransport: async (url, init) => {
+        expect(String(url)).toBe('https://chat.example.com/v1/responses')
+        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-only')
+        expect(await db.number("SELECT count(*) FROM sessions WHERE scope='gateway'")).toBe(0)
         calls++
         const response = {
           status: 'completed',
@@ -1050,20 +1142,9 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
         )
       },
     })
-    const account = await user('proxy')
-    const { server } = await operationsServer(db, '.', {
-      publishRoutes: false,
-      gatewayOrigin: base,
-      saveInitialPassword: async () => {},
-      transport: async (url, init) => {
-        expect(String(url)).toBe(base + '/v1/responses')
-        const auth = new Headers(init?.headers).get('authorization')
-        expect(auth).not.toBe('Bearer ' + account.token)
-        return fetch(url, init)
-      },
-    })
     try {
       const origin = await listen(server)
+      expect(await (await fetch(origin + '/health')).json()).toMatchObject({ gateway: 'direct' })
       const generate = () =>
         fetch(origin + '/api/member/action', {
           method: 'POST',
@@ -1096,24 +1177,42 @@ describe.skipIf(!postgresTests)('operations authorization and stored records', (
       expect(calls).toBe(1)
       expect(await db.number("SELECT count(*) FROM sessions WHERE scope='gateway'")).toBe(0)
       expect(await db.number("SELECT count(*) FROM config WHERE name LIKE 'parent:%'")).toBe(0)
+      const { token } = await get<{ token: string }>('/api/member/gateway', account.token, {})
+      const catalog = async () => {
+        const response = await fetch(origin + '/v1/models', {
+          headers: { authorization: 'Bearer ' + token },
+        })
+        return response.json()
+      }
+      const models = await catalog()
+      expect(models).toMatchObject({
+        data: expect.arrayContaining([
+          expect.objectContaining({ id: 'gpt-6.3-astra', ready: true }),
+        ]),
+      })
+      expect(JSON.stringify(models)).not.toContain('test-only')
+      await db.run("DELETE FROM config WHERE name='provider:chat'")
+      expect(await catalog()).toMatchObject({
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            id: 'gpt-6.3-astra',
+            ready: false,
+            unavailable_reason: 'provider',
+          }),
+        ]),
+      })
     } finally {
       server.close()
       await once(server, 'close')
       await close()
     }
   })
-  it('fits managed Responses to spendable credits and charges only the final usage', async () => {
-    const temp = await mkdtemp(join(tmpdir(), 'astra-'))
-    const file = join(temp, 'key')
-    await writeFile(file, 'test-only')
-    const managed = await managedRoutes({ KETTU_OPS_PANSHI_KEY_FILE: file }).finally(() =>
-      rm(temp, { recursive: true, force: true }),
-    )
+  it('fits live Responses to spendable credits and charges only the final usage', async () => {
     const model = 'gpt-6.3-astra'
     const sent: number[] = []
     const { ledger, user, call, get, close } = await local({
-      managed,
-      transport: async (_, init) => {
+      live: true,
+      providerTransport: async (_, init) => {
         const payload = JSON.parse(String(init?.body))
         sent.push(payload.max_output_tokens)
         if (payload.input === 'throttle') return new Response(null, { status: 429 })

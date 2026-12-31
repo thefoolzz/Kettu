@@ -10,8 +10,6 @@ import { configuredStore, trustedOrigin } from './sharing/storage'
 import { readerServer } from './sharing/reader'
 import { Works } from './sharing/works'
 import { operationsServer } from './server'
-import { managedRoutes } from './managed'
-import { channelsFromEnvironment } from './gateway'
 
 process.umask(0o077)
 const data = resolve(process.env.KETTU_OPS_DATA || join(homedir(), '.kettu-operations'))
@@ -54,25 +52,15 @@ if (command === 'backup' || command === 'restore' || command === 'migrate-wallet
 }
 
 // The standalone writer uses the account service's schema and member sessions. Only
-// the platform process should seed accounts or publish model routes.
+// the platform process needs access to the encrypted provider connections.
 async function platformOptions() {
   await db.initialize()
-  const channels = channelsFromEnvironment(env)
   const providerKeyFile = env.KETTU_OPS_PROVIDER_KEY_FILE || join(data, 'provider-key')
   const providerKey = await readFile(providerKeyFile).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT' || env.KETTU_OPS_PROVIDER_KEY_FILE) throw error
     return undefined
   })
-  return {
-    channels,
-    providerKey,
-    managed: await managedRoutes(env),
-    gatewayOrigin:
-      env.KETTU_OPS_ENV === 'local' && env.KETTU_OPS_GATEWAY_ORIGIN
-        ? new URL(env.KETTU_OPS_GATEWAY_ORIGIN).origin
-        : undefined,
-    publishRoutes: env.KETTU_OPS_ENV !== 'local',
-  }
+  return { providerKey }
 }
 
 async function start() {

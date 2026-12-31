@@ -203,6 +203,7 @@
     "openSettings": "打开设置",
     "openAgentSettings": "前往 AI 助手设置",
     "catalogEmpty": "后台暂未启用可用模型。",
+    "catalogProvider": "模型已启用，但服务端的供应商连接不可用。",
     "catalogFailed": "无法从后台获取模型列表。",
     "noModelSourcesTitle": "{{agent}} 未启用任何模型来源",
     "noModelSourcesDesc": "已停用官方来源且尚未开启任何可用模型服务商。前往智能体设置重新启用官方来源，或打开至少一个模型服务商。",

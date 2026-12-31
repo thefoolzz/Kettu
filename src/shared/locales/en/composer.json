@@ -203,6 +203,7 @@
     "openSettings": "Open settings",
     "openAgentSettings": "Open AI assistant settings",
     "catalogEmpty": "No models are enabled on the server.",
+    "catalogProvider": "The server has enabled models but their provider connections are unavailable.",
     "catalogFailed": "Could not load models from the server.",
     "noModelSourcesTitle": "{{agent}} has no model sources enabled",
     "noModelSourcesDesc": "The official source is disabled and no usable model provider is turned on. Open Agent Settings to re-enable the official source or enable a model provider.",

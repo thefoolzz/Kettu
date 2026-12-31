@@ -35,9 +35,6 @@ services:
     env_file: test.env
     secrets:
       - operator
-      - panshi
-      - deepseek
-      - centos
     environment:
       KETTU_WORKS_UPSTREAM: ${KETTU_WORKS_UPSTREAM:-}
       KETTU_WORKS_CA_FILE: ${KETTU_WORKS_CA_FILE:-}
@@ -60,12 +57,6 @@ services:
       timeout: 5s
       retries: 4
 secrets:
-  panshi:
-    file: ./secrets/panshi
-  deepseek:
-    file: ./secrets/deepseek
-  centos:
-    file: ./secrets/centos
   postgres:
     file: ./secrets/postgres
   operator:

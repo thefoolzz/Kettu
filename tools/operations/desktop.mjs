@@ -19,7 +19,7 @@ if (external && (new URL(external).origin !== external || !external.startsWith('
 const port = Number(process.env.KETTU_OPS_PORT || local.KETTU_OPS_PORT)
 if (!test && (!Number.isInteger(port) || port < 1 || port > 65535))
   throw new Error('Invalid local Operations port')
-const account = test ? external || local.KETTU_OPS_GATEWAY_ORIGIN : 'http://127.0.0.1:' + port
+const account = test ? external || local.KETTU_OPS_TEST_ORIGIN : 'http://127.0.0.1:' + port
 const profile = join(
   data,
   'desktop-' +
@@ -115,7 +115,23 @@ async function ready() {
         account +
         '. Restart the service from the current build.',
     )
+  if (!test && (health.gateway !== 'direct' || health.modelSource !== 'database'))
+    throw new Error(
+      'Expected a database-backed model gateway at ' +
+        account +
+        '. Restart with pnpm dev:operations.',
+    )
   return true
+}
+
+// The service can outlive its static files when a developer cleans out/.
+async function signInPageReady() {
+  const response = await fetch(account + '/signin/app/', {
+    redirect: 'error',
+    signal: AbortSignal.timeout(3000),
+  })
+  await response.body?.cancel()
+  return response.ok && response.headers.get('content-type')?.startsWith('text/html')
 }
 
 async function run(script, env = process.env) {
@@ -153,6 +169,14 @@ try {
         throw new Error('Local Operations exited during startup')
       if (Date.now() >= deadline) throw new Error('Local Operations did not start at ' + account)
       await delay(250)
+    }
+  }
+  if (!test && !(await signInPageReady())) {
+    await run('build:operations')
+    if (!(await signInPageReady())) {
+      throw new Error(
+        'Sign-in page unavailable at ' + account + '. Check the local Operations service.',
+      )
     }
   }
   if (test && !external) {

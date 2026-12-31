@@ -40,7 +40,7 @@ and a certificate for `*.read.example.test`. Do not point links directly at the 
   account host, preserve browser Origin and avoid redirects. Route only required account and
   work endpoints through the intended gateway. Keep the existing console private. The configured
   origin replaces the LAN Host for ordinary requests. Update other clients of that port too,
-  including the local gateway's `KETTU_OPS_GATEWAY_ORIGIN` when used.
+  including the `desktop:test` launcher's account origin when used.
 - Route only the reader wildcard to the loopback listener on port 4394. Preserve the original
   subdomain and Origin. Disable caching, redirection and request-body logging. Keep the security
   headers intact. Do not log query strings, form contents, cookies, codes, tickets or file bodies.

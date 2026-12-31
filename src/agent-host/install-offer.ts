@@ -220,12 +220,8 @@ export function installOffer(input: OfferInput): InstallOffer {
   }
 }
 
-/**
- * Whether a session start installs Kettu's copy of a package harness before it runs: only Claude
- * Code's SDK, which runs the user's own `claude`, and the version wanted beside an older copy,
- * which it falls back to. A copy that is missing is installed only from the install window.
- */
+/** The built-in SDK can install with its own CLI. Other new packages use the install window. */
 export function installsOnStart(def: AgentDefinition, adapter: AdapterPlan | null): boolean {
   if (!adapter) return false
-  return !!def.cli || !!adapter.fallback
+  return !!def.cli || !!adapter.fallback || (def.launch.kind === 'package' && !!def.launch.library)
 }

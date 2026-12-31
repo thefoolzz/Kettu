@@ -41,13 +41,17 @@ export function ModelSignIn() {
   )
 }
 
-export function CatalogUnavailable({ error, retry }: { error: boolean; retry: () => void }) {
+export function CatalogUnavailable({
+  message,
+  retry,
+}: {
+  message: 'catalogFailed' | 'catalogProvider' | 'catalogEmpty'
+  retry: () => void
+}) {
   const { t } = useTranslation('composer')
   return (
     <div className="kettu-agent-picker__state">
-      <div className="kettu-agent-picker__state-title">
-        {t(error ? 'agentPicker.catalogFailed' : 'agentPicker.catalogEmpty')}
-      </div>
+      <div className="kettu-agent-picker__state-title">{t(`agentPicker.${message}`)}</div>
       <Button variant="outline" size="xs" onClick={retry}>
         {t('agentPicker.retry')}
       </Button>

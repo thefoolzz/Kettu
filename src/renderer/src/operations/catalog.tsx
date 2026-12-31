@@ -151,7 +151,6 @@ export function Catalog({ data, open, preview, go, route }: Props) {
     catalog: { type: filter, query },
   }
   const current = data.models.find((m) => m.model === focus?.model)
-  const managed = !!current?.routes && !current.simulated && !current.routes[0]?.connected
   const pending = data.catalogReviews.filter((r) => (r.kind === 'changeChannel') === routes)
   const waiting = pending.find((r) => r.target === (routes ? c?.id : focus?.model))
   const requests = pending.filter((r) => match(r.name ?? '', r.target, r.id))
@@ -457,7 +456,12 @@ export function Catalog({ data, open, preview, go, route }: Props) {
                                 name: upstream.slice(0, 64),
                                 model: freeCode(existing, /^[a-z]/.test(slug) ? slug : 'm-' + slug),
                                 simulated: 0,
-                                maxOutput: protocol === 'image' ? 1 : rate.maxOutput,
+                                maxOutput:
+                                  protocol === 'image'
+                                    ? 1
+                                    : protocol === 'transcription'
+                                      ? 120
+                                      : rate.maxOutput,
                                 routes: [
                                   {
                                     channel: c.id,
@@ -529,7 +533,7 @@ export function Catalog({ data, open, preview, go, route }: Props) {
                     {issue && (
                       <div className="grid gap-2 rounded-xl bg-warning-tint p-3 text-control">
                         <strong>{word(issue)}</strong>
-                        {edit && !waiting && !managed && (
+                        {edit && !waiting && (
                           <Button
                             size="sm"
                             variant="outline"

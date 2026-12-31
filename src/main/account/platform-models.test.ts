@@ -361,6 +361,51 @@ it('keeps account grants out of harnesses, renews once on refusal and revokes th
   }
 })
 
+it('keeps published models without a provider out of the harness and exposes only their public preview', async () => {
+  const updates: PlatformCatalog[] = []
+  let ready = false
+  const platform = new PlatformModels(
+    {
+      base: 'https://account.example',
+      account: () => ({ withAccessToken: (run) => run('member') }),
+      fetch: async (url) => {
+        if (url.endsWith('/api/member/gateway'))
+          return Response.json({ token: 'grant', expires: Date.now() + 1800000 })
+        return Response.json({
+          data: [
+            {
+              id: 'astra',
+              display_name: 'Astra',
+              protocol: 'responses',
+              ready,
+              unavailable_reason: ready ? undefined : 'provider',
+              version: 1,
+              simulated: false,
+              max_output_tokens: 1024,
+              private: 'hidden',
+            },
+            { id: 'restricted', ready: false, protocol: 'responses' },
+          ],
+        })
+      },
+    },
+    (catalog) => {
+      if (catalog) updates.push(catalog)
+    },
+  )
+  try {
+    await platform.connect('member')
+    const preview = { id: 'astra', name: 'Astra', contextWindow: null }
+    expect(await platform.models()).toEqual([{ ...preview, unavailable: 'provider' }])
+    expect(updates.at(-1)?.models).toEqual([])
+    ready = true
+    expect(await platform.models()).toEqual([preview])
+    expect(updates.at(-1)?.models.map((m) => m.id)).toEqual(['astra'])
+  } finally {
+    await platform.connect(null)
+  }
+})
+
 it('sends only a standalone greeting through Responses and preserves tool and attachment turns', async () => {
   const updates: PlatformCatalog[] = []
   const sent: unknown[] = []

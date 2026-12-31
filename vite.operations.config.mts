@@ -9,6 +9,8 @@ export default defineConfig(({ mode }) => {
   return {
     root: server ? process.cwd() : resolve('src/renderer/operations'),
     publicDir: false,
+    // The Operations container mounts the bundle and Bun without node_modules.
+    ssr: { noExternal: true },
     plugins: server
       ? []
       : [

@@ -1,11 +1,10 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { pipeline } from 'node:stream/promises'
 import { readFile } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import { once } from 'node:events'
 import { WORK_ROUTE, worksRequest, profileWithStorage, type WorksEndpoint } from './sharing/api'
 import { Works } from './sharing/works'
-import { Access, type Principal } from './access'
+import { Access } from './access'
 import { DesktopAccount } from './desktop-account'
 import { ProviderConnections, type ProviderTransport } from './provider-connections'
 import { charge } from '@shared/operations-routing'
@@ -24,8 +23,7 @@ import {
 } from '@shared/generated-image'
 import { responseText } from './responses'
 import { check, Database, Fault, int, key, object, str, uid } from './database'
-import type { ManagedRoutes } from './managed'
-import { Gateway, RequestFault, type Channels, type GatewayInput } from './gateway'
+import { Gateway, RequestFault } from './gateway'
 import { RECEIPT_ID, RECEIPTS_ROUTE, RECEIPT_LIMIT } from '@shared/turn-receipts'
 import { Ledger, latestRates } from './ledger'
 import { dailyReport } from './reports'
@@ -44,33 +42,6 @@ const protocolPaths: Record<Protocol, string> = {
   responses: '/v1/responses',
 }
 const protocols = new Map<string, Protocol>(textProtocols.map((p) => [protocolPaths[p], p]))
-
-// A local proxy and its gateway share a ledger but may run different catalog versions.
-async function quoteImages(db: Database, catalog: { data?: unknown }) {
-  if (!Array.isArray(catalog?.data)) return
-  const missing = catalog.data.filter(
-    (item) =>
-      item?.protocol === 'image' &&
-      item.ready === true &&
-      item.simulated === false &&
-      item.image_price_micro_cny === undefined,
-  )
-  if (!missing.length) return
-  const rates = await memberModels(db)
-  for (const item of missing) {
-    const rate = rates.find(
-      (r) =>
-        r.protocol === 'image' &&
-        r.model === item.id &&
-        r.version === item.version &&
-        r.ready &&
-        r.enabled &&
-        !r.simulated,
-    )
-    if (rate)
-      item.image_price_micro_cny = charge(rate, { input: 0, output: 1, cached: 0, writes: 0 })
-  }
-}
 
 function json(res: ServerResponse, data: unknown, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -140,66 +111,24 @@ export async function operationsServer(
     saveInitialPassword: (password: string) => Promise<void>
     providerKey?: Buffer
     providerTransport?: ProviderTransport
-    channels?: Channels
-    managed?: ManagedRoutes
     works?: WorksEndpoint
     worksOnly?: boolean
     siteOrigin?: string
-    gatewayOrigin?: string
-    transport?: typeof fetch
     publicHost?: string
-    publishRoutes?: boolean
   },
 ) {
-  const {
-    channels = {},
-    transport = fetch,
-    publicHost = '127.0.0.1',
-    publishRoutes = true,
-    worksOnly = false,
-  } = options
+  const { publicHost = '127.0.0.1', worksOnly = false } = options
   const ledger = new Ledger(db)
   const access = new Access(db)
   const desktop = new DesktopAccount(access, ledger)
   const providers = new ProviderConnections(db, options.providerKey, options.providerTransport)
   const admin = new Operations(ledger, access, publicHost === '127.0.0.1' ? providers : undefined)
-  const gateway = new Gateway(ledger, channels, transport, options.managed, providers)
-  async function generate(actor: Principal, input: GatewayInput & { task: string }) {
-    if (!options.gatewayOrigin) return gateway.run(input)
-    const url = options.gatewayOrigin + protocolPaths[input.protocol]
-    const response = await access.withGateway(actor, (token) =>
-      transport(url, {
-        method: 'POST',
-        headers: {
-          authorization: 'Bearer ' + token,
-          'content-type': 'application/json',
-          'idempotency-key': input.requestKey,
-          'x-task-id': input.task,
-        },
-        body: JSON.stringify(input.body),
-        redirect: 'error',
-        signal: AbortSignal.any([input.signal, AbortSignal.timeout(185_000)]),
-      }),
-    )
-    const id = response.headers.get('x-request-id')
-    const result = await response
-      .json()
-      .then(object)
-      .catch(() => null)
-    if (!response.ok || !result) {
-      if (response.status === 402) throw new Fault('balance', 402)
-      const error = typeof result?.error === 'string' ? result.error : 'upstream'
-      if (id && RECEIPT_ID.test(id)) throw new RequestFault(error, id)
-      throw new Fault(error, response.ok ? 502 : response.status)
-    }
-    check(id && RECEIPT_ID.test(id), 'upstream', 502)
-    return { id, result }
-  }
+  const gateway = new Gateway(ledger, providers)
   if (worksOnly) {
     check(options.works instanceof Works, 'writer_store_required')
   } else {
     await access.initialize(options.saveInitialPassword)
-    if (publishRoutes) await gateway.initialize()
+    await gateway.initialize()
     await ledger.maintain()
   }
   const limiter = new Map<string, number>()
@@ -253,6 +182,8 @@ export async function operationsServer(
         ok: true,
         testPayments: ledger.checkout.test,
         environment: process.env.KETTU_OPS_ENV,
+        gateway: worksOnly ? null : 'direct',
+        modelSource: worksOnly ? null : 'database',
         works: options.works instanceof Works ? 'writer' : options.works ? 'proxy' : null,
       })
     }
@@ -432,7 +363,7 @@ export async function operationsServer(
             check(rate.version === body.version, 'estimateChanged', 409)
             const prompt = str(body.prompt, 32000)
             const limit = int(body.maxOutput, 1, rate.maxOutput)
-            const run = await generate(actor, {
+            const run = await gateway.run({
               user,
               protocol: rate.protocol,
               signal,
@@ -497,50 +428,7 @@ export async function operationsServer(
         ? key(image.model === undefined ? IMAGE_MODEL : image.model)
         : undefined
       if (edit && path === IMAGE_EDIT_ROUTE) check(imageModel === req.headers['x-image-model'])
-      if (imageModel && options.gatewayOrigin && !gateway.managed.has(imageModel)) {
-        const rate = await db.one<Rate>(latestRates + ' AND model=?', imageModel)
-        check(rate?.protocol === 'image' && !rate.simulated, 'invalid')
-      }
       const media = !!image || path === '/v1/tools/asr' || path === '/v1/tools/tts'
-      // A local image route can use its own network and credential, but shares the test ledger.
-      if (
-        options.gatewayOrigin &&
-        !(imageModel && gateway.managed.get(imageModel)?.image) &&
-        ((get && path === '/v1/models') || (post && (protocols.has(path) || media)))
-      ) {
-        const asr = path === '/v1/tools/asr'
-        const type = asr ? 'application/octet-stream' : 'application/json'
-        const headers = new Headers({ authorization: 'Bearer ' + token, 'content-type': type })
-        if (edit && path === IMAGE_EDIT_ROUTE && imageModel)
-          headers.set('x-image-model', imageModel)
-        for (const name of ['idempotency-key', 'x-task-id', 'x-model-version']) {
-          if (req.headers[name]) headers.set(name, key(req.headers[name]))
-        }
-        const upstream = await transport(options.gatewayOrigin + path, {
-          method: req.method,
-          headers,
-          redirect: 'error',
-          signal,
-          body: image
-            ? JSON.stringify(image)
-            : post
-              ? await bytesOf(req, type, asr ? 8 * 1024 * 1024 : 1500000)
-              : undefined,
-        })
-        if (get && path === '/v1/models' && upstream.ok) {
-          const catalog = (await upstream.json()) as { data?: unknown }
-          // A missing quote should leave the gateway catalog usable.
-          await quoteImages(db, catalog).catch(() => {})
-          return json(res, catalog)
-        }
-        for (const name of ['content-type', 'x-request-id', 'x-charged-micro-cny']) {
-          const value = upstream.headers.get(name)
-          if (value) res.setHeader(name, value)
-        }
-        res.statusCode = upstream.status
-        if (!upstream.body) return res.end()
-        return pipeline(upstream.body, res, { signal })
-      }
       if (post && media) {
         const input =
           image ??
@@ -549,7 +437,6 @@ export async function operationsServer(
             : await read(req, 65536))
         const { id, result, mime, charged } = await mediaTool(
           gateway,
-          transport,
           user,
           key(req.headers['idempotency-key'] ?? uid('K')),
           signal,
@@ -571,47 +458,41 @@ export async function operationsServer(
       }
       const body = post ? await read(req) : {}
       if (get && path === '/v1/models') {
-        const [{ models, connected: custom }, member] = await Promise.all([
+        const [{ models, connected }, member] = await Promise.all([
           memberCatalog(db),
           ledger.member(user),
         ])
         return json(res, {
           object: 'list',
           has_more: false,
-          data: await Promise.all(
-            models.map(async (m) => {
-              const connected = providers.available && custom.has(m.model)
-              return {
-                id: m.model,
-                type: 'model',
-                display_name: m.name ?? m.model,
-                image_price_micro_cny:
-                  m.protocol === 'image'
-                    ? charge(m, { input: 0, output: 1, cached: 0, writes: 0 })
-                    : undefined,
-                image_capabilities:
-                  connected && m.protocol === 'image'
-                    ? DEFAULT_IMAGE_CAPABILITIES
-                    : gateway.managed.get(m.model)?.image?.capabilities,
-                version: m.version,
-                ready:
-                  m.ready &&
-                  !member.locked &&
-                  (!m.premium || member.memberUntil > db.now()) &&
-                  (!!m.simulated ||
-                    connected ||
-                    (isTextModel(m.protocol)
-                      ? !!(await gateway.liveProvider(m.model, m.protocol))
-                      : gateway.managed.get(m.model)?.rate.protocol === m.protocol)),
-                max_output_tokens: m.maxOutput,
-                context_window: m.contextWindow ?? null,
-                simulated: !!m.simulated,
-                object: 'model',
-                owned_by: 'platform',
-                protocol: m.protocol,
-              }
-            }),
-          ),
+          data: models.map((m) => {
+            const route = connected.get(m.model)
+            const eligible =
+              m.ready && !member.locked && (!m.premium || member.memberUntil > db.now())
+            const ready = eligible && (!!m.simulated || (providers.available && !!route))
+            return {
+              id: m.model,
+              type: 'model',
+              display_name: m.name ?? m.model,
+              image_price_micro_cny:
+                m.protocol === 'image'
+                  ? charge(m, { input: 0, output: 1, cached: 0, writes: 0 })
+                  : undefined,
+              image_capabilities:
+                route && m.protocol === 'image'
+                  ? (route.imageCapabilities ?? DEFAULT_IMAGE_CAPABILITIES)
+                  : undefined,
+              version: m.version,
+              ready,
+              unavailable_reason: eligible && !ready ? 'provider' : undefined,
+              max_output_tokens: m.maxOutput,
+              context_window: m.contextWindow ?? null,
+              simulated: !!m.simulated,
+              object: 'model',
+              owned_by: 'platform',
+              protocol: m.protocol,
+            }
+          }),
         })
       }
       if (post && path === '/v1/media/jobs') {

@@ -1,7 +1,7 @@
 # Operations on the test LAN
 
-Local and test use the same desktop source, PostgreSQL 16, accounts, model gateway, credit
-ledger, relay and [private works service](private-works.md#enable-the-desktop).
+Local and test each run a model gateway. They share the desktop source, PostgreSQL 16, accounts,
+credit ledger, relay and [private works service](private-works.md#enable-the-desktop).
 Payments and refunds are simulated. A configured live model
 can still incur real charges. Desktop projects and media account cookies stay on the desktop.
 
@@ -17,6 +17,7 @@ Keep a private copy of the application database password from the server's `secr
 `~/.kettu-operations/pgpassword` (mode 0600), or set `KETTU_OPS_PASSWORD_FILE`. Put the test
 writer's public CA certificate in `~/.kettu-operations/writer.crt`. The service resolves a
 relative `KETTU_WORKS_CA_FILE` under `KETTU_OPS_DATA` (default `~/.kettu-operations`).
+For live models, both services need the same [provider encryption key](#connect-a-live-supplier).
 Run `pnpm desktop:local` to start both the local service and desktop. To run the service
 independently from the repository root, use the following command.
 
@@ -53,9 +54,9 @@ On first provision, create the parent directory with mode 0700. Install the offi
 Bun 1.4.2 executable as `runtime/bun` with mode 0755. Create distinct random password files
 `secrets/postgres` and `secrets/operator` inside a root-only directory. The container users must be
 able to read the individual mounted files. The database initializes `kettu_operations` and grants
-`kettu_ops` ownership of the `operations` schema. Mount the Panshi, DeepSeek and CentOS ImageGen API keys from
-`secrets/panshi`, `secrets/deepseek` and `secrets/centos` as read-only files for UID 1000. Preserve `postgres/` and
-`secrets/` on updates.
+`kettu_ops` ownership of the `operations` schema. For live models, provision the shared
+[provider encryption key](#connect-a-live-supplier) in `data/provider-key` for UID 1000.
+Preserve `data/`, `postgres/` and `secrets/` on updates.
 
 Install directories under `app/` with mode 0755 and application files with mode 0644. A private
 build umask can otherwise leave the login page readable and its scripts inaccessible to UID 1000.
@@ -67,7 +68,7 @@ load. The health check reads PostgreSQL. This HTTP deployment is for the private
 ### Test storage
 
 The account service, writer and reader mount the same `app/` directory read-only. The account
-service initializes the database and publishes model routes. The `writer` command accepts member
+service initializes the database and reads published routes from the catalog. The `writer` command accepts member
 work requests and cleans up expired uploads. The `reader` command serves individual links with
 the restricted database role and read-only volume described in [private works](private-works.md).
 
@@ -99,8 +100,9 @@ when setting up the protocol bridge for the first time.
 | `pnpm desktop:local` | Local Operations at `127.0.0.1:4392`   | The local service forwards to the test writer over HTTPS.   |
 | `pnpm desktop:test`  | Test Operations at `192.168.1.19:4391` | The desktop connects to the same HTTPS writer on port 4395. |
 
-The local launcher reuses a running local service with the works proxy enabled. If the
-port is free it builds and starts Operations, then closes that process on desktop exit.
+The local launcher checks for `"gateway":"direct"`, `"modelSource":"database"` and `"works":"proxy"` on `/health` before
+reusing a running service. If the port is free it builds and starts Operations, then closes
+that process on desktop exit.
 Restart a separately managed service with `pnpm dev:operations` after backend edits.
 Quit any older app using the same profile before launching. Each launcher uses a separate profile under
 `~/.kettu-operations/desktop-{test,local}` and sets the account, relay and push destinations together.
@@ -308,15 +310,17 @@ path. For a fresh installation, generate it once with `openssl rand 32` under a 
 and transfer it over an authenticated channel. Keep a separate backup outside the database.
 Never overwrite the file when updating the service. Losing it makes saved credentials unreadable.
 The database and its snapshots hold the base address and an authenticated ciphertext bound to
-that channel and address. The service reads the file on startup. Without it, new connections
-are disabled and existing file-managed routes remain available.
+that channel and address. Both gateways use the key at startup. If the key or connection is missing,
+`GET /v1/models` reports `ready: false` and `unavailable_reason: "provider"` for otherwise eligible
+live models. Check the signed-in model list after restarting the local service.
 
 1. As an owner, open **Model routing > Upstream channels > Add channel** on the loopback
    console. Enable **Connect a live provider**. This deployment accepts new keys and key
    replacements only on the local listener. The LAN site uses plain HTTP.
 2. Choose only protocols supported by the provider. Enter a public HTTPS base URL including
    its version path, for example `https://api.example.com/v1`, and the provider API key. The
-   service appends `/chat/completions`, `/responses`, `/messages` or `/images/generations`.
+   service appends `/chat/completions`, `/responses`, `/messages`, `/images/generations`, `/tools/tts`
+   or `/tools/asr` according to the protocol.
    Use **Replace API key** on the same channel to rotate a key. Changing the destination
    requires a new channel and a reviewed model mapping.
 3. Owners and model operators can choose **Fetch models** to check `GET /models` with the
@@ -326,11 +330,10 @@ are disabled and existing file-managed routes remain available.
 4. Choose **Add model** next to an ID or select the channel in **Supplier cost**. Verify
    the suggested prices and limits. Approval publishes the live mapping to the member catalog.
    A model keeps its mode across edits.
-   All routes on a model must use the same mode. File-managed mappings remain fixed.
+   All routes on a model must use the same mode.
 5. Responses suppliers must support streaming. The gateway assembles a JSON response for
    non-streaming callers. The image preset accepts one inline image per request with the
-   standard generation options. Use the image configuration file for custom capabilities
-   or edit support. Check **Model requests** for the selected channel and its cost.
+   standard generation options. Check **Model requests** for the selected channel and its cost.
 
 ## Model gateway
 
@@ -351,8 +354,8 @@ Signed-in members can see available models even with a zero balance. The gateway
 spendable balance when reserving a request for chat, images or speech. If funds fall short,
 it returns HTTP 402 before dispatch. Chat clients receive an `error.code` of `balance` and the
 message `Insufficient balance`. The desktop uses this message for its localized balance notice.
-The local service sends member generation requests to the same gateway with a temporary
-gateway credential. Both member APIs return the error code `balance`.
+Member generation runs in the account service's own gateway and returns the same error code
+`balance`.
 
 The pilot also supports `POST /v1/media/jobs` with a JSON body like the following. Use the current
 model version from the list. Quantity must be an integer within the model's limit. Omit the prompt
@@ -368,15 +371,15 @@ service restarts. The owning member can check a job with `GET /v1/media/jobs/{id
 hold before the deadline with `POST /v1/media/jobs/{id}/cancel` and an empty JSON object.
 Simulated jobs return usage and charges without media files, upstream IDs or provider pricing.
 
-The [managed routes](../src/operations/managed.ts) are provisioned once and keep approved changes
-across restarts. The service binds credentials and endpoints. The editor can change prices,
-limits and availability. Astra has a 300,000-token context window. Per million tokens, its base prices
+The [catalog](../src/operations/catalog.ts) stores each approved version with its routes,
+prices, limits and capabilities. The gateway resolves the selected channel through its
+[encrypted connection](../src/operations/provider-connections.ts). Astra has a 300,000-token context window. Per million tokens, its base prices
 are CNY 57.60 for regular input, 288 for output, 2.88 for cache reads and 72 for writes.
 At 0.08x the effective prices are CNY 4.608, 23.04, 0.2304 and 5.76 respectively.
 The configured purchase prices are estimates. The upstream streams Responses. JSON callers receive the final event's
 response, with the same single settlement.
 
-For managed Responses, the gateway estimates the input from the actual request including tool
+For live Responses, the gateway estimates the input from the actual request including tool
 definitions, conversation history and image parts. It reduces the output token limit to fit the available
 balance, reserving within the same transaction. The provider budget retains its separate byte bound.
 The hold is temporary. The terminal event follows settlement using the upstream's reported usage.
@@ -481,42 +484,16 @@ If the proportions differ, it offers to add the full result as a separate image.
 
 #### Configure an image provider
 
-To add an OpenAI Images compatible vendor, set `KETTU_OPS_IMAGE_MODELS_FILE` on the gateway to
-a private JSON file outside the repository, then restart it. The following is an illustrative
-configuration. The first value of each capabilities list is the default.
+[Connect a live supplier](#connect-a-live-supplier) with the image protocol and publish a model
+with the vendor's upstream ID. The [image adapter](../src/operations/image.ts) accepts inline
+image data. An approved route can specify `imageCapabilities`. The first value of each list is
+the default and every channel for the same model must support the same options. Enable `edits`
+only for vendors that accept multipart requests at `/images/edits`.
 
-```json
-[
-  {
-    "model": "studio-image",
-    "name": "Studio Image",
-    "provider": "Studio",
-    "channel": "studio",
-    "adapter": "openai-images",
-    "endpoint": "https://images.example.test/v1/images/generations",
-    "upstream": "vendor/photo",
-    "keyFile": "/run/secrets/studio",
-    "priceMicroCny": 31928,
-    "microCny": 1234,
-    "capabilities": {
-      "sizes": ["auto", "1024x1024"],
-      "qualities": ["low"],
-      "formats": ["png"],
-      "backgrounds": ["opaque"],
-      "compression": false
-    }
-  }
-]
-```
+#### Speech and transcription
 
-The example charges CNY 0.031928 per image (`priceMicroCny`) and budgets CNY 0.001234 (`microCny`). These values seed new
-models only. Use the review flow for later price changes. Give each vendor a separate channel.
-Set `capabilities.edits` to true only for an endpoint ending in `/images/generations` whose
-provider accepts multipart requests at the sibling `/images/edits` endpoint. Omitting this flag
-keeps the model generation-only. The adapter accepts inline image data only. For a different
-wire protocol, implement
-[`ImageAdapter`](../src/operations/image.ts) and select it in the managed route loader.
-
+The desktop uses `deepseek-tts` for speech and `deepseek-asr` for transcription. A single
+channel can support both protocols. Publish each model with its own rate and request limit.
 DeepSeek pricing follows the [speech price list](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/#speech-pricing).
 The session tool `synthesize_speech` sends text to `POST /v1/tools/tts` and saves a new WAV file.
 Han characters count twice toward 10,000 characters. The `transcribe_audio` tool sends up to 8 MiB
@@ -524,27 +501,13 @@ of WAV or Ogg Opus audio to `POST /v1/tools/asr`. The gateway reserves 120 secon
 against the returned duration rounded up to a second.
 
 On a fresh database, `standard`, `coder` and `writer` simulate chat for gateway tests.
-When the service publishes a managed chat route, it pauses these demos in the shared catalog
-if they still have their initial version and lack a configured provider. Later operator changes
-take precedence on restart. With Astra as the only managed chat route, the desktop lists
-GPT-6.3 Astra both before and after sign-in.
-Mapping a simulated built-in to catalog channels disconnects it from future environment changes.
-For an unmapped built-in, configure the matching three variables
-only for the service process. Use a complete HTTPS endpoint with no embedded credentials or query.
-Never put keys in source, client configuration, logs or a shared shell history.
-
-| Protocol                | Endpoint                  | Credential                | Upstream model              |
-| ----------------------- | ------------------------- | ------------------------- | --------------------------- |
-| Claude Messages         | `KETTU_OPS_CLAUDE_URL`    | `KETTU_OPS_CLAUDE_KEY`    | `KETTU_OPS_CLAUDE_MODEL`    |
-| OpenAI Chat Completions | `KETTU_OPS_OPENAI_URL`    | `KETTU_OPS_OPENAI_KEY`    | `KETTU_OPS_OPENAI_MODEL`    |
-| OpenAI Responses        | `KETTU_OPS_RESPONSES_URL` | `KETTU_OPS_RESPONSES_KEY` | `KETTU_OPS_RESPONSES_MODEL` |
-
-The test server publishes route versions to PostgreSQL. The local service
-uses `KETTU_OPS_GATEWAY_ORIGIN` to forward model and speech requests to the test service. It forwards
-image requests too unless the selected model has a local route. With a local Flare key it connects
-to CentOS ImageGen itself, using the same approved route, catalog and ledger. Only the service calls the
-CentOS endpoints `https://api.centos.hk/v1/images/generations` and `/v1/images/edits` with the credential from
-`KETTU_OPS_CENTOS_KEY_FILE`.
+When a gateway starts with an enabled live chat connection, it pauses the initial versions
+of these demos. Later operator changes take precedence. Both local and test gateways read the
+same published versions from PostgreSQL. Each calls the selected supplier from its own host.
+Provider requests honor `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`, then the host's manual system
+proxy settings on macOS and Windows. Proxy selection uses the supplier hostname. Both direct
+and proxied connections target a validated public address and use the supplier name for TLS.
+Chat streams time out after three minutes without an event or ten minutes in total.
 
 Before publishing a route, review the rate, output cap and UTC budget against the
 actual provider contract. The budget uses configured cost estimates. Set an independent cap at the

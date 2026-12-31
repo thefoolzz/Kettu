@@ -15,6 +15,7 @@ import { Dialog } from '@base-ui/react/dialog'
 import {
   MAX_RATE_MULTIPLIER,
   isTextModel,
+  modelProtocols,
   mediaLimits,
   type CatalogRate,
   type ModelProtocol,
@@ -103,7 +104,6 @@ export function CatalogEditor({ draft, products, submit, close, pause, canConnec
   const suggestion =
     !editingChannel && step === 0 && existing?.includes(r.model) ? freeCode(existing, r.model) : ''
   const routeList = r.routes ?? []
-  const editable = !!r.simulated || !!routeList[0]?.connected || !routeList.length
   const live = !!routeList[0]?.connected
   function nameOf(id: string) {
     const ch = channels.find((c) => c.id === id)
@@ -125,7 +125,8 @@ export function CatalogEditor({ draft, products, submit, close, pause, canConnec
     else
       set({
         simulated: connected ? 0 : 1,
-        ...(connected && r.protocol === 'image' ? { maxOutput: 1 } : {}),
+        ...(connected && r.protocol === 'image' && { maxOutput: 1 }),
+        ...(connected && r.protocol === 'transcription' && { maxOutput: 120 }),
         routes: [
           ...routeList,
           {
@@ -361,8 +362,7 @@ export function CatalogEditor({ draft, products, submit, close, pause, canConnec
                       )}
                       {!channel &&
                         canConnect &&
-                        (!inserting ||
-                          (!model && !routeList.length && (text || r.protocol === 'image'))) && (
+                        (!inserting || (!model && !routeList.length && r.protocol !== 'video')) && (
                           <Toggle
                             title={t('connectSupplier')}
                             value={Number(connect)}
@@ -379,28 +379,30 @@ export function CatalogEditor({ draft, products, submit, close, pause, canConnec
                         <span>{t('capabilities')}</span>
                         {connect ? (
                           <div className="flex flex-wrap gap-2">
-                            {(['chat', 'responses', 'messages', 'image'] as const).map((p) => {
-                              const selected = c.protocols.includes(p)
-                              return (
-                                <Button
-                                  key={p}
-                                  type="button"
-                                  size="sm"
-                                  variant={selected ? 'default' : 'outline'}
-                                  aria-pressed={selected}
-                                  onClick={() =>
-                                    edit({
-                                      ...c,
-                                      protocols: selected
-                                        ? c.protocols.filter((v) => v !== p)
-                                        : [...c.protocols, p],
-                                    })
-                                  }
-                                >
-                                  {word(p)}
-                                </Button>
-                              )
-                            })}
+                            {modelProtocols
+                              .filter((p) => p !== 'video')
+                              .map((p) => {
+                                const selected = c.protocols.includes(p)
+                                return (
+                                  <Button
+                                    key={p}
+                                    type="button"
+                                    size="sm"
+                                    variant={selected ? 'default' : 'outline'}
+                                    aria-pressed={selected}
+                                    onClick={() =>
+                                      edit({
+                                        ...c,
+                                        protocols: selected
+                                          ? c.protocols.filter((v) => v !== p)
+                                          : [...c.protocols, p],
+                                      })
+                                    }
+                                  >
+                                    {word(p)}
+                                  </Button>
+                                )
+                              })}
                           </div>
                         ) : (
                           <ProtocolList
@@ -599,75 +601,71 @@ export function CatalogEditor({ draft, products, submit, close, pause, canConnec
                 </>
               ) : step === 1 ? (
                 <>
-                  {editable && (
-                    <div className="grid gap-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="font-semibold">
-                          {t('chooseChannel')} · {word(r.protocol)}
-                        </h3>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={
-                            routeList.length >= 16 || live || !!model?.routes?.[0]?.connected
-                          }
-                          onClick={() => {
-                            fail('')
-                            insert(true)
-                            const protocols = protocolsForType[typeOf(r.protocol)]
-                            edit({ ...c, protocols: [...new Set([...c.protocols, ...protocols])] })
-                          }}
-                        >
-                          {t('addChannel')}
-                        </Button>
-                      </div>
-                      {routeList.length > 0 && (
-                        <p className="text-control font-medium wrap-anywhere">
-                          {routeList.map((r, i) => i + 1 + ' · ' + nameOf(r.channel)).join(' → ')}
-                        </p>
-                      )}
-                      {channels.length > 6 && (
-                        <Input
-                          placeholder={t('filterChannel')}
-                          value={search}
-                          onChange={(e) => find(e.target.value)}
-                        />
-                      )}
-                      <GlideList
-                        rows="button"
-                        className="grid max-h-44 gap-1 overflow-y-auto rounded-xl border border-default p-1"
+                  <div className="grid gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-semibold">
+                        {t('chooseChannel')} · {word(r.protocol)}
+                      </h3>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={routeList.length >= 16 || live || !!model?.routes?.[0]?.connected}
+                        onClick={() => {
+                          fail('')
+                          insert(true)
+                          const protocols = protocolsForType[typeOf(r.protocol)]
+                          edit({ ...c, protocols: [...new Set([...c.protocols, ...protocols])] })
+                        }}
                       >
-                        {compatible.map((ch) => {
-                          const index = routeList.findIndex((x) => x.channel === ch.id)
-                          return (
-                            <button
-                              type="button"
-                              disabled={index < 0 && routeList.length >= 16}
-                              aria-pressed={index >= 0}
-                              className="focus-ring relative flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg p-2 text-left aria-pressed:bg-(--bg-selected)"
-                              key={ch.id}
-                              onClick={() => toggleRoute(ch.id)}
-                            >
-                              <span className="min-w-0 truncate">
-                                {channelName(ch)} · {ch.provider} · {ch.id} ·{' '}
-                                {t(ch.baseUrl ? 'liveRoute' : 'simulation')}
-                              </span>
-                              {!ch.enabled && <Tag value="paused" />}
-                              {index >= 0 && (
-                                <span className="shrink-0 font-medium">
-                                  {t('priority')} {index + 1}
-                                </span>
-                              )}
-                            </button>
-                          )
-                        })}
-                        {!compatible.length && (
-                          <p className="p-2 text-control">{t('noCompatible')}</p>
-                        )}
-                      </GlideList>
+                        {t('addChannel')}
+                      </Button>
                     </div>
-                  )}
+                    {routeList.length > 0 && (
+                      <p className="text-control font-medium wrap-anywhere">
+                        {routeList.map((r, i) => i + 1 + ' · ' + nameOf(r.channel)).join(' → ')}
+                      </p>
+                    )}
+                    {channels.length > 6 && (
+                      <Input
+                        placeholder={t('filterChannel')}
+                        value={search}
+                        onChange={(e) => find(e.target.value)}
+                      />
+                    )}
+                    <GlideList
+                      rows="button"
+                      className="grid max-h-44 gap-1 overflow-y-auto rounded-xl border border-default p-1"
+                    >
+                      {compatible.map((ch) => {
+                        const index = routeList.findIndex((x) => x.channel === ch.id)
+                        return (
+                          <button
+                            type="button"
+                            disabled={index < 0 && routeList.length >= 16}
+                            aria-pressed={index >= 0}
+                            className="focus-ring relative flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg p-2 text-left aria-pressed:bg-(--bg-selected)"
+                            key={ch.id}
+                            onClick={() => toggleRoute(ch.id)}
+                          >
+                            <span className="min-w-0 truncate">
+                              {channelName(ch)} · {ch.provider} · {ch.id} ·{' '}
+                              {t(ch.baseUrl ? 'liveRoute' : 'simulation')}
+                            </span>
+                            {!ch.enabled && <Tag value="paused" />}
+                            {index >= 0 && (
+                              <span className="shrink-0 font-medium">
+                                {t('priority')} {index + 1}
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })}
+                      {!compatible.length && (
+                        <p className="p-2 text-control">{t('noCompatible')}</p>
+                      )}
+                    </GlideList>
+                  </div>
                   {routeList.map((v, i) => (
                     <section
                       key={v.channel}
@@ -677,36 +675,34 @@ export function CatalogEditor({ draft, products, submit, close, pause, canConnec
                         <h3 className="font-semibold wrap-anywhere">
                           {i + 1} · {nameOf(v.channel)}
                         </h3>
-                        {editable && (
-                          <div className="flex flex-wrap gap-1">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              type="button"
-                              disabled={!i}
-                              onClick={() => move(i, -1)}
-                            >
-                              {t('moveUp')}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              type="button"
-                              disabled={i === routeList.length - 1}
-                              onClick={() => move(i, 1)}
-                            >
-                              {t('moveDown')}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              type="button"
-                              onClick={() => toggleRoute(v.channel)}
-                            >
-                              {t('unlink')}
-                            </Button>
-                          </div>
-                        )}
+                        <div className="flex flex-wrap gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            disabled={!i}
+                            onClick={() => move(i, -1)}
+                          >
+                            {t('moveUp')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            disabled={i === routeList.length - 1}
+                            onClick={() => move(i, 1)}
+                          >
+                            {t('moveDown')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            type="button"
+                            onClick={() => toggleRoute(v.channel)}
+                          >
+                            {t('unlink')}
+                          </Button>
+                        </div>
                       </div>
                       <label className="grid gap-1">
                         {t('upstreamModel')}
@@ -714,7 +710,6 @@ export function CatalogEditor({ draft, products, submit, close, pause, canConnec
                           required
                           maxLength={128}
                           placeholder={placeholders[r.protocol].id}
-                          readOnly={!editable}
                           value={v.upstream}
                           onChange={(e) => changeRoute(v.channel, { upstream: e.target.value })}
                         />

@@ -314,19 +314,6 @@ export class Access {
     check(actor.role === 'member', 'forbidden', 403)
     return this.issue(actor.user, 'gateway', 'gateway', 30 * 60_000, actor.id)
   }
-  // A local member action only needs a gateway credential for this one call.
-  async withGateway<T>(actor: Principal, send: (token: string) => Promise<T>) {
-    const token = await this.gateway(actor)
-    try {
-      return await send(token)
-    } finally {
-      await this.db.run(
-        `WITH revoked AS (DELETE FROM sessions WHERE scope='gateway' AND hash=? RETURNING id)
-         DELETE FROM config WHERE name IN (SELECT 'parent:'||id FROM revoked)`,
-        hash(token),
-      )
-    }
-  }
   async revoke(id: string, user: string, scope: 'member' | 'staff' = 'member') {
     const result = await this.db.run(
       'DELETE FROM sessions WHERE id=? AND "user"=? AND scope=?',

@@ -1,4 +1,5 @@
 import { validUpstream } from './provider-connections'
+import { isImageCapabilities } from '@shared/generated-image'
 import { MAX_SALE_RATE } from '@shared/model-billing'
 import { chooseUpstream, costLimit } from '@shared/operations-routing'
 import {
@@ -111,7 +112,7 @@ const demoModels: Record<string, { name: string; contextWindow: number }> = {
   writer: { name: 'GPT-4.1 mini', contextWindow: 1047576 },
   coder: { name: 'GPT-5-Codex', contextWindow: 400000 },
 }
-export function isChatDemo(rate: Rate) {
+export function isChatDemo(rate: Pick<Rate, 'model' | 'simulated'>) {
   return rate.simulated === 1 && Object.hasOwn(demoModels, rate.model)
 }
 
@@ -140,15 +141,24 @@ export async function memberModels(db: Database): Promise<UserSnapshot['models']
   return (await memberCatalog(db)).models
 }
 export async function memberCatalog(db: Database) {
-  const active = new Set(
-    (await db.all<{ id: string }>('SELECT id FROM channels WHERE enabled=1')).map((c) => c.id),
+  const active = new Map(
+    (
+      await db.all<{ id: string; connected: boolean }>(
+        "SELECT c.id,p.name IS NOT NULL AS connected FROM channels c LEFT JOIN config p ON p.name='provider:'||c.id WHERE c.enabled=1",
+      )
+    ).map((c) => [c.id, c.connected]),
   )
   const rates = await catalogRates(
     db,
     latestRates + ' AND enabled=1 ORDER BY simulated,model',
     true,
   )
-  const connected = new Set(rates.filter((r) => r.routes?.[0]?.connected).map((r) => r.model))
+  const connected = new Map<string, ModelRoute>()
+  for (const rate of rates) {
+    if (rate.simulated || !rate.routes?.length) continue
+    const route = rate.routes.find((r) => r.connected && active.get(r.channel))
+    if (route) connected.set(rate.model, route)
+  }
   const models = rates.map((r) => ({
     name: r.name,
     contextWindow: r.contextWindow,
@@ -216,7 +226,17 @@ export async function modelDraft(db: Database, model: string, body: Values): Pro
     if (c.enabled) ready = true
     const upstream = str(r.upstream, 128)
     check(validUpstream(upstream), 'invalidUpstream')
+    const caps = r.imageCapabilities
+    if (caps !== undefined) {
+      check(kind === 'image' && c.connected && isImageCapabilities(caps))
+      check(
+        Object.keys(caps).every((k) =>
+          ['sizes', 'formats', 'qualities', 'backgrounds', 'compression', 'edits'].includes(k),
+        ),
+      )
+    }
     routes.push({
+      ...(caps && { imageCapabilities: caps }),
       ...(c.connected ? { connected: true } : {}),
       channel,
       upstream,
@@ -232,20 +252,17 @@ export async function modelDraft(db: Database, model: string, body: Values): Pro
     'mixedChannels',
   )
   if (connected) {
-    check(body.simulated === 0 && (text || kind === 'image'), 'mixedChannels')
+    check(body.simulated === 0 && kind !== 'video', 'mixedChannels')
     check(!previous || live?.routes[0]?.connected, 'incompatible', 409)
-  } else check(!live?.routes[0]?.connected, 'mixedChannels')
-  if (live && !connected) {
-    check(
-      routes.length === live.routes.length &&
-        routes.every(
-          (r, i) =>
-            r.channel === live.routes[i]?.channel && r.upstream === live.routes[i]?.upstream,
-        ),
-      'incompatible',
-      409,
-    )
-  }
+    // The editor advertises one capability set before a provider is selected.
+    if (kind === 'image') {
+      const caps = JSON.stringify(routes[0]!.imageCapabilities)
+      check(
+        routes.every((r) => JSON.stringify(r.imageCapabilities) === caps),
+        'incompatible',
+      )
+    }
+  } else check(!live && body.simulated !== 0, 'mixedChannels')
   check(!enabled || ready, 'noRoute', 409)
   const first = routes[0]!
   return {
@@ -255,21 +272,21 @@ export async function modelDraft(db: Database, model: string, body: Values): Pro
     version: previous?.version ?? 0,
     enabled,
     premium: int(body.premium, 0, 1),
-    simulated: connected ? 0 : (previous?.simulated ?? 1),
+    simulated: connected ? 0 : 1,
     budget: budget(body.budget),
     contextWindow:
       text && body.contextWindow != null ? int(body.contextWindow, 1, 100000000) : null,
     maxOutput:
-      live && kind === 'transcription'
+      connected && kind === 'transcription'
         ? int(body.maxOutput, 120, 120)
         : int(
             body.maxOutput,
             1,
             isTextModel(kind)
               ? 64000
-              : live && kind === 'speech'
+              : connected && kind === 'speech'
                 ? 10000
-                : (live || connected) && kind === 'image'
+                : connected && kind === 'image'
                   ? 1
                   : mediaLimits[kind],
           ),

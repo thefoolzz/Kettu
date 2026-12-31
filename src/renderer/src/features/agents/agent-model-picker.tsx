@@ -2318,7 +2318,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
     }
     if (preview) {
       if (preview.loading || preview.direct.length) return
-      return <CatalogUnavailable error={preview.error} retry={preview.retry} />
+      return <CatalogUnavailable message={preview.message} retry={preview.retry} />
     }
     if (noModelSources && groupedModels.length === 0 && groupedMore.length === 0) {
       return (

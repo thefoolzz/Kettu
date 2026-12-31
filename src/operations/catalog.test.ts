@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest'
 import { Access, type Staff } from './access'
 import { DAY } from './database'
 import { Gateway } from './gateway'
+import { ProviderConnections } from './provider-connections'
 import { Ledger } from './ledger'
 import { reconcile } from './reconcile'
 import { Operations } from './staff'
@@ -402,13 +403,11 @@ describe.skipIf(!postgresTests)('model routing and stored settlement', () => {
       let calls = 0
       const gateway = new Gateway(
         ledger,
-        { chat: { endpoint: 'https://example.test', secret: 'example', model: 'other' } },
-        async () => {
+        new ProviderConnections(db, Buffer.alloc(32, 1), async () => {
           calls++
           throw Error('unexpected')
-        },
+        }),
       )
-      await gateway.initialize()
       const args = {
         user: 'u',
         protocol: 'chat' as const,

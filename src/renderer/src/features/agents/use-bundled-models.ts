@@ -39,9 +39,12 @@ export function useBundledModels(active: boolean, focusRail: () => void) {
   }, [catalog, signedIn])
 
   if (!active) return null
+  const providerMissing =
+    Array.isArray(catalog) && catalog.some((m) => m.unavailable === 'provider')
   return {
     loading: catalog === null,
-    error: catalog === 'error',
+    message:
+      catalog === 'error' ? 'catalogFailed' : providerMissing ? 'catalogProvider' : 'catalogEmpty',
     retry: () => {
       // Keep keyboard focus in the picker when the retry button unmounts.
       focusRail()
@@ -50,5 +53,5 @@ export function useBundledModels(active: boolean, focusRail: () => void) {
     direct: rows?.direct ?? [],
     more: rows?.more ?? [],
     signedIn,
-  }
+  } as const
 }

@@ -26,15 +26,15 @@ export function hasProgram(status: Pick<AgentStatus, 'state' | 'cli'>): boolean 
   return isInstalled(status) || !!status.cli?.installed
 }
 
-/**
- * Ready to install but not installed: the adapter Kettu installs into its data folder, or the SDK
- * while the user's own CLI is missing too.
- */
-export function awaitsPackage(status: Pick<AgentStatus, 'state' | 'package' | 'cli'>): boolean {
+/** An SDK installs on first use when it brings its own CLI or the required CLI is present. */
+export function needsPackageInstall(status: Pick<AgentStatus, 'package' | 'cli'>): boolean {
   const pkg = status.package
-  return (
-    !!pkg && !pkg.installed && status.state === 'available' && !(pkg.isSdk && status.cli?.installed)
-  )
+  if (!pkg || pkg.installed) return false
+  return !pkg.isSdk || (status.cli !== null && !status.cli.installed)
+}
+
+export function awaitsPackage(status: Pick<AgentStatus, 'state' | 'package' | 'cli'>): boolean {
+  return status.state === 'available' && needsPackageInstall(status)
 }
 
 /**

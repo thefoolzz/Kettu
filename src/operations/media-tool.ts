@@ -8,7 +8,6 @@ import type { Rate } from '@shared/operations'
 
 export async function mediaTool(
   gateway: Gateway,
-  transport: typeof fetch,
   user: string,
   requestKey: string,
   signal: AbortSignal,
@@ -19,18 +18,20 @@ export async function mediaTool(
 ) {
   const asr = Buffer.isBuffer(input)
   const model = imageModel ?? (asr ? 'deepseek-asr' : 'deepseek-tts')
-  const route = gateway.managed.get(model)
-  const { ledger } = gateway
+  const { ledger, providers } = gateway
   const db = ledger.db
   const rate = await db.one<Rate>(latestRates + ' AND model=?', model)
-  const connected = !!imageModel && rate?.protocol === 'image' && (await gateway.connected(rate))
-  if (edit) check(imageModel && route?.image?.capabilities.edits)
-  if (imageModel) check(connected || (route?.image && route.rate.protocol === 'image'), 'invalid')
-  check(rate && (connected || route), 'configuration', 503)
+  const protocol = imageModel ? 'image' : asr ? 'transcription' : 'speech'
+  check(rate && rate.protocol === protocol && !rate.simulated, 'invalid')
   check(!version || String(rate.version) === version, 'estimateChanged', 409)
-  check((connected || rate.protocol === route?.rate.protocol) && !rate.simulated, 'protocol')
-  const adapter = connected ? openAIImages(model, DEFAULT_IMAGE_CAPABILITIES) : route?.image
-  const image = imageModel && adapter ? imageJob(adapter, input, edit) : undefined
+  const routes = await gateway.routes(rate)
+  const image = imageModel
+    ? imageJob(
+        openAIImages(model, routes[0]!.imageCapabilities ?? DEFAULT_IMAGE_CAPABILITIES),
+        input,
+        edit,
+      )
+    : undefined
   const { body, quantity } =
     image ?? (Buffer.isBuffer(input) ? recognition(input) : synthesis(input))
   const { id, dispatch } = await ledger.reserve(
@@ -46,16 +47,18 @@ export async function mediaTool(
   let dispatched = false
   try {
     signal.throwIfAborted()
-    const provider = connected ? await gateway.providers!.resolve('image', dispatch) : route!
+    const provider = await providers.resolve(protocol, dispatch)
     const headers = new Headers({ authorization: 'Bearer ' + provider.secret })
     if (typeof body === 'string') headers.set('Content-Type', 'application/json')
     const endpoint = edit ? new URL('edits', provider.endpoint).href : provider.endpoint
-    const sendRequest = connected ? gateway.providers!.send : transport
-    const payload = connected
-      ? JSON.stringify({ ...JSON.parse(String(body)), model: dispatch!.upstream })
-      : body
+    let payload = body
+    if (image) {
+      if (typeof body === 'string')
+        payload = JSON.stringify({ ...JSON.parse(body), model: provider.model })
+      else body.set('model', provider.model)
+    }
     dispatched = true
-    const response = await sendRequest(endpoint, {
+    const response = await providers.send(endpoint, {
       method: 'POST',
       headers,
       body: payload,

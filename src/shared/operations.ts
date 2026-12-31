@@ -49,6 +49,7 @@ export interface ModelPreview {
   id: string
   name: string
   contextWindow: number | null
+  unavailable?: 'provider'
 }
 
 export const MAX_RATE_MULTIPLIER = 100
@@ -74,6 +75,7 @@ export interface Rate {
 }
 export type Procurement = Pick<Rate, 'costIn' | 'costOut' | 'costCached' | 'costWrite'>
 export interface ModelRoute extends Procurement {
+  imageCapabilities?: import('./generated-image').ImageCapabilities
   connected?: boolean
   channel: string
   upstream: string
