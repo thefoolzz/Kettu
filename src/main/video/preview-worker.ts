@@ -119,9 +119,39 @@ async function sampleFrames(file: string, seconds: number, coverAt?: number) {
   return stills
 }
 
+async function levels(file: string, range: NonNullable<PreviewInput['measure']>) {
+  const { stderr } = await promisify(execFile)(
+    ffmpeg,
+    [
+      ...input(file),
+      '-loglevel',
+      'info',
+      '-vn',
+      '-af',
+      'atrim=start=' +
+        range.start +
+        ':duration=' +
+        range.duration +
+        ',apad=whole_dur=0.5,loudnorm=I=-18:TP=-1.5:LRA=11:print_format=json',
+      '-f',
+      'null',
+      '-',
+    ],
+    options,
+  )
+  const stats = stderr.match(/\{\s*"input_i"[^{}]*\}/g)?.at(-1)
+  if (!stats) return
+  const data = JSON.parse(stats)
+  const lufs = Number(data.input_i)
+  const peak = Number(data.input_tp)
+  if (Number.isFinite(lufs) && Number.isFinite(peak)) return { lufs, peak }
+}
+
 async function make(media: PreviewInput) {
   const { file, kind } = media
   if ((await realpath(file)) !== file) throw new Error('Missing source')
+  if (media.measure)
+    return { peaks: [], poster: false, proxy: false, levels: await levels(file, media.measure) }
   const stills =
     kind === 'video' && media.seconds
       ? await sampleFrames(file, media.seconds, media.coverAt).catch(() => [])

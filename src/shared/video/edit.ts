@@ -25,6 +25,7 @@ import {
 } from './operations'
 import { applyTemplate } from './templates'
 import { applyPreset } from './presets'
+import { addSound, alignToBeats, cutSounds } from './audio'
 import { applyTransition } from './transitions'
 import { isVideoScene } from './scenes'
 import { trimmedDuration } from './timing'
@@ -46,13 +47,22 @@ export function editClip(
   }
   if (start !== undefined && start !== clip.start) next = trimClip(next, clip, 'move', start, 0)
   if (fields.scene && !clip.scene)
-    fields = { asset: undefined, trim: undefined, sourceDuration: undefined, ...fields }
+    fields = {
+      asset: undefined,
+      trim: undefined,
+      sourceDuration: undefined,
+      volumePoints: undefined,
+      volumeOrigin: undefined,
+      gain: undefined,
+      ...fields,
+    }
   if (fields.motion !== undefined && clip.motionWindow)
     fields = { ...fields, motionWindow: undefined }
   if (fields.fadeIn !== undefined && clip.fadeInOffset)
     fields = { ...fields, fadeInOffset: undefined }
   if (fields.fadeOut !== undefined && clip.fadeOutOffset)
     fields = { ...fields, fadeOutOffset: undefined }
+  if (fields.volumePoints?.length === 0) fields = { ...fields, volumeOrigin: undefined }
   if (fields.keyframes?.length === 0) fields = { ...fields, keyframeOrigin: undefined }
   return patch(next, clip.id, fields)
 }
@@ -65,7 +75,7 @@ export function videoChangeProblem(before: VideoProject, after: VideoProject) {
 
 function unsupportedField(p: VideoProject, c: VideoClip, fields: Partial<VideoClip>) {
   const kind = p.assets.find((a) => a.id === c.asset)?.kind
-  const timed = !fields.scene && (kind === 'video' || kind === 'audio')
+  const timed = !fields.scene && (kind === 'video' || kind === 'audio' || !!c.sound)
   const text = isText(c.track)
   const sound = isSound(c.track)
   return Object.keys(fields).find((key) => {
@@ -73,8 +83,10 @@ function unsupportedField(p: VideoProject, c: VideoClip, fields: Partial<VideoCl
       return false
     if (['text', 'size', 'face', 'ink', 'stroke', 'align', 'background'].includes(key)) return !text
     if (key === 'trim') return !timed && !c.scene && !fields.scene
-    if (['sourceDuration', 'muted', 'volume'].includes(key)) return !timed
-    if (key === 'followEnd') return c.track !== 'music'
+    if (['sourceDuration', 'muted', 'volume', 'volumePoints', 'gain'].includes(key)) return !timed
+    if (['followEnd', 'duck', 'recovery', 'bpm', 'beats', 'beatOffset'].includes(key))
+      return c.track !== 'music'
+    if (key === 'loop') return !sound
     if (key === 'prompt' || key === 'narration') return c.track !== 'main'
     if (key === 'fit') return !kind || !!fields.scene || text || sound
     if (key === 'flipX' || key === 'scene') return text || sound
@@ -97,6 +109,11 @@ function insert(p: VideoProject, c: VideoClip) {
 }
 
 function applyOperation(p: VideoProject, op: VideoOperation): VideoProject | string {
+  if (op.op === 'sound') return addSound(p, op)
+  if (op.op === 'soundCuts') {
+    const next = cutSounds(p)
+    return next === p ? 'No new transition cues to add.' : next
+  }
   if (op.op === 'template') {
     const next = applyTemplate(p, op)
     return next === p ? 'Supply changed fields in template.slots or palette.' : next
@@ -120,6 +137,10 @@ function applyOperation(p: VideoProject, op: VideoOperation): VideoProject | str
   if (!clip) return 'The clip does not exist in this version.'
   if (clipLocked(p, clip)) return 'The clip is locked.'
   switch (op.op) {
+    case 'alignBeats': {
+      const next = alignToBeats(p, clip)
+      return next === p ? 'Choose a music clip with a known tempo and movable cuts.' : next
+    }
     case 'keyframe': {
       if (isSound(clip.track)) return 'Keyframes require a visual clip.'
       const keyframes = editPoint(clip, op)

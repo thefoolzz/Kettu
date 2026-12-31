@@ -1,3 +1,52 @@
+.kv-audio-line {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing);
+  min-width: 0;
+  flex: none;
+}
+.kv-audio-item {
+  padding: var(--kv-gap) var(--spacing);
+  --lane-color: var(--video-music);
+}
+.kv-audio-item[data-track='sfx'],
+.kv-row[data-track='sfx'] {
+  --lane-color: var(--ansi-magenta);
+}
+.kv-audio-item[data-track='voice'] {
+  --lane-color: var(--video-voice);
+}
+.kv-audio-line > button[aria-pressed='true'],
+.kv-audio-item[data-playing] .kv-audio-line:first-child > button:first-child {
+  color: var(--video-accent);
+}
+.kv-audio-line > button[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+.kv-audio-wave {
+  display: grid;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  margin-top: var(--spacing);
+  padding: var(--spacing);
+  height: var(--control-height-lg);
+  background: color-mix(in srgb, var(--lane-color) 9%, var(--bg-surface));
+  border-radius: var(--radius-md);
+}
+.kv-audio-wave[data-draggable] {
+  cursor: grab;
+}
+.kv-audio-wave[data-dragging] {
+  cursor: grabbing;
+}
+.kv-audio-wave > svg {
+  pointer-events: none;
+}
+.kv-audio-line > button[data-size='icon-sm'] {
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+}
 .kv-resources .kv-heading {
   flex: none;
   min-width: 0;

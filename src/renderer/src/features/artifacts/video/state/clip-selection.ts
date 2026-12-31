@@ -8,6 +8,7 @@ import {
   type VideoTrack,
 } from '@shared/video'
 import { clamp, end, removeClip, uid } from '@shared/video/operations'
+import { nearestBeat } from '@shared/video/timing'
 import type { Workspace } from '../context'
 
 function includeGroups(doc: VideoProject, selected: VideoClip[]) {
@@ -98,11 +99,21 @@ export function moveClips(
       ...(doc.markers ?? []),
       ...doc.clips.filter((c) => !moves(c)).flatMap((c) => [c.start, end(c)]),
     ].sort((a, b) => a - b)
+    const music = doc.hidden?.includes('music')
+      ? []
+      : doc.clips.filter((c) => c.track === 'music' && c.beats && !moves(c))
     const edges = moving.flatMap((c) => [c.start, end(c)]).sort((a, b) => a - b)
     let index = 0,
       distance = snap
     for (const edge of edges) {
       const at = edge + delta
+      for (const clip of music) {
+        const beat = nearestBeat(clip, doc.fps, at)
+        if (beat !== undefined && Math.abs(beat - at) < distance) {
+          distance = Math.abs(beat - at)
+          shift = beat - edge
+        }
+      }
       while (
         index + 1 < points.length &&
         Math.abs(points[index + 1] - at) <= Math.abs(points[index] - at)
@@ -127,7 +138,8 @@ export function moveClips(
 export function canTransfer(clip: VideoClip, track: VideoTrack) {
   return (
     clip.track !== track &&
-    ((isText(clip.track) && isText(track)) || (isSound(clip.track) && isSound(track)))
+    ((isText(clip.track) && isText(track)) ||
+      (!clip.sound && isSound(clip.track) && isSound(track)))
   )
 }
 export function transfer(doc: VideoProject, clip: VideoClip, track: VideoTrack) {
@@ -136,7 +148,17 @@ export function transfer(doc: VideoProject, clip: VideoClip, track: VideoTrack) 
     ...doc,
     clips: doc.clips.map((c) =>
       c.id === clip.id
-        ? { ...c, track, followEnd: undefined, shot: track === 'music' ? undefined : c.shot }
+        ? {
+            ...c,
+            track,
+            followEnd: undefined,
+            duck: undefined,
+            recovery: undefined,
+            bpm: undefined,
+            beatOffset: undefined,
+            beats: undefined,
+            shot: track === 'music' ? undefined : c.shot,
+          }
         : c,
     ),
   }
@@ -157,13 +179,36 @@ export function originalAudio(doc: VideoProject, clip: VideoClip) {
   )
 }
 export function reattach(doc: VideoProject, audio: VideoClip, original: VideoClip) {
-  const { volume, muted, fadeIn, fadeOut, fadeInOffset, fadeOutOffset } = audio
+  const {
+    volume,
+    volumePoints,
+    volumeOrigin,
+    gain,
+    muted,
+    fadeIn,
+    fadeOut,
+    fadeInOffset,
+    fadeOutOffset,
+  } = audio
   return {
     ...doc,
     clips: doc.clips
       .filter((c) => c.id !== audio.id)
       .map((c) =>
-        c === original ? { ...c, volume, muted, fadeIn, fadeOut, fadeInOffset, fadeOutOffset } : c,
+        c === original
+          ? {
+              ...c,
+              volume,
+              volumePoints,
+              volumeOrigin,
+              gain,
+              muted,
+              fadeIn,
+              fadeOut,
+              fadeInOffset,
+              fadeOutOffset,
+            }
+          : c,
       ),
   }
 }

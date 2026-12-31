@@ -1,4 +1,10 @@
 import { type VideoClip, type VideoProject } from '../video'
+import { findSound, soundFrames } from './audio-catalog'
+
+export function sourceLength(doc: VideoProject, c: VideoClip) {
+  const sound = findSound(c.sound)
+  return sound ? soundFrames(sound, doc.fps) : doc.assets.find((a) => a.id === c.asset)?.frames
+}
 
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 export const end = (c: VideoClip) => c.start + c.duration
@@ -24,6 +30,33 @@ export function shots(p: VideoProject) {
 export const sourceFrames = (clip: VideoClip) => clip.sourceDuration ?? clip.duration
 export const playbackRate = (clip: VideoClip) => sourceFrames(clip) / clip.duration
 
+export function beatGrid(clip: VideoClip, fps: number) {
+  if (!clip.bpm) return
+  const rate = playbackRate(clip)
+  const step = (fps * 60) / clip.bpm / rate
+  const origin = clip.start + ((clip.beatOffset ?? 0) - (clip.trim ?? 0)) / rate
+  return { step, origin }
+}
+
+export function nearestBeat(clip: VideoClip, fps: number, frame: number) {
+  const grid = beatGrid(clip, fps)
+  if (!grid || frame < clip.start || frame > end(clip)) return
+  const { step, origin } = grid
+  const nearest = Math.round(origin + Math.round((frame - origin) / step) * step)
+  if (nearest >= clip.start && nearest <= end(clip)) return nearest
+}
+
+export function beatTargets(doc: VideoProject, at: number, except: VideoClip) {
+  if (doc.hidden?.includes('music')) return []
+  const targets: number[] = []
+  for (const clip of doc.clips) {
+    if (clip.track !== 'music' || !clip.beats || except.id === clip.id) continue
+    const frame = nearestBeat(clip, doc.fps, at)
+    if (frame !== undefined) targets.push(frame)
+  }
+  return targets
+}
+
 /** A trim changes the source interval at the current speed. A retime keeps the interval. */
 export function trimmedDuration(c: VideoClip, duration: number) {
   return c.sourceDuration === undefined
@@ -47,23 +80,27 @@ export function fitSoundtrack(before: VideoProject, after: VideoProject): VideoP
     clips: after.clips.map((c) => {
       if (c.track !== 'music' || c.shot || c.start || !(c.followEnd ?? c.duration === oldEnd))
         return c
-      const frames = before.assets.find((a) => a.id === c.asset)?.frames
+      const frames = sourceLength(before, c)
       if (!frames) return c
-      const duration = Math.min(through, availableDuration(c, frames))
+      const duration = c.loop ? through : Math.min(through, availableDuration(c, frames))
       return duration === c.duration ? c : { ...c, ...trimmedDuration(c, duration) }
     }),
   }
 }
 
-function retimeLayers(p: VideoProject, shot: string, from: number, to: number, delta: number) {
+function retimeLayers(
+  layers: VideoClip[],
+  timed: Set<string>,
+  from: number,
+  to: number,
+  delta: number,
+) {
   const length = to - from
   const scale = (at: number) => {
     if (at <= from) return at
     if (at >= to) return at + delta
     return from + Math.round(((at - from) * (length + delta)) / length)
   }
-  const timed = new Set(p.assets.filter((a) => a.kind !== 'image').map((a) => a.id))
-  const layers = p.clips.filter((c) => c.shot === shot && c.track !== 'main')
   const retimed = new Map<string, VideoClip>()
   // Share rounded boundaries between cues. Reserve one frame for each non-empty interval,
   // including very short cues squeezed against either end of the shot.
@@ -96,6 +133,12 @@ function retimeLayers(p: VideoProject, shot: string, from: number, to: number, d
   }
   for (const c of layers) {
     const start = bounds.get(c.start)!
+    if (c.track === 'sfx') {
+      const duration = Math.min(c.duration, from + length + delta - start)
+      if (start !== c.start || duration !== c.duration)
+        retimed.set(c.id, { ...c, start, ...trimmedDuration(c, duration) })
+      continue
+    }
     const finish = bounds.get(end(c))!
     // Refuse a cut too short to retain all cues, instead of leaking them into the next shot.
     const duration = end(c) <= to && finish > to + delta ? 0 : finish - start
@@ -110,6 +153,42 @@ function retimeLayers(p: VideoProject, shot: string, from: number, to: number, d
   return retimed
 }
 
+/** Adjust shot boundaries in a single pass, leaving gaps and unrelated shots in place. */
+export function retimeBoundaries(
+  doc: VideoProject,
+  cuts: Map<string, { start?: number; end?: number }>,
+) {
+  if (!cuts.size) return doc
+  const timed = new Set(doc.assets.filter((a) => a.kind !== 'image').map((a) => a.id))
+  const layers = new Map<string, VideoClip[]>()
+  for (const c of doc.clips) {
+    if (!c.shot || c.track === 'main') continue
+    const group = layers.get(c.shot) ?? []
+    group.push(c)
+    layers.set(c.shot, group)
+  }
+  const edits = new Map<string, VideoClip>()
+  for (const c of mainClips(doc)) {
+    const boundary = cuts.get(c.id)
+    if (!boundary) continue
+    const start = boundary.start ?? c.start
+    const finish = boundary.end ?? end(c)
+    const duration = finish - start
+    if (start === c.start && duration === c.duration) continue
+    const next = { ...c, start, duration }
+    if (c.asset && timed.has(c.asset))
+      next.sourceDuration = sourceFrames(c) === duration ? undefined : sourceFrames(c)
+    edits.set(c.id, next)
+    const linked = layers.get(c.shot!) ?? []
+    const retimed = retimeLayers(linked, timed, c.start, end(c), duration - c.duration)
+    for (const item of linked) {
+      const layer = retimed.get(item.id) ?? item
+      edits.set(item.id, { ...layer, start: layer.start + start - c.start })
+    }
+  }
+  return { ...doc, clips: doc.clips.map((c) => edits.get(c.id) ?? c) }
+}
+
 /** A ripple cut changes one main piece, refits its shot and shifts all later shots together. */
 export function resizeShot(p: VideoProject, c: VideoClip, duration: number): VideoProject {
   if (duration === c.duration || c.track !== 'main') return p
@@ -118,7 +197,16 @@ export function resizeShot(p: VideoProject, c: VideoClip, duration: number): Vid
   const group = groups.find((s) => s.first.shot === c.shot)!
   const later = new Set(groups.filter((s) => s.start >= end(c)).map((s) => s.first.shot))
   const removeShot = duration === 0 && group.pieces === 1
-  const linked = removeShot ? null : retimeLayers(p, c.shot!, group.start, group.end, delta)
+  const timed = new Set(p.assets.filter((a) => a.kind !== 'image').map((a) => a.id))
+  const linked = removeShot
+    ? null
+    : retimeLayers(
+        p.clips.filter((n) => n.shot === c.shot && n.track !== 'main'),
+        timed,
+        group.start,
+        group.end,
+        delta,
+      )
   const clips: VideoClip[] = []
   for (const n of p.clips) {
     if (n.shot === c.shot) {

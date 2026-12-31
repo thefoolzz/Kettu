@@ -40,7 +40,7 @@ export interface ClipReference extends VideoTarget {
   template?: TemplateStamp
 }
 export type TemplateAction =
-  | Extract<VideoOperation, { op: 'transition' }>
+  | Extract<VideoOperation, { op: 'transition' | 'sound' }>
   | TemplateOperation
   | { op: 'preset'; preset: StyleId; clip?: string }
 export interface TemplateReference extends VideoTarget {
@@ -144,7 +144,9 @@ export function splitVideoReference(text: string): { text: string; ref: VideoRef
       if (
         !VIDEO_RATIOS.includes(ratio) ||
         (prefix === templateMarker && operation?.op !== 'template' && operation?.op !== 'preset') ||
-        (prefix === resourceMarker && operation?.op !== 'transition') ||
+        (prefix === resourceMarker &&
+          operation?.op !== 'transition' &&
+          operation?.op !== 'sound') ||
         (prefix === styleMarker && operation.op !== 'preset') ||
         !isVideoEdit({ id, version, operations: [operation] }) ||
         (operation.op === 'preset' &&

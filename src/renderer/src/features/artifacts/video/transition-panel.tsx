@@ -149,7 +149,10 @@ export function TransitionPanel({ close, timeline }: { close: () => void; timeli
           onChange={choose}
         />
         <span className="flex-1 truncate text-right text-small text-secondary">
-          {target && t('cutTarget', { n: main.indexOf(target) + 1 })}
+          {target &&
+            t('cutTarget', {
+              n: new Set(main.slice(0, main.indexOf(target) + 1).map((c) => c.shot)).size,
+            })}
         </span>
       </div>
       {!allowed && <p className="kv-info">{target ? t('locked') : t('cutHint')}</p>}

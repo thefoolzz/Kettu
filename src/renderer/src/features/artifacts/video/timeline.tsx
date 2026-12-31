@@ -25,6 +25,7 @@ import {
   Film01Icon,
   Mic01Icon,
   MusicNote01Icon,
+  AudioWave01Icon,
   LayerIcon,
   VolumeOffIcon,
   VolumeHighIcon,
@@ -46,7 +47,7 @@ import { Tool } from './controls'
 import { useWorkspace } from './context'
 import { SceneArtwork } from './scene-artwork'
 import { movePoint, pointBounds } from '@shared/video/animation'
-import { mainClips, sourceFrames } from '@shared/video/timing'
+import { beatTargets, mainClips, sourceFrames, sourceLength } from '@shared/video/timing'
 import { scenePosterFrame } from '@shared/video/scenes'
 import { transitionWindow } from '@shared/video/transitions'
 import { videoChangeProblem } from '@shared/video/edit'
@@ -54,6 +55,7 @@ import { clamp, end, moveShot, patch, shots, trimClip } from '@shared/video/oper
 import { useFrame, type Transport, type createTimelineView } from './state/transport'
 import { useTimelineDrop } from './use-timeline-drop'
 import { Waveform } from './waveform'
+import { clipPeaks } from './audio-wave'
 
 const icons = {
   main: Film01Icon,
@@ -62,19 +64,21 @@ const icons = {
   subtitle: SubtitleIcon,
   voice: Mic01Icon,
   music: MusicNote01Icon,
+  sfx: AudioWave01Icon,
 }
-const tracks: VideoTrack[] = ['title', 'overlay', 'main', 'subtitle', 'voice', 'music']
-const units = { title: 1, overlay: 1.35, main: 2, subtitle: 1, voice: 1.35, music: 1.15 }
+const tracks: VideoTrack[] = ['title', 'overlay', 'main', 'subtitle', 'voice', 'sfx', 'music']
+const units = { title: 1, overlay: 1.35, main: 2, subtitle: 1, voice: 1.35, sfx: 1.15, music: 1.35 }
 
 /** The lane of a clip is independent of the visible range, so horizontal scrolling never moves it. */
 function arrangeLanes(
   clips: readonly VideoClip[],
   showEmpty: boolean,
+  dropTracks: VideoTrack[],
   heights: Partial<Record<VideoTrack, number>>,
 ) {
   return tracks.flatMap((track) => {
     const group = clips.filter((clip) => clip.track === track).sort((a, b) => a.start - b.start)
-    if (!showEmpty && track !== 'main' && !group.length) return []
+    if (!showEmpty && track !== 'main' && !group.length && !dropTracks.includes(track)) return []
     const ends: number[] = []
     const lanes = new Map<string, number>()
     for (const clip of group) {
@@ -350,7 +354,7 @@ export function Timeline({
   }, [measured, settings])
   const scale = (Math.max(1, view.width - 16) / (videoLength(committed) || doc.fps * 8)) * zoom
   const width = Math.max(view.width - 1, length * scale + 12)
-  const { guide, draggingMedia } = useTimelineDrop(scroll, scale)
+  const { guide, draggingMedia, dropTracks } = useTimelineDrop(scroll, scale)
   const minStep = 68 / scale
   const step =
     [1, 2, 5, 10, Math.floor(doc.fps / 2)].find(
@@ -368,8 +372,8 @@ export function Timeline({
     [scenes],
   )
   const rows = useMemo(
-    () => arrangeLanes(committed.clips, draggingMedia || allTracks, heights),
-    [committed.clips, draggingMedia, allTracks, heights],
+    () => arrangeLanes(committed.clips, allTracks, dropTracks, heights),
+    [committed.clips, dropTracks, allTracks, heights],
   )
   const visible = useMemo(
     () =>
@@ -536,6 +540,7 @@ export function Timeline({
                 (n) =>
                   n === cursor ||
                   doc.markers?.includes(n) ||
+                  beatTargets(doc, n, clip).includes(n) ||
                   doc.clips.some((c) => c.id !== clip.id && (n === c.start || n === end(c))),
               )
             : undefined,
@@ -673,7 +678,10 @@ export function Timeline({
                   .filter((clip) => clip.track === track)
                   .map((clip) => {
                     const asset = assets.get(clip.asset ?? '')
+                    const waveform = isSound(track) ? clipPeaks(clip, peaks) : undefined
+                    const frames = waveform ? sourceLength(doc, clip) : undefined
                     const label =
+                      (clip.sound && t(`sounds.${clip.sound}`)) ||
                       clip.scene?.title ||
                       clip.text ||
                       asset?.name ||
@@ -747,12 +755,11 @@ export function Timeline({
                               start={start}
                               finish={finish}
                             />
-                          ) : asset?.frames &&
-                            peaks[asset.id] &&
-                            (track === 'music' || track === 'voice') ? (
+                          ) : frames && waveform ? (
                             <Waveform
-                              data={peaks[asset.id]}
-                              frames={asset.frames}
+                              data={waveform}
+                              fps={doc.fps}
+                              frames={frames}
                               clip={clip}
                               width={clip.duration * scale}
                             />

@@ -1,3 +1,4 @@
+import { AudioControls } from './audio-controls'
 import { Keyframes, TransitionFields } from './animation-controls'
 import { canRecordPoint, recordTransform, transformAt } from '@shared/video/animation'
 import { useMemo } from 'react'
@@ -34,7 +35,7 @@ import { Textarea } from '@renderer/components/ui/textarea'
 import { GlideList } from '@renderer/components/glide-list'
 import { SegmentedControl } from '@renderer/components/segmented-control'
 import { Choice, Field, NumberField, Tool } from './controls'
-import { availableDuration, sourceFrames } from '@shared/video/timing'
+import { sourceLength, availableDuration, sourceFrames } from '@shared/video/timing'
 import { shots, uid } from '@shared/video/operations'
 import { scenePosterFrame } from '@shared/video/scenes'
 import { findTemplate, templateName } from '@shared/video/template-catalog'
@@ -169,7 +170,8 @@ export function Inspector({
   if (main) tabs.push({ value: 'script', label: t('scriptTab') })
   const groups = shots(doc)
   const row = groups.find((s) => s.first.shot === c.shot)
-  const maxLength = asset?.frames ? availableDuration(c, asset.frames) : doc.fps * 86400 - c.start
+  const frames = sourceLength(doc, c)
+  const maxLength = frames && !c.loop ? availableDuration(c, frames) : doc.fps * 86400 - c.start
   const number = (
     key:
       | 'x'
@@ -252,7 +254,11 @@ export function Inspector({
               )}
               <div>
                 <b className="truncate" title={asset?.name}>
-                  {c.scene ? t(c.scene.kind) : (asset?.name ?? t('missingShot'))}
+                  {c.sound
+                    ? t(`sounds.${c.sound}`)
+                    : c.scene
+                      ? t(c.scene.kind)
+                      : (asset?.name ?? t('missingShot'))}
                 </b>
                 <span className="truncate tabular-nums">
                   {t(`tracks.${c.track}`)} · {(c.duration / doc.fps).toFixed(2)}s
@@ -291,11 +297,11 @@ export function Inspector({
                   change={(trim) => change({ trim })}
                 />
               )}
-              {asset?.frames && (
+              {frames && (
                 <NumberField
                   label={t('trim')}
-                  value={c.trim ?? 0}
-                  max={asset.frames - sourceFrames(c)}
+                  value={(c.trim ?? 0) % frames}
+                  max={c.loop ? frames - 1 : frames - sourceFrames(c)}
                   change={(trim) => change({ trim })}
                 />
               )}
@@ -533,6 +539,7 @@ export function Inspector({
               {number('fadeOut', 0, 0, Math.min(c.duration, 3600))}
             </section>
           )}
+          {tab === 'content' && sound && <AudioControls key={original.id} clip={original} />}
         </fieldset>
         {tab === 'content' && !sound && (
           <Button

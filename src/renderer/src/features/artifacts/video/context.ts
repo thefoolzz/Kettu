@@ -16,6 +16,7 @@ export interface Workspace {
   apply: (doc: VideoProject, select?: string, group?: string) => boolean
   select: (clip?: VideoClip, keepFrame?: boolean) => void
   change: (fields: Partial<VideoClip>, group?: string) => void
+  normalize?: (clip: VideoClip) => Promise<void>
   importMedia: () => void
   media: () => void
   reference: (frame?: number, clip?: VideoClip) => void
@@ -29,7 +30,7 @@ export interface Workspace {
   generate: (clip: VideoClip, kind: 'image' | 'voice') => void
   placeAsset: (
     a: VideoAsset,
-    track: 'main' | 'overlay' | 'music' | 'voice' | 'replace',
+    track: 'main' | 'overlay' | 'music' | 'voice' | 'sfx' | 'replace',
     frame?: number,
   ) => void
 }

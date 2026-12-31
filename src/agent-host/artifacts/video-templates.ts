@@ -12,6 +12,7 @@ import {
   type VideoTemplate,
 } from '@shared/video/template-catalog'
 import { STYLE_GROUPS } from '@shared/video/presets'
+import { SOUNDS } from '@shared/video/audio-catalog'
 import { video as en } from '@shared/locales/en/artifacts.json'
 import { video as zh } from '@shared/locales/zh-CN/artifacts.json'
 import {
@@ -94,11 +95,11 @@ export const VIDEO_TEMPLATE_TOOLS: Tool[] = [
     name: 'list_video_templates',
     title: 'List video templates',
     description:
-      'Search editable films, scenes and transition effects in English or Chinese. Set kind for the resource catalog.',
+      'Search films, scenes, transitions, music and sound effects. Set kind for the resource catalog.',
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['scene', 'film', 'transition'] },
+        kind: { type: 'string', enum: ['scene', 'film', 'transition', 'music', 'sfx'] },
         query: { type: 'string', maxLength: 80 },
         locale,
       },
@@ -151,11 +152,37 @@ export function videoTemplates(
   if (name === 'list_video_templates') {
     const { kind, query = '' } = args
     if (
-      (kind !== undefined && kind !== 'film' && kind !== 'scene' && kind !== 'transition') ||
+      (kind !== undefined &&
+        kind !== 'film' &&
+        kind !== 'scene' &&
+        kind !== 'transition' &&
+        kind !== 'music' &&
+        kind !== 'sfx') ||
       typeof query !== 'string' ||
       query.length > 80
     )
       throw invalid('Choose a supported resource kind and up to 80 search characters.')
+    if (kind === 'music' || kind === 'sfx') {
+      const labels = language === 'zh-CN' ? zh : en
+      const sounds = SOUNDS.filter(
+        ({ id, genre, track }) =>
+          track === kind &&
+          [
+            id,
+            genre,
+            en.sounds[id],
+            zh.sounds[id],
+            en.soundGroups[genre],
+            zh.soundGroups[genre],
+          ].some((label) => label.toLowerCase().includes(query.trim().toLowerCase())),
+      ).map((s) => ({ ...s, name: labels.sounds[s.id] }))
+      const data = {
+        sounds,
+        usage:
+          'Use op sound with sound id, optional frame, newId and volume. To replace, specify clip instead of frame and newId. Music loops to the cut. Use op soundCuts for editable transition cues.',
+      }
+      return result(JSON.stringify(data), data)
+    }
     if (kind === 'transition') {
       const labels = language === 'zh-CN' ? zh : en
       const transitions = Object.entries(TRANSITION_GROUPS).flatMap(([key, ids]) => {

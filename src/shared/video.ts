@@ -1,4 +1,5 @@
 import { templateInput, type TemplateOperation, type TemplateStamp } from './video/template-input'
+import { findSound, soundFrames, type SoundId } from './video/audio-catalog'
 import { artifactPathProblem } from './artifact-files'
 import { ARTIFACT_ID } from './artifacts'
 import { isScenePatch, isVideoScene, type ScenePatch, type VideoScene } from './video/scenes'
@@ -13,7 +14,7 @@ import {
 
 export const VIDEO_FPS = [24, 25, 30, 60] as const
 export const VIDEO_RATIOS = ['16:9', '9:16', '1:1', '3:4'] as const
-export const TRACKS = ['main', 'overlay', 'title', 'subtitle', 'voice', 'music'] as const
+export const TRACKS = ['main', 'overlay', 'title', 'subtitle', 'voice', 'sfx', 'music'] as const
 export const VIDEO_MOTIONS = ['none', 'push', 'pull', 'pan', 'rise', 'fade'] as const
 export const VIDEO_FACES = ['sans', 'serif', 'mono'] as const
 // Colors in rendered media are project constants, independent of the editor theme.
@@ -60,6 +61,16 @@ export interface VideoClip extends Partial<TransitionFields> {
   /** Source frames consumed during duration. Absent means native speed. */
   sourceDuration?: number
   followEnd?: boolean
+  sound?: SoundId
+  loop?: boolean
+  duck?: number
+  recovery?: number
+  gain?: number
+  volumeOrigin?: number
+  volumePoints?: { frame: number; volume: number }[]
+  bpm?: number
+  beatOffset?: number
+  beats?: boolean
   scene?: VideoScene
   template?: TemplateStamp
   keyframes?: VideoPoint[]
@@ -122,7 +133,7 @@ export function videoLength(project: VideoProject): number {
   return project.clips.reduce((n, c) => Math.max(n, c.start + c.duration), 0)
 }
 export function isSound(track: VideoTrack): boolean {
-  return track === 'music' || track === 'voice'
+  return track === 'music' || track === 'voice' || track === 'sfx'
 }
 export function isText(track: VideoTrack): boolean {
   return track === 'title' || track === 'subtitle'
@@ -166,6 +177,11 @@ const ranges = {
   fadeIn: [0, 3600],
   fadeOut: [0, 3600],
   volume: [0, 100],
+  gain: [-24, 12],
+  duck: [0, 100],
+  recovery: [1, 600],
+  bpm: [30, 300],
+  beatOffset: [0, 5184000],
   size: [8, 300],
   stroke: [0, 16],
   trim: [0, 5184000],
@@ -191,6 +207,21 @@ function validPointFields(point: Record<string, unknown>) {
 }
 
 export function validVideoField(key: string, v: unknown): boolean {
+  if (key === 'volumePoints') {
+    if (!Array.isArray(v) || v.length > MAX_KEYFRAMES) return false
+    let last = -5184001
+    for (const point of v) {
+      if (
+        !record(point) ||
+        !only(point, ['frame', 'volume']) ||
+        !int(point.frame, last + 1, 5184000) ||
+        !int(point.volume, 0, 100)
+      )
+        return false
+      last = point.frame
+    }
+    return true
+  }
   if (key === 'keyframes') {
     if (!Array.isArray(v) || v.length > MAX_KEYFRAMES) return false
     let last = -5184001
@@ -213,7 +244,8 @@ export function validVideoField(key: string, v: unknown): boolean {
     return int(v, min, max)
   }
   if (Object.hasOwn(options, key)) return typeof v === 'string' && options[key].includes(v)
-  if (['muted', 'background', 'flipX', 'followEnd'].includes(key)) return typeof v === 'boolean'
+  if (['muted', 'background', 'flipX', 'followEnd', 'loop', 'beats'].includes(key))
+    return typeof v === 'boolean'
   return ['text', 'prompt', 'narration'].includes(key) && typeof v === 'string' && v.length <= 4000
 }
 export interface ShotDraft {
@@ -230,6 +262,9 @@ export type VideoOperation =
   | TemplateOperation
   | { op: 'preset'; preset: string; clip?: string }
   | { op: 'transition'; clip?: string; set: TransitionFields }
+  | { op: 'sound'; sound: SoundId; frame?: number; clip?: string; newId?: string; volume?: number }
+  | { op: 'soundCuts' }
+  | { op: 'alignBeats'; clip: string }
   | KeyframeOperation
   | { op: 'scene'; clip: string; set: ScenePatch }
   | { op: 'set'; clip: string; set: Partial<VideoClip> }
@@ -255,6 +290,18 @@ function validSet(value: unknown) {
 }
 function validOperation(value: unknown): value is VideoOperation {
   if (!record(value)) return false
+  if (value.op === 'sound')
+    return (
+      only(value, ['op', 'sound', 'frame', 'newId', 'volume', 'clip']) &&
+      !!findSound(value.sound) &&
+      (value.clip === undefined ||
+        (validId(value.clip) && value.frame === undefined && value.newId === undefined)) &&
+      (value.newId === undefined || validId(value.newId)) &&
+      (value.frame === undefined || int(value.frame, 0, 5184000)) &&
+      (value.volume === undefined || int(value.volume, 0, 100))
+    )
+  if (value.op === 'soundCuts') return only(value, ['op'])
+  if (value.op === 'alignBeats') return only(value, ['op', 'clip']) && validId(value.clip)
   if (value.op === 'transition')
     return (
       only(value, ['op', 'clip', 'set']) &&
@@ -409,8 +456,10 @@ export function isTemplateStamp(value: unknown): value is TemplateStamp {
 }
 // Timing retained by cuts is stored in the document and derived by editing operations.
 function validStoredField(key: string, value: unknown, track: VideoTrack) {
+  if (key === 'sound') return findSound(value)?.track === track
   if (key === 'group') return validId(value)
   if (key === 'template') return !isSound(track) && isTemplateStamp(value)
+  if (key === 'volumeOrigin') return int(value, -5184000, 5184000)
   if (key === 'keyframeOrigin') return !isSound(track) && int(value, -5184000, 5184000)
   if (key === 'motionWindow')
     return (
@@ -501,8 +550,27 @@ export function videoProblem(input: unknown): string | null {
     if (c.keyframes !== undefined && isSound(track)) return 'Keyframes require a visual clip.'
     if (track !== 'main' && TRANSITION_KEYS.some((key) => c[key] !== undefined))
       return 'Transitions require a main clip.'
-    if (c.followEnd !== undefined && track !== 'music')
-      return 'Only music can follow the video end.'
+    if (
+      track !== 'music' &&
+      ['followEnd', 'duck', 'recovery', 'beats', 'bpm', 'beatOffset'].some(
+        (k) => c[k] !== undefined,
+      )
+    )
+      return 'Only music supports beat, ducking and follow-end settings.'
+    const sound = findSound(c.sound)
+    const soundLength = sound ? soundFrames(sound, Number(input.fps)) : undefined
+    if (
+      c.sound !== undefined &&
+      (!sound || sound.track !== track || c.asset !== undefined || c.sourceDuration !== undefined)
+    )
+      return 'Use a built-in sound on its matching track without another source.'
+    if (c.loop !== undefined && !isSound(track)) return 'Only audio clips can loop.'
+    if (
+      (c.volumePoints !== undefined || c.gain !== undefined || c.volumeOrigin !== undefined) &&
+      !isSound(track) &&
+      asset?.kind !== 'video'
+    )
+      return 'Volume automation needs audio.'
     if (c.scene !== undefined && (asset || isText(track) || isSound(track)))
       return 'A scene needs a main or overlay clip without a media asset.'
     if (c.flipX === true && (isText(track) || isSound(track)))
@@ -510,7 +578,7 @@ export function videoProblem(input: unknown): string | null {
     if (
       (c.asset !== undefined && !asset) ||
       (isText(track) && asset) ||
-      (isSound(track) && (!asset || asset.kind === 'image')) ||
+      (isSound(track) && !sound && (!asset || asset.kind === 'image')) ||
       (!isSound(track) && asset?.kind === 'audio')
     )
       return 'Media does not match the track.'
@@ -531,7 +599,8 @@ export function videoProblem(input: unknown): string | null {
         sourceDuration > c.duration * 4)
     )
       return 'Source duration requires audio or video at a speed between 0.25x and 4x.'
-    if (asset?.frames !== undefined && Number(c.trim ?? 0) + sourceDuration > asset.frames)
+    const frames = soundLength ?? asset?.frames
+    if (frames !== undefined && !c.loop && Number(c.trim ?? 0) + sourceDuration > frames)
       return 'Clip extends beyond its source.'
   }
   if (input.clips.some((c) => c.shot && !shots.has(c.shot)))

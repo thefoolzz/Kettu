@@ -298,9 +298,7 @@ export function TemplateStage({
               compositionHeight={size.height}
               durationInFrames={videoLength(project)}
               fps={fps}
-              numberOfSharedAudioTags={
-                project.assets.some((a) => a.kind !== 'image') ? undefined : 0
-              }
+              numberOfSharedAudioTags={0}
               inFrame={start}
               outFrame={preview.end - 1}
               initialFrame={Math.min(frame(), preview.end - 1)}

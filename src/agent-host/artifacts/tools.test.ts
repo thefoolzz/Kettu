@@ -114,6 +114,70 @@ describe('the artifact tools', () => {
     expect((await call('list_video_templates', { locale: 'missing' })).error).toBeTruthy()
   })
 
+  it('keeps music automation and the original end through a beat edit and split', async () => {
+    const turn = {}
+    tools = new ArtifactTools({ store, sessionTitle: () => 'Session', runningTurn: () => turn })
+    for (const [kind, field, count] of [
+      ['music', 'sounds', 30],
+      ['sfx', 'sounds', 60],
+      ['transition', 'transitions', 32],
+    ] as const) {
+      const catalog = await call('list_video_templates', { kind, locale: 'zh-CN' })
+      expect(catalog.value[field]).toHaveLength(count)
+    }
+    const created = await call('create_artifact_from_type', {
+      type: 'video',
+      title: 'Music bed',
+      video_template: { id: 'launch', slots: [{ seconds: 4.1 }] },
+    })
+    const id = created.value.id as string
+    const edit = (base_version: number, ...operations: unknown[]) =>
+      call('update_artifact', { id, base_version, video: { operations } })
+    const bed = { op: 'sound', sound: 'glass-relay', newId: 'bed', volume: 70 }
+    const points = [{ frame: 120, volume: 10 }]
+    const levels = { op: 'set', clip: 'bed', set: { volumePoints: points, beats: true, duck: 15 } }
+    for (const invalid of [
+      { ...bed, sound: '../audio' },
+      { ...bed, clip: 'bed', frame: 30 },
+      { ...levels, set: { gain: 30 } },
+      { ...levels, set: { volumePoints: [{ frame: 1, volume: 101 }] } },
+      { ...levels, set: { volumeOrigin: 90 } },
+    ]) {
+      expect((await edit(1, bed, invalid)).error).toBeTruthy()
+    }
+    expect((await store.get(id)).artifact.head).toBe(1)
+    const score = await edit(
+      1,
+      { op: 'transition', set: { transition: 'whip', transitionFrames: 9 } },
+      bed,
+      levels,
+      { op: 'alignBeats', clip: 'bed' },
+      { op: 'soundCuts' },
+      { op: 'split', clip: 'bed', frame: 60, newId: 'tail' },
+    )
+    expect(score.error).toBeNull()
+    expect(score.value).toMatchObject({ version: 2, duration: 423 })
+    expect(score.value.reviewFrames).toContain(124)
+    const head = await store.get(id)
+    const file = head.files.find((f) => f.path === 'video.json')!
+    const saved = parseVideo((await store.bytes(head, file)).toString())
+    const music = saved.clips.filter((c) => c.track === 'music')
+    expect(music).toMatchObject([
+      { id: 'bed', duration: 60, followEnd: false },
+      {
+        id: 'tail',
+        start: 60,
+        trim: 60,
+        volumeOrigin: -60,
+        volumePoints: [{ frame: 60, volume: 10 }],
+      },
+    ])
+    expect(saved.clips.filter((c) => c.track === 'sfx').map((c) => c.start)).toEqual([
+      120, 210, 330,
+    ])
+    expect((await edit(1, bed)).error?.code).toBe('conflict')
+  })
+
   it('scopes edits to one template instance, validates partial fields and saves one version', async () => {
     const turn = {}
     tools = new ArtifactTools({ store, sessionTitle: () => 'Session', runningTurn: () => turn })

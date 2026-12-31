@@ -43,6 +43,7 @@ import { Inspector, type InspectorTab } from './inspector'
 import { ShotList } from './shot-list'
 import { ShotGallery } from './shot-gallery'
 import { Preview } from './player'
+import { AudioPanel } from './audio-panel'
 import { TransitionPanel } from './transition-panel'
 import { TemplatePanel } from './template-panel'
 import { MediaPanel } from './media'
@@ -359,6 +360,23 @@ function Studio({
       if (picked)
         apply(editClip(doc, picked, fields), undefined, group ? picked.id + ':' + group : undefined)
     },
+    normalize: local
+      ? async (clip) => {
+          if (!(await history.save()) || history.read()?.doc !== doc) {
+            warn(t('changed'))
+            return
+          }
+          const result = await local.levels(id, history.read()!.version, clip.id)
+          if (!result) throw new Error()
+          const target = clip.track === 'voice' ? -16 : clip.track === 'music' ? -18 : -21
+          const gain = Math.max(
+            -24,
+            Math.min(12, Math.round(target - result.lufs), Math.floor(-1 - result.peak)),
+          )
+          if (gain !== (clip.gain ?? 0) && !apply(editClip(doc, clip, { gain }))) return
+          toast(t('audioLevelResult', { level: (result.lufs + gain).toFixed(1) }))
+        }
+      : undefined,
     importMedia: () => {
       if (local) void importMedia(() => local.pick(id), !media || empty)
     },
@@ -548,6 +566,9 @@ function Studio({
                   if (room !== 'wide' || storyboard) showMedia(false)
                 }}
               />
+            )}
+            {inStudio && library === 'audio' && (
+              <AudioPanel timeline={timeline} close={() => showMedia(false)} />
             )}
             {inStudio && library === 'transitions' && (
               <TransitionPanel timeline={timeline} close={() => showMedia(false)} />

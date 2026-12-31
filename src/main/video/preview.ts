@@ -7,13 +7,26 @@ export type PreviewInput = Pick<ResolvedMedia, 'file' | 'kind' | 'mime' | 'size'
   managed: boolean
   seconds?: number
   coverAt?: number
+  measure?: { start: number; duration: number }
 }
-type Preview = { peaks: number[]; poster: boolean; proxy: boolean; stills?: string[] }
+type Preview = {
+  levels?: { lufs: number; peak: number }
+  peaks: number[]
+  poster: boolean
+  proxy: boolean
+  stills?: string[]
+}
 const pending = new Map<string, Promise<Preview | null>>()
 let tail: Promise<unknown> = Promise.resolve()
 
 export function analyze(media: PreviewInput) {
-  const key = JSON.stringify([media.file, media.managed, media.seconds, media.coverAt])
+  const key = JSON.stringify([
+    media.file,
+    media.managed,
+    media.seconds,
+    media.coverAt,
+    media.measure,
+  ])
   const running = pending.get(key)
   if (running) return running
   const result = tail

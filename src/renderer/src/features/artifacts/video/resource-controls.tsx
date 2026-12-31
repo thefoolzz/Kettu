@@ -23,6 +23,7 @@ export function ResourceHeader({
   search,
   filter,
   pick,
+  showFilter = true,
 }: {
   title: string
   close: () => void
@@ -30,6 +31,7 @@ export function ResourceHeader({
   search: (s: string) => void
   filter: ResourceFilter
   pick: (value: ResourceFilter) => void
+  showFilter?: boolean
 }) {
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
   const names = {
@@ -41,13 +43,15 @@ export function ResourceHeader({
     <>
       <div className="kv-heading">
         <b className="flex-1 truncate">{title}</b>
-        <Choice
-          label={title}
-          value={filter}
-          items={['all', 'favorites', 'recent']}
-          display={(v) => names[v]}
-          onChange={pick}
-        />
+        {showFilter && (
+          <Choice
+            label={title}
+            value={filter}
+            items={['all', 'favorites', 'recent']}
+            display={(v) => names[v]}
+            onChange={pick}
+          />
+        )}
         <Tool icon={Cancel01Icon} label={t('close')} action={close} />
       </div>
       <Input

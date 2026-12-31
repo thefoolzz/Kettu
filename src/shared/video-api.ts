@@ -32,6 +32,11 @@ export interface VideoInvokes {
   'video:poster': { args: [id: string, key: string]; result: string | null }
   'video:pick': { args: [id: string]; result: VideoSource[] }
   'video:library': { args: [id: string]; result: LibraryItem[] }
+  'video:levels': {
+    args: [id: string, version: number, clip: string]
+    result: { lufs: number; peak: number } | null
+  }
+  'video:sound': { args: [sound: string]; result: string }
   'video:reuse': { args: [id: string, key: string]; result: VideoSource }
   'video:sources': { args: [id: string, version: number]; result: Record<string, string> }
   'video:render': {

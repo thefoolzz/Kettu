@@ -124,8 +124,13 @@ export function motionWindow(clip: VideoClip, offset: number) {
 
 // Preserve the original interpolation segment even when its endpoints fall outside the cut.
 export function offsetPoints(c: VideoClip, offset: number) {
-  if (!c.keyframes?.length) return {}
+  const volumePoints = c.volumePoints?.map((p) => ({ ...p, frame: p.frame - offset }))
+  const audio = volumePoints?.length
+    ? { volumePoints, volumeOrigin: (c.volumeOrigin ?? 0) - offset }
+    : {}
+  if (!c.keyframes?.length) return audio
   return {
+    ...audio,
     keyframeOrigin: (c.keyframeOrigin ?? 0) - offset,
     keyframes: c.keyframes.map((p) => ({ ...p, frame: p.frame - offset })),
   }

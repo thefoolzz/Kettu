@@ -19,6 +19,59 @@ const image = { id: 'lake', kind: 'image' as const, name: 'lake.png', path: 'ima
 const video: VideoProject = { ...emptyVideo(), assets: [image], clips: [main] }
 
 describe('video artifact guards', () => {
+  it('limits built-in audio to catalog ids and bounds music automation', () => {
+    const music = {
+      id: 'bed',
+      track: 'music',
+      start: 0,
+      duration: 600,
+      sound: 'glass-relay',
+      loop: true,
+      duck: 25,
+      recovery: 14,
+      gain: 3,
+      volumeOrigin: -60,
+      volumePoints: [
+        { frame: 0, volume: 65 },
+        { frame: 30, volume: 40 },
+      ],
+    }
+    const read = (fields: unknown) =>
+      parseVideo(JSON.stringify({ ...video, clips: [main, { ...music, ...(fields as object) }] }))
+    expect(read({}).clips[1]).toMatchObject(music)
+    expect(
+      read({
+        track: 'sfx',
+        sound: 'pop',
+        duration: 8,
+        loop: false,
+        duck: undefined,
+        recovery: undefined,
+      }).clips[1].sound,
+    ).toBe('pop')
+    for (const fields of [
+      { sound: '../../file' },
+      { sound: 'pop' },
+      { track: 'main' },
+      { loop: false },
+      { duck: 105 },
+      { gain: -100 },
+      { gain: 24 },
+      { volumeOrigin: -5184001 },
+      { recovery: -1 },
+      { asset: 'lake' },
+      { volumePoints: [{ frame: 0, volume: 120 }] },
+      { volumePoints: [{ frame: 0, volume: 20, script: 1 }] },
+      {
+        volumePoints: [
+          { frame: 2, volume: 40 },
+          { frame: 1, volume: 0 },
+        ],
+      },
+    ])
+      expect(() => read(fields)).toThrow()
+  })
+
   it('accepts ordered timeline markers and opaque clip groups only', () => {
     const read = (markers: unknown, group: unknown) =>
       parseVideo(JSON.stringify({ ...video, markers, clips: [{ ...main, group }] }))

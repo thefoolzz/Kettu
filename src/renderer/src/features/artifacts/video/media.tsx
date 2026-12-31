@@ -139,18 +139,20 @@ function MediaActions({
           {t('insertAt')}
         </Button>
       )}
-      {(audio ? (['voice', 'music'] as const) : (['main', 'overlay'] as const)).map((track) => (
-        <Button
-          size="xs"
-          key={track}
-          variant="outline"
-          disabled={!src || doc.locked.includes(track)}
-          onClick={() => placeAsset(asset, track)}
-        >
-          <HugeiconsIcon icon={Add01Icon} strokeWidth={1.9} size={12} />
-          {t(`tracks.${track}`)}
-        </Button>
-      ))}
+      {(audio ? (['voice', 'sfx', 'music'] as const) : (['main', 'overlay'] as const)).map(
+        (track) => (
+          <Button
+            size="xs"
+            key={track}
+            variant="outline"
+            disabled={!src || doc.locked.includes(track)}
+            onClick={() => placeAsset(asset, track)}
+          >
+            <HugeiconsIcon icon={Add01Icon} strokeWidth={1.9} size={12} />
+            {t(`tracks.${track}`)}
+          </Button>
+        ),
+      )}
     </div>
   )
 }

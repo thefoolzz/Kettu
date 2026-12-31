@@ -15,6 +15,7 @@ import { motionWindow, offsetPoints } from './animation'
 import { sceneEntrance } from './scenes'
 import {
   availableDuration,
+  beatTargets,
   clamp,
   end,
   fitSoundtrack,
@@ -24,6 +25,7 @@ import {
   resizeShot,
   shots,
   sourceFrames,
+  sourceLength,
   trimmedDuration,
 } from './timing'
 
@@ -171,7 +173,7 @@ export function duplicate(p: VideoProject, c: VideoClip, newId = uid()) {
 export function split(p: VideoProject, c: VideoClip, at: number, newId = uid()) {
   if (at <= c.start || at >= end(c)) return p
   const left = at - c.start
-  const timed = !!c.scene || p.assets.find((a) => a.id === c.asset)?.frames !== undefined
+  const timed = !!c.scene || sourceLength(p, c) !== undefined
   const animation = c.scene ? { scene: { ...c.scene, enterFrames: sceneEntrance(c, p.fps) } } : {}
   const consumed = Math.round(left * playbackRate(c))
   const right = c.duration - left
@@ -179,6 +181,7 @@ export function split(p: VideoProject, c: VideoClip, at: number, newId = uid()) 
   const fadeOutOffset = (c.fadeOutOffset ?? 0) + right
   const first = {
     ...trimmedDuration(c, left),
+    ...(c.track === 'music' ? { followEnd: false } : {}),
     ...animation,
     motionWindow: motionWindow(c, 0),
     ...(fadeOutOffset < (c.fadeOut ?? 0)
@@ -190,6 +193,7 @@ export function split(p: VideoProject, c: VideoClip, at: number, newId = uid()) 
     ...animation,
     motionWindow: motionWindow(c, left),
     ...offsetPoints(c, left),
+    ...(c.track === 'music' ? { followEnd: false } : {}),
     transition: undefined,
     transitionFrames: undefined,
     transitionEase: undefined,
@@ -215,6 +219,9 @@ export function detach(p: VideoProject, c: VideoClip) {
     shot: c.shot,
     duration: c.duration,
     volume: c.volume,
+    volumeOrigin: c.volumeOrigin,
+    gain: c.gain,
+    volumePoints: c.volumePoints,
     fadeIn: c.fadeIn,
     fadeOut: c.fadeOut,
     fadeInOffset: c.fadeInOffset,
@@ -285,6 +292,8 @@ export function trimClip(
     cursor ?? 0,
     0,
     ...(p.markers ?? []),
+    ...(snap ? beatTargets(p, frame, c) : []),
+    ...(snap && edge === 'move' ? beatTargets(p, frame + c.duration, c) : []),
     ...p.clips.filter((x) => x.id !== c.id).flatMap((x) => [x.start, end(x)]),
   ]
   const near = (n: number) =>
@@ -294,7 +303,7 @@ export function trimClip(
     b = near(pos + c.duration) - c.duration
   if (Math.abs(a - pos) <= snap) pos = a
   else if (edge === 'move' && Math.abs(b - pos) <= snap) pos = b
-  const length = p.assets.find((a) => a.id === c.asset)?.frames
+  const length = sourceLength(p, c)
   const trim = c.trim ?? 0
   if (edge === 'move') {
     const start = Math.max(0, pos)
@@ -317,7 +326,7 @@ export function trimClip(
     const duration = clamp(
       pos - c.start,
       1,
-      length ? availableDuration(c, length) : p.fps * 86400 - c.start,
+      length && !c.loop ? availableDuration(c, length) : p.fps * 86400 - c.start,
     )
     if (ripple && c.track === 'main') return resizeShot(p, c, duration)
     return duration === c.duration ? p : patch(p, c.id, trimmedDuration(c, duration))
@@ -346,6 +355,13 @@ export function replaceAsset(p: VideoProject, c: VideoClip, a: VideoAsset) {
   const base = c.track === 'main' ? resizeShot(p, c, duration) : p
   return patch(base, c.id, {
     asset: a.id,
+    sound: undefined,
+    gain: undefined,
+    ...(a.kind === 'image' ? { volumePoints: undefined, volumeOrigin: undefined } : {}),
+    loop: undefined,
+    bpm: undefined,
+    beatOffset: undefined,
+    beats: undefined,
     trim: 0,
     scene: undefined,
     sourceDuration: undefined,

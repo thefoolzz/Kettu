@@ -360,6 +360,7 @@ export function Preview({
               <Player
                 ref={attach}
                 component={VideoComposition}
+                numberOfSharedAudioTags={0}
                 inputProps={props}
                 compositionWidth={size.width}
                 compositionHeight={size.height}

@@ -4,6 +4,8 @@ import type { ArtifactSummary } from '@shared/artifacts'
 import { videoLength, type VideoProject, type VideoClip } from '@shared/video'
 import { defaultAt, end, shots } from '@shared/video/operations'
 import { openingVisual, scenePosterFrame } from '@shared/video/scenes'
+import { transitionSources, transitionFrame } from '@shared/video/transitions'
+import { TRANSITION_KEYS } from '@shared/video/transition-catalog'
 import { pairedTemplateClip } from '@shared/video/templates'
 import { emitAppEvent, onAppEvent } from '@renderer/app/events'
 import { toast } from '@renderer/components/ui/toast'
@@ -138,7 +140,7 @@ export function useVideoSelection({
     if (state.version !== agentVersion || !history.latest || play.store.getState().playing) return
     const old = new Map(before.doc.clips.map((c) => [c.id, c]))
     const visible = state.doc.clips
-      .filter((clip) => (clip.scene || clip.template) && !state.doc.hidden?.includes(clip.track))
+      .filter((clip) => !state.doc.hidden?.includes(clip.track))
       .sort((a, b) => a.start - b.start)
     const target =
       visible.find(
@@ -154,7 +156,13 @@ export function useVideoSelection({
     if (offeredTemplate(id, panel)) setPaneSelection(null)
     const pair = pairedTemplateClip(state.doc, target)
     const visual = pair?.scene && !state.doc.hidden?.includes(pair.track) ? pair : target
-    if (visual.scene) play.showPoster(scenePosterFrame(visual, state.doc.fps), target.start)
+    const prior = old.get(target.id)
+    const cut =
+      prior && TRANSITION_KEYS.some((k) => prior[k] !== target[k])
+        ? transitionSources(state.doc).get(target.id)
+        : null
+    if (cut) play.showPoster(transitionFrame(target, cut.duration), target.start)
+    else if (visual.scene) play.showPoster(scenePosterFrame(visual, state.doc.fps), target.start)
     else play.seek(state.doc, target.start)
     if (!wide) showMedia(false)
     if (!compact) inspect(true)

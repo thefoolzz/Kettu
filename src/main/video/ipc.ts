@@ -2,11 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { realpath, rename, rm } from 'node:fs/promises'
 import { dirname, join, isAbsolute, resolve } from 'node:path'
 import { app, dialog, type BrowserWindow } from 'electron'
-import { versionNumber, videoId, videoSources } from './sources'
+import { builtInAudio, versionNumber, videoId, videoSources } from './sources'
 import { startVideoWorker, videoBundle } from './render'
 import { mediaUrl, type MediaType } from '@shared/media'
 import { mediaToken } from '@shared/media-signatures'
-import { videoLength, VIDEO_KEY } from '@shared/video'
+import { sourceFrames, sourceLength } from '@shared/video/timing'
+import { isSound, videoLength, VIDEO_KEY } from '@shared/video'
 import { openingVisual } from '@shared/video/scenes'
 import { publicItem, type ResolvedMedia } from '@shared/video-library'
 import type { VideoInvokes, VideoJob, VideoSource } from '@shared/video-api'
@@ -172,6 +173,35 @@ export function registerVideoIpc(
     }
   })
   handle('video:library', 1, async (_, raw) => (await lookup(raw)).library.list())
+  handle('video:levels', 3, async (_, raw, version, clip) => {
+    if (typeof clip !== 'string' || clip.length > 80) throw new Error('Invalid clip')
+    const found = await documentAt(raw, versionNumber(version))
+    const { doc } = found
+    const c = doc.clips.find((item) => item.id === clip && isSound(item.track))
+    if (!c) throw new Error('Missing audio clip')
+    const asset = doc.assets.find((a) => a.id === c.asset)
+    const file = c.sound
+      ? { ...(await builtInAudio(c.sound)), kind: 'audio' as const, managed: false }
+      : asset
+        ? await resolveAsset(found, asset)
+        : null
+    const frames = sourceLength(doc, c)
+    if (!file || !frames) return null
+    const offset = (c.trim ?? 0) % frames
+    const length = sourceFrames(c)
+    const measure =
+      offset + length > frames
+        ? { start: 0, duration: frames / doc.fps }
+        : { start: offset / doc.fps, duration: length / doc.fps }
+    const result = await analyze({ ...file, measure })
+    if ((await lookup(found.id)).library.root !== found.library.root)
+      throw new Error('Account changed')
+    return result?.levels ?? null
+  })
+  handle('video:sound', 1, async (_, raw) => {
+    const item = await builtInAudio(raw)
+    return url(item.file, item.mime, item.id + '.ogg')
+  })
   handle('video:reuse', 2, async (_, raw, key) => {
     if (typeof key !== 'string' || !VIDEO_KEY.test(key)) throw new Error('Invalid video media key')
     const { id, library } = await lookup(raw)

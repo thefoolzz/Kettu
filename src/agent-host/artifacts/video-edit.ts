@@ -49,6 +49,9 @@ export const VIDEO_EDIT_SCHEMA = {
               'scene',
               'preset',
               'transition',
+              'sound',
+              'soundCuts',
+              'alignBeats',
               'set',
               'keyframe',
               'trim',
@@ -79,6 +82,12 @@ export const VIDEO_EDIT_SCHEMA = {
               'For op scene, supply changed fields without kind. For op transition, supply transition, optional transitionFrames, transitionDirection, transitionEase and transitionIntensity. Omit clip for all cuts. For op set, supply clip fields.',
           },
           preset: clip,
+          sound: {
+            ...clip,
+            description:
+              'Built-in music or sfx id from list_video_templates. Use clip to replace existing audio or frame to insert.',
+          },
+          volume: { type: 'integer', minimum: 0, maximum: 100 },
           asset: clip,
           shot: clip,
           index: frame,

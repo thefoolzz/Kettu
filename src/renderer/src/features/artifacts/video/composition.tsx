@@ -20,13 +20,15 @@ import {
   type VideoProject,
 } from '@shared/video'
 import { transformAt } from '@shared/video/animation'
+import { mixedVolume, voiceIntervals } from '@shared/video/audio'
+import { findSound, soundFrames, soundKey } from '@shared/video/audio-catalog'
 import {
   transitionSources,
   transitionProgress,
   type VideoTransition,
 } from '@shared/video/transitions'
 import { sceneEntrance } from '@shared/video/scenes'
-import { clamp, end, playbackRate } from '@shared/video/timing'
+import { clamp, playbackRate } from '@shared/video/timing'
 import { transitionStyle } from './transition-style'
 import { SceneArtwork } from './scene-artwork'
 
@@ -38,19 +40,6 @@ const mediaLayout = {
   styleWhilePremounted: { display: 'none' },
 } as const
 
-// Remotion's Player shares five audio elements. Reserve one only after the previous cue ends.
-function audioLeadFrames(clips: VideoClip[], lead: number) {
-  const slots = Array<number>(5).fill(0)
-  const frames = new Map<string, number>()
-  const cues = clips.filter((clip) => isSound(clip.track)).sort((a, b) => a.start - b.start)
-  for (const cue of cues) {
-    const free = Math.min(...slots)
-    frames.set(cue.id, clamp(cue.start - free, 0, lead))
-    slots[slots.indexOf(free)] = end(cue)
-  }
-  return frames
-}
-
 function envelope(clip: VideoClip, frame: number): number {
   return Math.min(
     1,
@@ -59,7 +48,19 @@ function envelope(clip: VideoClip, frame: number): number {
   )
 }
 
-function Layer({ clip, src, still }: { clip: VideoClip; src?: string; still: boolean }) {
+function Layer({
+  clip,
+  src,
+  still,
+  voice = [],
+  frames,
+}: {
+  clip: VideoClip
+  src?: string
+  still: boolean
+  voice?: ReturnType<typeof voiceIntervals>
+  frames?: number
+}) {
   const frame = useCurrentFrame()
   const { fps } = useVideoConfig()
   const pose = transformAt(clip, frame)
@@ -80,15 +81,39 @@ function Layer({ clip, src, still }: { clip: VideoClip; src?: string; still: boo
     clipPath: clip.crop ? `inset(${clip.crop}%)` : undefined,
   }
   const volume = (f: number) =>
-    Math.max(0, Math.min(1, ((clip.volume ?? 100) / 100) * envelope(clip, f)))
+    clamp((mixedVolume(clip, f, fps, voice) / 100) * envelope(clip, f), 0, 1) *
+    10 ** ((clip.gain ?? 0) / 20)
   const sound = {
     trimBefore: clip.trim ?? 0,
     playbackRate: playbackRate(clip),
     volume,
     muted: clip.muted ?? false,
     pauseWhenBuffering: true,
+    allowAmplificationDuringRender: true,
+    useWebAudioApi: isSound(clip.track) || !!clip.gain,
+    crossOrigin: 'anonymous' as const,
   }
-  if (isSound(clip.track)) return src ? <Html5Audio src={src} {...sound} /> : null
+  if (isSound(clip.track)) {
+    if (!src) return null
+    if (clip.loop && frames) {
+      // Offset only the first pass. A split must resume in the loop, not shorten every iteration.
+      const offset = Math.round(((clip.trim ?? 0) % frames) / sound.playbackRate)
+      return (
+        <Sequence from={-offset} layout="none">
+          <Html5Audio
+            {...sound}
+            src={src}
+            trimBefore={0}
+            trimAfter={frames}
+            loop
+            loopVolumeCurveBehavior="extend"
+            volume={() => volume(frame)}
+          />
+        </Sequence>
+      )
+    }
+    return <Html5Audio src={src} {...sound} />
+  }
   if (isText(clip.track)) {
     const fontSize = clip.size ?? textDefaults(clip.track).size
     const color = VIDEO_PALETTE[clip.ink ?? 'light']
@@ -215,6 +240,7 @@ export function VideoComposition({ project, sources }: VideoInput) {
   const lead = isPlayer ? Math.ceil(project.fps / 2) : 0
   const assets = useMemo(() => new Map(project.assets.map((a) => [a.id, a])), [project.assets])
   const transitions = useMemo(() => transitionSources(project), [project])
+  const voice = useMemo(() => voiceIntervals(project), [project])
   const clips = useMemo(
     () =>
       TRACKS.filter((track) => !project.hidden?.includes(track)).flatMap((track) =>
@@ -222,7 +248,6 @@ export function VideoComposition({ project, sources }: VideoInput) {
       ),
     [project.clips, project.hidden],
   )
-  const audioLead = useMemo(() => (lead ? audioLeadFrames(clips, lead) : null), [clips, lead])
   return (
     <AbsoluteFill
       data-video-scene=""
@@ -230,12 +255,16 @@ export function VideoComposition({ project, sources }: VideoInput) {
     >
       {clips.map((c) => {
         const asset = c.asset ? assets.get(c.asset) : undefined
+        const sound = findSound(c.sound)
+        const key = sound ? soundKey(sound.id) : asset?.id
         const transition = transitions.get(c.id)
-        const premountFor = audioLead?.get(c.id) ?? (asset || transition || c.scene ? lead : 0)
+        const premountFor = asset || sound || transition || c.scene ? lead : 0
         const layer = (
           <Layer
             clip={c}
-            src={asset && Object.hasOwn(sources, asset.id) ? sources[asset.id] : undefined}
+            src={key && Object.hasOwn(sources, key) ? sources[key] : undefined}
+            voice={voice}
+            frames={sound ? soundFrames(sound, project.fps) : asset?.frames}
             still={asset?.kind === 'image'}
           />
         )

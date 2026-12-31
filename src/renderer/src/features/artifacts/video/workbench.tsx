@@ -6,6 +6,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import {
   Film02Icon,
   BlendIcon,
+  MusicNote01Icon,
   FolderOpenIcon,
   LayoutGridIcon,
   SidebarRightIcon,
@@ -27,6 +28,7 @@ import { shots } from '@shared/video/operations'
 export type View = 'story' | 'timeline'
 const libraries = {
   media: { icon: FolderOpenIcon, label: 'media' },
+  audio: { icon: MusicNote01Icon, label: 'audioLibrary' },
   templates: { icon: LayoutGridIcon, label: 'templates' },
   transitions: { icon: BlendIcon, label: 'transitionLibrary' },
 } as const
