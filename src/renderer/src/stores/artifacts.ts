@@ -67,6 +67,7 @@ interface ArtifactsStore {
 /** An element, or a page, picked in the artifact pane, as context for the session beside it. */
 export interface ArtifactSelection {
   pictures?: never
+  video?: import('@renderer/features/artifacts/video/reference').VideoSelection
   /** The session, by the panel the artifact is in. */
   sessionId: string
   artifactId: string

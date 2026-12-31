@@ -1,4 +1,6 @@
 import { useMemo } from 'react'
+import { lazyPart } from '@renderer/components/lazy-part'
+import { PartBoundary } from '@renderer/components/part-boundary'
 import { useTranslation } from 'react-i18next'
 import { DOCUMENT_ENTRY } from '@shared/artifact-document-anchors'
 import { ARTIFACT_ENTRY } from '@shared/artifact-files'
@@ -32,6 +34,8 @@ import type { ViewerDiscussion } from './discussion'
 import type { ViewerFollow } from '../viewer-follow'
 import type { ViewerEditor } from './editing'
 import { ViewerFailure } from './failure'
+
+const VideoEditor = lazyPart(() => import('../video/editor'))
 
 interface SurfaceProps {
   source: ViewerSource
@@ -139,6 +143,25 @@ export function ViewerSurface({
     focusThread: docFocus,
     follow: agentFollow,
   }
+  if (type === 'video')
+    return (
+      <PartBoundary fallback={<Waiting since={since} id={id} look="card" />}>
+        <VideoEditor
+          key={id + (source.atHead ? '' : ':' + shown.version)}
+          id={id}
+          version={shown.version}
+          atHead={source.atHead}
+          agentVersion={artifact.versions?.[0]?.author ? artifact.versions[0].version : undefined}
+          editable={modes.includes('edit')}
+          editing={mode === 'edit'}
+          title={title}
+          panel={besidePanel}
+          summary={summary ?? null}
+          session={agents.targetSession}
+          onEdit={() => setMode('edit')}
+        />
+      </PartBoundary>
+    )
   if (shown.doc)
     return (
       <CanvasEditor

@@ -223,6 +223,10 @@ import {
 } from './new-session/draft-transfer'
 import { DraftTextBridge, useDraftHoldsMessage } from './new-session/draft-text-bridge'
 import { StartGlow } from './new-session/start-glow'
+import { VideoDraftChip } from '@renderer/features/artifacts/video/reference-chip'
+import { referencePrompt } from '@renderer/features/artifacts/video/reference'
+import { useArtifactsStore } from '@renderer/stores/artifacts'
+import { artifactShown } from '@renderer/stores/view'
 import { buildNewSessionFirstPrompt } from './new-session/first-prompt'
 import { HostMenu } from './new-session/host-menu'
 import { ProjectMenu } from './new-session/project-menu'
@@ -595,6 +599,16 @@ function DraftComposer({
   const { t: tc } = useTranslation('composer')
   const { t: tb } = useTranslation('bots')
   const inBotMode = selectedBot !== null
+  const pickedVideo = useArtifactsStore((s) =>
+    s.paneSelection?.sessionId === sidePanel && !s.paneSelection.pictures
+      ? s.paneSelection.video
+      : undefined,
+  )
+  const videoPicked = useViewStore(
+    (s) => !!pickedVideo && artifactShown(s, sidePanel, pickedVideo.id),
+  )
+    ? pickedVideo
+    : null
   const botRemoteHost = useOtherHost(inBotMode ? hostId : null)
   const selectedBotAway =
     inBotMode && hostId !== null && (!botRemoteHost || isAway(botRemoteHost.connection))
@@ -1052,6 +1066,7 @@ function DraftComposer({
   // Read by the Send button (BoxReads) and as a key comes, so the first character renders no more.
   const canSend = (text: string): boolean =>
     !submitting &&
+    (inBotMode || workflowMode || !videoPicked?.pending) &&
     (!BUNDLED_CLAUDE ||
       agentId !== 'claude-code' ||
       hostId !== null ||
@@ -1531,6 +1546,9 @@ function DraftComposer({
         pluginMentions: draftMentions(draftKey),
         aiGenerateHeaderLines,
       })
+      const first = content[0]
+      if (!workflowMode && videoPicked && first?.type === 'text')
+        first.text = referencePrompt(first.text, videoPicked)
       const submitted = { draft: draftKey, text: baseText, ...(projectOwner && { projectOwner }) }
       const structurallyIneligible = !workingPath || inScratch || !!parent || workflowMode
       const knownNonGit =
@@ -2139,6 +2157,7 @@ function DraftComposer({
         <ChatComposer
           top={
             <>
+              {!inBotMode && !workflowMode && videoPicked && <VideoDraftChip item={videoPicked} />}
               {existingRunningCount > 0 && (
                 <Notice
                   kind="folder-in-use"

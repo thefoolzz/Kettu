@@ -372,6 +372,10 @@ button.avs-bar__switch:hover,
   background: var(--kind-article-tint);
   color: var(--kind-article);
 }
+:is(.avs-bar__mark, .avs-switcher__mark)[data-kind='video'] {
+  background: var(--kind-video-tint);
+  color: var(--kind-video);
+}
 .avs-bar__title {
   flex: 0 1 auto;
   min-width: 0;

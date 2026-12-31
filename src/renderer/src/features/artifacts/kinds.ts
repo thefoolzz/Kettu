@@ -1,6 +1,7 @@
 import {
   BrowserIcon,
   File01Icon,
+  Film01Icon,
   GridTableIcon,
   HierarchySquare02Icon,
   News01Icon,
@@ -34,6 +35,7 @@ export const KIND_UI = {
     contents: 'pages.title',
     outline: 'diagram',
   },
+  video: { icon: Film01Icon, widePanel: true, contents: 'pages.title', outline: null },
   article: { icon: News01Icon, widePanel: false, contents: 'outline.short', outline: 'article' },
   web: { icon: BrowserIcon, widePanel: true, contents: 'sheet.files', outline: null },
   canvas: { icon: PaintBoardIcon, widePanel: true, contents: 'pages.title', outline: 'canvas' },

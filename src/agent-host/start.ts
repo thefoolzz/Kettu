@@ -721,6 +721,9 @@ export function startAgentHost(control: ControlChannel<MainToHost, HostToMain>):
           withHost((h) => h.computerControl(message.sessionId, message.action))
         }
         break
+      case 'host:video-frames-result':
+        withHost((h) => h.videoFrames.finish(message.requestId, message.result))
+        break
       case 'host:computer-frame-request':
         if (Number.isSafeInteger(message.requestId)) {
           withHost((h) => h.computerFrame(message.requestId))

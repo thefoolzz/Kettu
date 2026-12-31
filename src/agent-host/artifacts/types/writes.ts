@@ -1,6 +1,7 @@
 // The writes Kettu makes to a typed artifact itself: the user's edits in its viewer, and the move
 // of its content to a newer format when it is opened.
 
+import { changesLockedTrack, parseVideo } from '@shared/video'
 import { isImagePath } from '@shared/artifact-document'
 import { INLINE_FILE_BYTES, VERSION_BYTES } from '@shared/artifact-files'
 import { compareArticles, compareDecks, compareDocuments } from '@shared/artifact-changes'
@@ -100,6 +101,17 @@ export async function writeContent(
       ...added.map((file) => [file.path, file.data] as const),
     ]),
   })
+  if (type.name === 'video') {
+    const file = base.files.find((f) => f.path === entry)
+    if (
+      !file ||
+      changesLockedTrack(
+        parseVideo((await store.bytes(base, file)).toString('utf8')),
+        parseVideo(input.text),
+      )
+    )
+      throw new ContentWriteError('invalid', 'Unlock the track before changing it.')
+  }
   if (store.held(input.id).length > 0) {
     const file = base.files.find((f) => f.path === entry)
     const before = file ? (await store.bytes(base, file)).toString('utf8') : ''
@@ -124,6 +136,7 @@ type Touches = (before: string, after: string) => (piece: ArtifactPiece) => bool
 
 /** A new format must choose how it overlaps an agent's held pieces. */
 const touches: Record<ArtifactTypeName, Touches> = {
+  video: () => () => true,
   article(before, after) {
     const ids = new Set(
       compareArticles(before, after)

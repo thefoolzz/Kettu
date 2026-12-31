@@ -51,6 +51,7 @@ const ReplyCardView = lazyPart(() =>
     return module
   }),
 )
+const LegacyVideoText = lazyPart(() => import('@renderer/features/artifacts/video/legacy-text'))
 const MathBlock = lazyPart(() => import('./math').then((m) => ({ default: m.MathBlock })))
 
 function codeOf(children: ReactNode): string {
@@ -80,6 +81,12 @@ export function BlockCode({ node, className, children }: ComponentProps<'code'> 
     meta: typeof meta === 'string' ? meta : undefined,
     isIncomplete,
   }
+  if (reply !== null && language === 'kettu-video' && !isIncomplete)
+    return (
+      <PartBoundary fallback={<pre>{code}</pre>}>
+        <LegacyVideoText code={code} />
+      </PartBoundary>
+    )
   if (language === 'svg') return <SvgBlock {...props} />
   if (language.toLowerCase() === REPLY_CARD_LANGUAGE) {
     return <ReplyCardBlock {...props} sessionId={reply} />

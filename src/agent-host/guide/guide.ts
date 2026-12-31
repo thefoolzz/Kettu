@@ -248,7 +248,7 @@ export function guidePrompt(
   const name = (topic: GuideTopic) => (skills ? skillName(topic) : topic)
   const uses: [string, GuideTopic[]][] = []
   if (topicVisible('artifacts')) {
-    uses.push(['show the user a page, report or document', ['artifacts']])
+    uses.push(['show the user a page, report, document or editable video', ['artifacts']])
   }
   if (topicVisible('genui')) {
     uses.push(['render a blocking or live-updating interactive UI widget inline', ['genui']])
@@ -436,8 +436,10 @@ export function serviceInstructions(
     (computerOn ? " Use the user's desktop apps only when they ask." : '') +
     passwordRule
   const artifacts = hasTool('create_artifact')
-    ? 'Artifacts: show reports, option comparisons, design drafts, prototypes, documents or slide ' +
-      'decks with create_artifact rather than a long reply, without being asked; never for project files.'
+    ? 'Artifacts: use create_artifact for reports, comparisons, drafts, prototypes, documents or slides, never for project files.' +
+      (hasTool('create_artifact_from_type') && hasTool('read_artifact_type')
+        ? ' New video: read_artifact_type, then create_artifact_from_type.'
+        : '')
     : 'Artifacts: inspect or update existing Kettu artifacts with the available artifact tools.'
   const problems =
     `Problems: ${REPORT_TOOL} drafts a report for the Kettu team, only for problems with Kettu ` +

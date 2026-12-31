@@ -157,6 +157,10 @@
   background: var(--kind-article-tint);
   color: var(--kind-article);
 }
+.k-al-mark[data-kind='video'] {
+  background: var(--kind-video-tint);
+  color: var(--kind-video);
+}
 .k-al-mark[data-kind='web'] {
   background: var(--kind-web-tint);
   color: var(--kind-web);

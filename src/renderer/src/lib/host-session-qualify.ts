@@ -381,6 +381,7 @@ export function qualifyRemoteEventSessionIds(
   switch (event.type) {
     case 'session.removed':
     case 'session.viewers':
+    case 'artifacts.videoCreation':
     case 'browser.tabs':
     case 'session.returnedCleared': {
       const sid = scopeRemoteSessionId(hostId, event.sessionId)

@@ -1,6 +1,6 @@
 // Pure switcher menu entry builder and main-bar back-button policy for the Artifact viewer.
 
-import type { ArtifactKind } from './artifact-types'
+import type { ArtifactKind, AskArtifactKind } from './artifact-types'
 import type { ArtifactSummary } from './artifacts'
 
 /** How many recent artifacts in the same project the title switcher menu lists. */
@@ -10,7 +10,7 @@ export const SWITCHER_MAX_SHOWN = 8
 export type ArtifactViewerPlace = 'main' | 'panel'
 
 /** Kinds supported by the Artifact switcher's create action. */
-export type SwitcherArtifactKind = ArtifactKind
+export type SwitcherArtifactKind = AskArtifactKind
 
 /** A structured entry in the Artifact viewer's title switcher menu. */
 export type ArtifactSwitcherEntry<T extends Pick<ArtifactSummary, 'id'> = ArtifactSummary> =
@@ -36,7 +36,7 @@ export function buildArtifactSwitcherEntries<T extends Pick<ArtifactSummary, 'id
   limit = SWITCHER_MAX_SHOWN,
 }: {
   currentId: string
-  currentKind: SwitcherArtifactKind
+  currentKind: ArtifactKind
   latest: readonly T[]
   own?: T
   limit?: number
@@ -48,20 +48,14 @@ export function buildArtifactSwitcherEntries<T extends Pick<ArtifactSummary, 'id
       ? [own, ...capped.slice(0, safeLimit - 1)]
       : capped
 
-  return [
-    ...rows.map((artifact) => ({
-      kind: 'artifact' as const,
-      artifact,
-      current: artifact.id === currentId,
-    })),
-    {
-      kind: 'ask',
-      artifactKind: currentKind,
-      divider: rows.length > 0,
-    },
-    {
-      kind: 'all',
-      divider: true,
-    },
-  ]
+  const entries: ArtifactSwitcherEntry<T>[] = rows.map((artifact) => ({
+    kind: 'artifact' as const,
+    artifact,
+    current: artifact.id === currentId,
+  }))
+  if (currentKind !== 'video') {
+    entries.push({ kind: 'ask', artifactKind: currentKind, divider: rows.length > 0 })
+  }
+  entries.push({ kind: 'all', divider: entries.length > 0 })
+  return entries
 }

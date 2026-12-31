@@ -1,10 +1,18 @@
 // Each kind's small picture, for a card whose preview cannot be drawn and for the kinds an agent
 // is asked for; and the folder a project shows with.
 
+import { Film01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import type { ArtifactKind } from './model'
 
 /** A white sheet on the card's gray stage, drawn with the kind's own shapes. */
 export function KindSketch({ kind, title }: { kind: ArtifactKind; title: string }) {
+  if (kind === 'video')
+    return (
+      <span className="k-th k-th--video">
+        <HugeiconsIcon icon={Film01Icon} strokeWidth={1.9} size={32} />
+      </span>
+    )
   if (kind === 'slides') {
     return (
       <span className="k-th k-th--slide">

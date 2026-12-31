@@ -38,6 +38,9 @@ The library, search, switcher, attachments and session links use the shared kind
 three types in [known-types.ts](../src/agent-host/artifacts/known-types.ts) describe older clients
 that advertise no types. Preserve that compatibility list.
 
+[Video editing](video.md) describes the desktop media library, direct edits from chat and
+the separate build for local rendering.
+
 ## Working on the shared viewer
 
 [ArtifactViewer](../src/renderer/src/features/artifacts/artifact-viewer.tsx) assembles the main

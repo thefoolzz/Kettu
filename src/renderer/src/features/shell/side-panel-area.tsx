@@ -69,6 +69,7 @@ import {
 } from '@renderer/stores/view'
 import { KIND_UI } from '@renderer/features/artifacts/kinds'
 import { artifactKind } from '@renderer/features/artifacts/model'
+import { useArtifactViewerStore } from '@renderer/stores/artifact-viewer'
 import { useArtifactsStore } from '@renderer/stores/artifacts'
 import { useNarrowWindow, usePhoneWindow } from './narrow'
 import { OverlayBoundaryContext } from './overlay-boundary'
@@ -94,6 +95,8 @@ import {
 } from './side-panel-glide'
 import { PaneBody, PaneEmpty, PaneIcon } from './panel-button'
 import { SURFACE_ICON } from './surface-icons'
+import { useVideoCreation } from './use-video-creation'
+import { VideoCreation } from './video-creation'
 
 const SurfaceTabs = lazySoon(() =>
   import('./surface-tabs').then((module) => ({ default: module.SurfaceTabs })),
@@ -163,6 +166,8 @@ let lastAreaWidth = 0
 const PANEL = { id: 'side-panel', defaultSize: '480px', minSize: MIN_WIDTH } as const
 // Leave room for a page list beside a wide artifact, if the main pane can spare it.
 const WIDE_ARTIFACT_PANEL = 648
+// Keep the real conversation alongside the expanded timeline, including its draft and attachments.
+const VIDEO_CHAT_WIDTH = 420
 // The Swarm lanes + board view opens at 640px by default when room allows.
 const SWARM_PANEL_WIDTH = 640
 const CONTENT_ROOM = 560
@@ -301,9 +306,12 @@ export function SidePanelArea({
   )
   // Another host's project has its files, its artifacts and this computer's browser through its
   // connection, and its terminal while the host allows it.
-  const pane = useViewStore((s) =>
+  const pendingVideo = useVideoCreation(dockPanel)
+  const currentPane = useViewStore((s) =>
     visibleSidePane(s, panel, { remote, terminalAllowed: terminal, phone, botMain: panelBotMain }),
   )
+  const preparing = dockPanel === panel ? pendingVideo : null
+  const pane = preparing ? 'artifact' : currentPane
   const bottomOpen = useViewStore(
     (s) =>
       placement === 'bottom' &&
@@ -340,12 +348,25 @@ export function SidePanelArea({
     (window) => window.cannotAskHome === 'panel',
   )
   const artifactId = doc?.kind === 'artifact' ? doc.id : undefined
-  const artifactWidth = useArtifactsStore((s) => {
+  const artifactKindShown = useArtifactsStore((s) => {
     const shown = artifactId ? s.list?.find((a) => a.id === artifactId) : undefined
-    return shown && KIND_UI[artifactKind(shown)].widePanel ? WIDE_ARTIFACT_PANEL : null
+    return shown ? artifactKind(shown) : null
   })
-  const desiredWidth = held === 'swarm' ? SWARM_PANEL_WIDTH : artifactWidth
-  const minContentRoom = held === 'swarm' ? MIN_WIDTH : CONTENT_ROOM
+  const videoWidth = (preparing || artifactKindShown === 'video') && held === 'artifact'
+  const artifactWidth =
+    preparing || (artifactKindShown && KIND_UI[artifactKindShown].widePanel)
+      ? WIDE_ARTIFACT_PANEL
+      : null
+  const editingVideo = useArtifactViewerStore(
+    (s) => videoWidth && !!artifactId && s.byId[artifactId]?.mode === 'edit',
+  )
+  const desiredWidth =
+    held === 'swarm'
+      ? SWARM_PANEL_WIDTH
+      : videoWidth && lastAreaWidth
+        ? Math.max(MIN_WIDTH, Math.min(WIDE_ARTIFACT_PANEL, lastAreaWidth - MIN_WIDTH))
+        : artifactWidth
+  const minContentRoom = held === 'swarm' || videoWidth ? MIN_WIDTH : CONTENT_ROOM
   const fits =
     desiredWidth !== null && (lastAreaWidth === 0 || lastAreaWidth - desiredWidth >= minContentRoom)
   const openSize = fits ? `${desiredWidth}px` : PANEL.defaultSize
@@ -393,6 +414,42 @@ export function SidePanelArea({
   const paneRef = usePanelRef()
   // The layout before the drag that folds the content, which Restore brings back.
   const settled = useRef<Layout | null>(null)
+  const previewWidth = useRef<number | null>(null)
+  const priorWidth = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (!held) {
+      previewWidth.current = null
+      priorWidth.current = null
+      return
+    }
+    if (maximized || (!videoWidth && priorWidth.current === null)) return
+    const frame = requestAnimationFrame(() => {
+      const pane = paneRef.current
+      const area = areaRef.current?.clientWidth
+      if (!pane || !area || contentRef.current?.isCollapsed()) return
+      const maxSize = Math.max(MIN_WIDTH, area - MIN_WIDTH)
+      if (!videoWidth) {
+        if (priorWidth.current !== null) pane.resize(Math.min(priorWidth.current, maxSize))
+        priorWidth.current = null
+        previewWidth.current = null
+      } else if (editingVideo) {
+        if (previewWidth.current !== null) return
+        const prior = pane.getSize().inPixels
+        priorWidth.current ??= prior
+        previewWidth.current = prior
+        const room = Math.min(VIDEO_CHAT_WIDTH, Math.max(MIN_WIDTH, area / 3))
+        if (area - room > prior) pane.resize(area - room)
+      } else if (previewWidth.current !== null) {
+        pane.resize(Math.min(previewWidth.current, maxSize))
+        previewWidth.current = null
+      } else if (priorWidth.current === null) {
+        priorWidth.current = pane.getSize().inPixels
+        pane.resize(Math.min(maxSize, Math.max(WIDE_ARTIFACT_PANEL, area / 2)))
+      }
+      settled.current = groupRef.current?.getLayout() ?? null
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [held, videoWidth, editingVideo, maximized, areaRef, paneRef, contentRef, groupRef])
   const [folded, setFolded] = useState(false)
   const foldedRef = useRef(false)
   // Live flexGrow ratios while the outer divider is dragged so mid-drag re-renders never snap back.
@@ -911,7 +968,7 @@ export function SidePanelArea({
             elementRef={sidePanelBox}
             {...PANEL}
             defaultSize={opensAt.size}
-            groupResizeBehavior="preserve-pixel-size"
+            groupResizeBehavior={videoWidth ? 'preserve-relative-size' : 'preserve-pixel-size'}
             className="min-w-0"
             style={SHEET_PANEL}
           >
@@ -932,18 +989,24 @@ export function SidePanelArea({
                     onWheelCapture={touched}
                     onDropCapture={touched}
                   >
-                    <PartBoundary
-                      fallback={
-                        <div className={cn('kp-head kp-head--tabs app-region-drag', SHEET_HEAD)} />
-                      }
-                    >
-                      <SurfaceTabs
-                        panel={renderPanel}
-                        projectPath={renderProjectPath}
-                        maximized={maximized}
-                      />
-                    </PartBoundary>
-                    {held === 'terminal' ? (
+                    {preparing ? (
+                      <VideoCreation {...preparing} />
+                    ) : (
+                      <PartBoundary
+                        fallback={
+                          <div
+                            className={cn('kp-head kp-head--tabs app-region-drag', SHEET_HEAD)}
+                          />
+                        }
+                      >
+                        <SurfaceTabs
+                          panel={renderPanel}
+                          projectPath={renderProjectPath}
+                          maximized={maximized}
+                        />
+                      </PartBoundary>
+                    )}
+                    {preparing ? null : held === 'terminal' ? (
                       renderProjectPath ? (
                         <PartBoundary fallback={<div className="min-h-0 flex-1" />}>
                           <TerminalPanel projectPath={renderProjectPath} panel={renderPanel} />

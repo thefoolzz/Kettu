@@ -389,6 +389,11 @@ export function ArtifactShell({
   const dockTarget = useCallback((el: HTMLElement | null) => setTarget('dock', el), [])
   const pillTarget = useCallback((el: HTMLElement | null) => setTarget('pill', el), [])
   const zoomTarget = useCallback((el: HTMLElement | null) => setTarget('zoom', el), [])
+  const videoModesTarget = useCallback((el: HTMLElement | null) => setTarget('videoModes', el), [])
+  const videoActionsTarget = useCallback(
+    (el: HTMLElement | null) => setTarget('videoActions', el),
+    [],
+  )
   const hasLeft = left !== null
   const setLeft = useCallback(
     (shown: boolean) => {
@@ -423,6 +428,8 @@ export function ArtifactShell({
       cards: { left: activeLeftCard, right: activeRightCard },
       body: bodyEl,
       targets,
+      videoModesTarget,
+      videoActionsTarget,
       leftCard: hasLeft ? { shown: leftShown, popped: leftPops, setShown: setLeft } : null,
       foldedZoom,
       setFoldedZoom,
@@ -444,6 +451,8 @@ export function ArtifactShell({
       activeRightCard,
       bodyEl,
       targets,
+      videoModesTarget,
+      videoActionsTarget,
       leftShown,
       leftPops,
       hasLeft,

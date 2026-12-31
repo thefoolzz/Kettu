@@ -1,4 +1,5 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { MediaRange } from '@renderer/components/media-range'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SegmentedControl } from '@renderer/components/segmented-control'
 import { cn } from '@renderer/lib/utils'
@@ -81,9 +82,8 @@ export function PictureRange({
       )}
     >
       {!compact && <span>{label}</span>}
-      <input
-        type="range"
-        className="picture-range min-w-10 flex-1"
+      <MediaRange
+        className="min-w-10 flex-1"
         aria-label={label}
         aria-valuetext={display}
         value={value}
@@ -91,7 +91,6 @@ export function PictureRange({
         max={max}
         step={step}
         disabled={disabled}
-        style={{ '--picture-progress': `${(100 * (value - min)) / (max - min)}%` } as CSSProperties}
         onChange={(e) => onChange(e.target.valueAsNumber)}
       />
       <span className={cn('text-right', compact ? 'w-4' : 'w-8')}>{display}</span>

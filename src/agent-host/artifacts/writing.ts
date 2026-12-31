@@ -166,6 +166,7 @@ export function writeTarget(
 ): WriteTarget | null {
   if (tool !== 'update_artifact') return null
   const args = record(input)
+  if (args?.video != null) return null
   const id = str(args?.id)
   if (!args || !id || (open?.[0] === 'id' && open.length === 1)) return null
   const cut = (p: JsonPath): boolean =>

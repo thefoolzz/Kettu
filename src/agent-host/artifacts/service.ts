@@ -1459,6 +1459,7 @@ export class ArtifactService {
     const devicesOn = this.devicesOn
     const computerOn = this.computerOn
     const filteredBase = base.flatMap((tool) => {
+      if (tool.name === 'inspect_video_frames' && !this.deps.videoFrames) return []
       if (!devicesOn && isDeviceToolName(tool.name)) return []
       if (!computerOn && isComputerToolName(tool.name)) return []
       if (!isSessionToolName(tool.name)) return [tool]
@@ -3265,7 +3266,7 @@ export class ArtifactService {
     }
     if (!isToolName(name)) throw new McpError(ErrorCode.InvalidParams, `Unknown tool ${name}`)
     try {
-      const result = await this.tools.call(caller, name, input)
+      const result = await this.tools.call(caller, name, input, signal)
       // Before the answer, while the agent still shows its tool call as running.
       await this.record(caller.sessionId, name, input, result)
       return result

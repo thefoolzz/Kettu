@@ -159,6 +159,23 @@ export function gatewayHasHidden(
   return tools.some((tool) => !isCore(tool))
 }
 
+// The complete video schema is available through call_kettu_tool without arguments.
+// Keep the two always-loaded artifact tools within the gateway's declaration budget.
+function compactArtifactTool(tool: Tool): Tool {
+  if (tool.name !== 'update_artifact' && tool.name !== 'create_artifact_from_type') return tool
+  const field = tool.name === 'update_artifact' ? 'video' : 'video_template'
+  const { properties } = tool.inputSchema
+  if (!properties?.[field]) return tool
+  const hint = {
+    type: 'object',
+    description: 'See read_artifact_type video and get_video_template.',
+  }
+  return {
+    ...tool,
+    inputSchema: { ...tool.inputSchema, properties: { ...properties, [field]: hint } },
+  }
+}
+
 /**
  * The list such an agent gets from the full one: its core tools there, and the gateway when any
  * tool or server sits behind it; with servers behind the gateway, the gateway that names them and
@@ -170,7 +187,7 @@ export function gatewayList(
   servers = false,
   extra?: (name: string) => boolean,
 ): Tool[] {
-  const core = tools.filter(coreSelector(tools, extra))
+  const core = tools.filter(coreSelector(tools, extra)).map(compactArtifactTool)
   const list = servers
     ? [...core, GATEWAY_WITH_SERVERS, FIND]
     : core.length < tools.length

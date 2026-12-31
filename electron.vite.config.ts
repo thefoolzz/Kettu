@@ -124,6 +124,8 @@ export default defineConfig({
       rolldownOptions: {
         input: {
           index: resolve('src/main/boot.ts'),
+          'video-worker': resolve('src/main/video/worker.ts'),
+          'video-preview': resolve('src/main/video/preview-worker.ts'),
           // The app itself, which boot.ts loads by this name.
           app: resolve('src/main/index.ts'),
           // Run by its path from outside the app, so it keeps one name.

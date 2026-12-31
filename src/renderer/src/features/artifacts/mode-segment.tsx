@@ -1,13 +1,21 @@
 import type { IconSvgElement } from '@hugeicons/react'
-import { Comment02Icon, PencilEdit01Icon, ViewIcon } from '@hugeicons/core-free-icons'
+import {
+  ArrowExpand01Icon,
+  ArrowShrink01Icon,
+  Comment02Icon,
+  PencilEdit01Icon,
+  ViewIcon,
+} from '@hugeicons/core-free-icons'
 import { useRef, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { Kbd } from '@renderer/components/ui/kbd'
+import { Button } from '@renderer/components/ui/button'
 import { SegmentedControl, type Segment } from '@renderer/components/segmented-control'
 import type { ViewerMode } from '@renderer/stores/artifact-viewer'
 import type { ArtifactKind } from './model'
 import { modesOf } from './viewer-modes'
+import { useShell } from './viewer-shell-context'
 
 const ICONS: Record<ViewerMode, IconSvgElement> = {
   view: ViewIcon,
@@ -54,10 +62,35 @@ export function ModeSegment({
   word: boolean
 }) {
   const { t } = useTranslation('artifacts')
+  const { videoModesTarget } = useShell()
   const why = (value: ViewerMode) =>
     value === 'view' ? null : (off ?? (value === 'edit' ? editOff : null))
   // Whether the press began on Comment while it was already chosen.
   const again = useRef(false)
+  if (kind === 'video') {
+    const editing = mode === 'edit'
+    const target = editing ? 'view' : 'edit'
+    const label = t(editing ? 'video.collapse' : 'video.expand')
+    const paused = why(target)
+    return (
+      <div data-bar="modes" className="kv-modes app-region-no-drag">
+        {editing && <div ref={videoModesTarget} />}
+        <Button
+          type="button"
+          size="xs"
+          variant={editing ? 'ghost' : 'secondary'}
+          className="kv-view-button"
+          aria-label={label}
+          title={paused ?? label + ' · ' + KEYS[target]}
+          disabled={paused !== null}
+          onClick={() => onMode(target)}
+        >
+          <Icon icon={editing ? ArrowShrink01Icon : ArrowExpand01Icon} size={15} stroke={1.9} />
+          <span>{label}</span>
+        </Button>
+      </div>
+    )
+  }
   const onComment = (event: MouseEvent<HTMLElement>): boolean => {
     const part = event.currentTarget
       .querySelector('[data-mode="comment"]')

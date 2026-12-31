@@ -465,6 +465,55 @@ export function artifactsValidators(platform: Platform): ValidatorsOf<'artifacts
     'artifacts.canvasConvert': artifact,
     'artifacts.canvasSave': artifact,
     'artifacts.saveFirst': artifact,
+    'artifacts.videoModels': none,
+    'artifacts.stopVideoMedia': (params) => {
+      const o = fields(params)
+      return { id: artifactId(o), clip: string(o, 'clip', 80) }
+    },
+    'artifacts.generateVideoMedia': (params) => {
+      const o = fields(params)
+      const base = {
+        id: artifactId(o),
+        clip: string(o, 'clip', 80),
+        version: version(o, 'version'),
+      }
+      if (o.provider !== undefined && (o.kind === 'image' || o.kind === 'voice')) {
+        const provider = string(o, 'provider', 256)
+        const model = string(o, 'model', 256)
+        const voice = o.kind === 'voice' ? string(o, 'voice', 128) : undefined
+        if (!provider.trim() || !model.trim() || (voice !== undefined && !voice.trim()))
+          throw invalidParams('Missing media provider, model or voice')
+        return {
+          ...base,
+          kind: o.kind,
+          provider,
+          model,
+          voice,
+          updatedAt: nonNegInt(o, 'updatedAt'),
+        }
+      }
+      if (o.kind === 'image')
+        return {
+          ...base,
+          kind: 'image',
+          model: string(o, 'model', 256),
+          price: o.price === null ? null : nonNegInt(o, 'price'),
+        }
+      if (o.kind === 'voice' && (o.voice === 'stella' || o.voice === 'tide'))
+        return { ...base, kind: 'voice', voice: o.voice }
+      throw invalidParams('Unknown video generation target')
+    },
+    'artifacts.writeVideo': (params) => {
+      const o = fields(params)
+      if (typeof o.text !== 'string' || o.text.length > 5 * 1024 * 1024)
+        throw invalidParams('Invalid video document')
+      return {
+        id: artifactId(o),
+        baseVersion: version(o, 'baseVersion'),
+        text: o.text,
+        ...editsClient(o),
+      }
+    },
     'artifacts.writeDiagram': (params) => {
       const o = fields(params)
       if (typeof o.text !== 'string' || o.text.length > 6 * 1024 * 1024) {

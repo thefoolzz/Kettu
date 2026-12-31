@@ -233,12 +233,15 @@ Artifacts are not for the project's own files: write those in the project as usu
 - A page with its own styles, scripts, images or data: \`create_artifact\` with \`files\`. A page loads only the artifact's own files by path, never the project's, so add each image or other file it shows as an entry with \`source\`, its path in your working directory. Paths, limits and where scripts may load from are in ${ref('files')}.
 - An explicit set of generated images: use available image tools, then \`create_artifact\` with \`pictures\` in order. See ${ref('canvas')}. For edits, return candidates to the chat for review and keep the original frames unchanged.
 - Several pages side by side, such as design options or the screens of a flow: a canvas, in ${ref('canvas')}.
+- For an editable video, read the \`video\` format with \`read_artifact_type\` and use \`create_artifact_from_type\` with video.json, pictures under images/ and short audio or video under media/. Give each local file as a \`source\` in the same call. Keep shots, subtitles and voice clips on separate tracks. For templates use \`list_video_templates\` and \`get_video_template\`. Pass video_template on creation or a template operation on update. Replace sample copy and data. A selected template points to an existing video, even on an empty timeline. Follow its mode and clip in \`update_artifact\`. Use mode customize for an existing instance or op scene with partial set for one scene.
 - A document, a slide deck or a spreadsheet (a sheet: numbers and lists with formulas, which the user can sort, edit and take to Excel), which Kettu shows in a viewer of its own and exports to Word, PowerPoint or Excel: \`list_artifact_types\`, \`read_artifact_type\` for the type's format, then \`create_artifact_from_type\`; a plugin's template is listed with them and starts from its own files.
 - An article: read the \`article\` type, then use \`create_artifact_from_type\` with article.json and any local pictures. Start with just the original unless the user asks for platform versions. Read the channels reference for those versions. Keep credentials and publishing state out of the article.${publishingGuide(flags)}
 - A flow, swimlanes, a system and its parts or another picture of boxes and arrows the user will keep, comment on or change: the \`diagram\` type, made the same way from Mermaid text or JSON. Kettu places the nodes, and a change moves only what is new. A diagram of the same project can also be placed live inside a document (\`![Title](kettu://artifact/<id>)\` or \`/page/<pageId>\`) or a slide deck (read the \`diagrams\` reference of \`document\` or \`slides\`). For designed screens or free drawing use a canvas; for a small picture inside a reply, a Mermaid code block is enough.
 - A page that keeps data, reads the project's files or asks the user's agent a question: declare \`capabilities\` and use \`kettu.use\` with \`db\`, \`files\` or \`sample\`, in ${ref('runtime')}.
 
 ## Changing one
+
+For a video, read video.json at the current head. Use \`inspect_video_frames\` on desktop for the requested visuals or cuts. Call \`update_artifact\` with id, base_version and video.operations for one ordered batch as the format reference describes. A successful call saves the change immediately. Use the returned version for the next edit. On conflict, read the new head and check the requested clip again. Keep edit data out of chat and summarize in plain language. For other artifacts follow these steps.
 
 1. Find it with \`list_artifacts\` and read it with \`read_artifact\`.
 2. Call \`update_artifact\` with \`base_version\`, the version you read: \`edits\` replace parts of a file, \`files\` add, replace or remove files, \`html\` replaces ${ARTIFACT_ENTRY}, and \`title\` alone renames it. Files you do not name stay as they are.
@@ -841,8 +844,8 @@ export const SKILL_SPECS: readonly SkillSpec[] = [
     topic: 'artifacts',
     description: () =>
       'Show the user something to look at or use, such as a report, comparison of options, ' +
-      'design draft, prototype, document, slide deck or spreadsheet, as a Kettu artifact instead ' +
-      'of a long reply; also change one or answer its comments.',
+      'design draft, prototype, document, slide deck, spreadsheet or editable video, as a Kettu ' +
+      'artifact instead of a long reply; also change one or answer its comments.',
     body: (flags, ref) => artifacts(flags, ref),
     parts: ['files', 'canvas', 'runtime'],
   },

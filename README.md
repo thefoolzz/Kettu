@@ -134,6 +134,7 @@ curl -fsSL https://kettu.sh/relay/install | sudo sh -s -- --domain relay.example
 </p>
 
 - **Unified side panel**: Files, diffs, Git status, per-session terminals, session board, side chat, and live artifacts share one clean tab bar beside the thread.
+- **Video editing** starts in chat. When the agent creates a video, it opens beside the conversation. Expand the editor to cut clips, arrange a storyboard and edit titles, subtitles and narration. Select a clip and describe the change in chat. The agent saves it directly, and you can undo it in the editor. The desktop app keeps imported media locally and exports MP4 using an installed Chrome or Chromium browser.
 - **Interactive artifacts & built-in tools**: Preview pages, docs, slide decks, PDFs, and Office files; annotate elements, export to Word/PowerPoint, or publish to `kettu.page` — plus a built-in browser, iOS/Android device control, and computer use you can take over any time.
 
 ### Workflows & Marketplace

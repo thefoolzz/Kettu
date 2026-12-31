@@ -5,7 +5,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { fitThumbnail, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from '@shared/artifacts'
 import type { ArtifactSummary, ThumbnailPart } from '@shared/artifacts'
 import { CANVAS_FILE, parseCanvasDoc } from '@shared/canvas-doc'
-import { artifactRefOf, host } from '@renderer/lib/host'
+import { artifactHost, artifactRefOf, host } from '@renderer/lib/host'
 import { parseCanvas, thumbnailLayout } from './canvas'
 import { docThumbnailLayout } from './canvas-model'
 
@@ -25,7 +25,9 @@ export type Thumbnail =
   | { state: 'failed' }
 
 /** What a thumbnail is made from: the version, and whether it is a canvas. */
-export type ThumbnailOf = Pick<ArtifactSummary, 'id' | 'version' | 'pages' | 'canvas'>
+export type ThumbnailOf = Pick<ArtifactSummary, 'id' | 'version' | 'pages' | 'canvas'> & {
+  type?: string | null
+}
 
 const isWebClient = (): boolean =>
   typeof window !== 'undefined' &&
@@ -90,6 +92,10 @@ function settle(key: string, thumbnail: Thumbnail): void {
 }
 
 async function render(artifact: ThumbnailOf): Promise<Thumbnail> {
+  if (artifact.type === 'video' && window.kettu.video && artifactHost(artifact.id) === null) {
+    const src = await window.kettu.video.cover(artifact.id, artifact.version)
+    if (src) return { state: 'ready', src, pages: null }
+  }
   let layout = null
   // The summary describes the latest version, so the files say which kind this version is.
   if (artifact.canvas || artifact.pages >= 2) {

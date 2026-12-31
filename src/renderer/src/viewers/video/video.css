@@ -1,0 +1,19 @@
+@import '../common/viewer.css';
+.video-reader {
+  height: 100%;
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: var(--bg-subtle);
+}
+.video-reader p {
+  position: absolute;
+  max-width: 80%;
+  padding: 0.5rem 1rem;
+  background: var(--card);
+  color: var(--secondary);
+  border-radius: var(--radius-card);
+  font-size: var(--text-ui);
+  box-shadow: var(--card-shadow);
+  pointer-events: none;
+}

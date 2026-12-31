@@ -314,6 +314,10 @@
       "group": "workflows",
       "permission": "automation"
     },
+    "get_video_template": {
+      "group": "artifacts",
+      "permission": "artifacts"
+    },
     "get_workflow": {
       "group": "workflows",
       "permission": "automation"
@@ -321,6 +325,10 @@
     "handoff_to_bot": {
       "group": "bots",
       "permission": "bots.manage"
+    },
+    "inspect_video_frames": {
+      "group": "artifacts",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
     },
     "install_extension": {
       "group": "marketplace",
@@ -389,6 +397,10 @@
     "list_tasks": {
       "group": "workflows",
       "permission": "automation"
+    },
+    "list_video_templates": {
+      "group": "artifacts",
+      "permission": "artifacts"
     },
     "list_workflows": {
       "group": "workflows",

@@ -65,6 +65,9 @@ describe('the servers a session attaches with', () => {
       // It only keeps a line for the composer of the calling session.
       'suggest_next_message',
       'read_artifact',
+      'inspect_video_frames',
+      'list_video_templates',
+      'get_video_template',
       'list_artifacts',
       'list_artifact_versions',
       'list_artifact_types',

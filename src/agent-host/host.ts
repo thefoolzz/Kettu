@@ -205,6 +205,8 @@ import { STOP_TIMINGS } from './agent-process'
 import { AgentTrees } from './agent-trees'
 import type { DiagramExportPictures } from '@shared/diagram-embed'
 import { readDocumentFile, readImport, readSheetFile, readSlidesFile } from './artifacts/import'
+import { VideoFrameRequests } from './host/video-frames'
+import { videoMedia } from './artifacts/video-media'
 import { createDiagramArtifact, resolveEmbeddedDiagrams } from './artifacts/embedded-diagrams'
 import { PluginTemplates } from './artifacts/plugin-templates'
 import { ArtifactConsents } from './artifacts/runtime/consent'
@@ -1215,6 +1217,7 @@ export class AgentHost {
   /** The parts of Kettu plugins may use, each with what it cleans up when a plugin stops. */
   private readonly pluginDomains = createPluginDomains(() => this.pluginParts())
   /** What plugins ask of the system, which main does and answers. */
+  readonly videoFrames = new VideoFrameRequests((message) => this.options.send(message))
   readonly pluginSystem = new PluginSystemBridge((message) => this.options.send(message))
   /** The plugin host, which runs the scripts of the installed plugins that are on. */
   private readonly pluginHost: PluginHostClient = new PluginHostClient({
@@ -2460,6 +2463,7 @@ export class AgentHost {
       },
       accountChanged: () => {
         this.runtimeRequests.abortAll()
+        this.videoFrames.abortAll()
         this.hub.broadcast({ type: 'artifacts.consentsChanged' })
       },
       version: (portIds, id, version) =>
@@ -2864,6 +2868,21 @@ export class AgentHost {
       runningTurn: (sessionId) => this.sessions.runningTurn(sessionId),
       inputPictures: (sessionId, indices) => this.sessions.inputPictures(sessionId, indices),
       generatedPicture: (sessionId, index) => this.sessions.generatedPicture(sessionId, index),
+      videoFrames: options.isDesktopApp ? this.videoFrames.render : undefined,
+      creatingVideo: (sessionId, title) => {
+        const ports = this.sessions.audience(sessionId)
+        const account = this.artifacts.account()
+        const type = 'artifacts.videoCreation'
+        const requestId = mcpId()
+        this.hub.send(ports, { type, sessionId, requestId, title })
+        return (id) =>
+          this.hub.send(ports, {
+            type,
+            sessionId,
+            requestId,
+            id: this.artifacts.account() === account ? id : null,
+          })
+      },
       documentCreated: async (id) => {
         if (!this.settings.documentProjectFiles) return null
         try {
@@ -10424,6 +10443,7 @@ export class AgentHost {
     this.revealCalls.clear()
     for (const resolve of this.openBrowserCalls.values()) resolve(false)
     this.openBrowserCalls.clear()
+    this.videoFrames.abortAll()
     this.pluginSystem.dispose()
     for (const resolve of this.decisionRenderCalls.values()) resolve(null)
     this.decisionRenderCalls.clear()
@@ -12900,6 +12920,13 @@ export class AgentHost {
       },
       'artifacts.setParams': (params) => artifacts.setParams(params),
       ...unsavedHandlers(artifacts, this.artifactTypes),
+      ...videoMedia({
+        store: artifacts,
+        providers: this.providerLibrary,
+        root: this.options.userDataPath,
+        image: () => this.agentProviders?.platformModels.image() ?? null,
+        speech: () => this.agentProviders?.platformModels.speech() ?? null,
+      }),
       'artifacts.pictureJobs': pictureJobs({
         store: artifacts,
         root: this.options.userDataPath,

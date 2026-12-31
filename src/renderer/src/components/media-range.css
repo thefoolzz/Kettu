@@ -1,0 +1,36 @@
+.media-range {
+  height: var(--control-height-sm);
+  appearance: none;
+  cursor: pointer;
+  background: transparent;
+}
+.media-range:disabled {
+  cursor: default;
+}
+.media-range::-webkit-slider-runnable-track {
+  height: var(--spacing);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    to right,
+    var(--text-primary) var(--media-progress),
+    var(--bg-selected) var(--media-progress)
+  );
+}
+.media-range::-webkit-slider-thumb {
+  width: calc(3.5 * var(--spacing));
+  height: calc(3.5 * var(--spacing));
+  margin-top: calc(-1.25 * var(--spacing));
+  border-radius: 50%;
+  background: var(--on-fill);
+  box-shadow:
+    0 0 0 var(--hairline) var(--border-strong),
+    var(--elevation-thumb);
+  appearance: none;
+}
+.media-range:focus-visible::-webkit-slider-thumb {
+  outline: var(--border-width-focus) solid var(--focus-ring-color);
+  outline-offset: calc(0.5 * var(--spacing));
+}
+.media-range:active::-webkit-slider-thumb {
+  transform: scale(1.08);
+}

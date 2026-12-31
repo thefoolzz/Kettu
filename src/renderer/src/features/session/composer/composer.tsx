@@ -1002,6 +1002,7 @@ function ComposerInner({
       (picked.artifactId === null || artifactShown(s, sessionId, picked.artifactId)),
   )
   const selection = beside ? picked : null
+  const video = selection && !selection.pictures ? selection.video : null
   useEffect(() => noteComposer(sessionId, () => root.current), [sessionId])
 
   const status = session.status
@@ -1101,6 +1102,7 @@ function ComposerInner({
       activeDelegate !== null && !starting && !heldOutside && !delegating && holds && !blocked,
     // 在 auth_required / failed 停滞态下仍禁止直接向失效智能体发送消息，但已暂存换智能体或跨服务商交接时放行发送。
     canSend:
+      !video?.pending &&
       !withdrawn &&
       (idle
         ? !mustSwitch || pending !== null
@@ -1111,6 +1113,7 @@ function ComposerInner({
     // During an active turn the primary shortcut queues or steers by setting; while idle-waiting
     // on background work, follow-ups go straight into the session via `sessions.queue`.
     canQueue:
+      !video?.pending &&
       !withdrawn &&
       (activeRunning || (waitingBackground && !heldOutside)) &&
       holds &&
@@ -1647,7 +1650,7 @@ function ComposerInner({
     const sent = selection && (selection.pictures || expandedPrompt.trim()) ? selection : null
     const pictures = sent?.pictures?.ready
     const prompt = sent && !sent.pictures ? selectionPrompt(withArtifacts, sent) : withArtifacts
-    if (sent) setPaneSelection(null)
+    if (sent && !video?.pinned) setPaneSelection(null)
     const text = commentsMessage(
       comments,
       pictures ? `${prompt}\n\n${pictures.hints}`.trim() : prompt,

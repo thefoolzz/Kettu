@@ -131,8 +131,12 @@ export async function callSpeech(
     if (audio.toString('ascii', 0, 4) !== 'RIFF' || audio.toString('ascii', 8, 12) !== 'WAVE')
       return fail('Invalid WAV response.')
     const file = await saveMedia(folder, 'speech', 'wav', audio, cancel)
+    const receipt = response.headers.get('x-request-id')
+    const requestId = receipt && /^[a-zA-Z0-9_.:-]{1,128}$/.test(receipt) ? receipt : undefined
     return {
-      content: [{ type: 'text', text: JSON.stringify({ path: file, bytes: audio.length }) }],
+      content: [
+        { type: 'text', text: JSON.stringify({ path: file, bytes: audio.length, requestId }) },
+      ],
     }
   } catch (error) {
     return fail(

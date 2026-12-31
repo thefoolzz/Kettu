@@ -42,6 +42,7 @@ export const ARTIFACT_DEFINITIONS = {
     exports: ['png', 'svg', 'mmd'],
     modes: EDITABLE,
   },
+  video: { entry: 'video.json', viewers: { 1: 'video' }, exports: [], modes: ['view', 'edit'] },
   article: { entry: 'article.json', viewers: { 1: 'article' }, exports: [], modes: EDITABLE },
 } as const satisfies Record<string, ArtifactDefinition>
 
@@ -51,6 +52,10 @@ export const ARTIFACT_TYPES = Object.keys(ARTIFACT_DEFINITIONS) as readonly Arti
 /** All user-facing kinds, including the two HTML-based formats. */
 export type ArtifactKind = ArtifactTypeName | 'web' | 'canvas'
 export const ARTIFACT_KINDS: readonly ArtifactKind[] = [...ARTIFACT_TYPES, 'web', 'canvas']
+
+/** Videos open directly from the conversation that produced them. */
+export const ASK_ARTIFACT_KINDS = ARTIFACT_KINDS.filter((kind) => kind !== 'video')
+export type AskArtifactKind = (typeof ASK_ARTIFACT_KINDS)[number]
 
 function byType<T>(
   select: (definition: ArtifactDefinition) => T,

@@ -81,6 +81,8 @@ import { openAttachmentPath } from '../attachments/open-attachment'
 import { TextDialog, type TextDialogTarget } from '../attachments/text-dialog'
 import { replayThumb } from '../attachments/thumb'
 import { Clamp } from '../clamp'
+import { splitVideoReference } from '@renderer/features/artifacts/video/reference'
+import { SentVideoChip } from '@renderer/features/artifacts/video/reference-chip'
 import { splitAttachedArtifactsPrompt } from '../composer/artifact-attachments'
 import { SentBrowserAnnotationChips } from '../composer/browser-annotation-chips'
 import { splitBrowserAnnotationsPrompt } from '../composer/browser-annotations'
@@ -177,7 +179,9 @@ export function UserContentView({
   const contentPath = sessionPath ?? projectPath
   const composerHostId =
     contentPath !== null ? hostOfPath(contentPath) : sessionId ? sessionHost(sessionId) : null
-  const rawText = textOf(content)
+  const message = textOf(content)
+  const video = splitVideoReference(message)
+  const rawText = video?.text ?? message
   const parsedArtifacts = splitAttachedArtifactsPrompt(rawText)
   const afterArtifacts = parsedArtifacts ? parsedArtifacts.text : rawText
   const parsedBrowser = splitBrowserAnnotationsPrompt(afterArtifacts)
@@ -199,7 +203,7 @@ export function UserContentView({
   const unplacedSessions: SessionMentionRef[] = restoredSessions?.unplaced ?? []
   const mentionedHosts: HostMentionRef[] = parsedHosts?.hosts ?? []
   const mentionedModels: ModelMentionRef[] = parsedModels?.models ?? []
-  const hasAttachedArtifacts = attachedArtifacts.length > 0
+  const hasAttachedArtifacts = attachedArtifacts.length > 0 || !!video
   const hiddenArtifacts = useArtifactsStore((s) => (hasAttachedArtifacts ? s.hidden : undefined))
   useEffect(() => {
     if (!hasAttachedArtifacts) return
@@ -237,6 +241,7 @@ export function UserContentView({
           </Clamp>
         </div>
       )}
+      {video && !hiddenArtifacts?.has(video.ref.id) && <SentVideoChip item={video.ref} />}
       {visibleArtifacts.length > 0 && (
         <SessionIdContext value={sessionId ?? null}>
           <div

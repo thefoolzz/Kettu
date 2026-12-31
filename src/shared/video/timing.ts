@@ -1,0 +1,136 @@
+import { type VideoClip, type VideoProject } from '../video'
+
+export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
+export const end = (c: VideoClip) => c.start + c.duration
+export const mainClips = (p: VideoProject) =>
+  p.clips.filter((c) => c.track === 'main').sort((a, b) => a.start - b.start)
+export const mainEnd = (p: VideoProject) => Math.max(0, ...mainClips(p).map(end))
+
+export function shots(p: VideoProject) {
+  const groups = new Map<string, VideoClip[]>()
+  for (const c of mainClips(p)) {
+    const list = groups.get(c.shot!) ?? []
+    list.push(c)
+    groups.set(c.shot!, list)
+  }
+  return [...groups.values()].map((list) => ({
+    first: list[0],
+    start: list[0].start,
+    end: Math.max(...list.map(end)),
+    pieces: list.length,
+  }))
+}
+
+export const sourceFrames = (clip: VideoClip) => clip.sourceDuration ?? clip.duration
+export const playbackRate = (clip: VideoClip) => sourceFrames(clip) / clip.duration
+
+/** A trim changes the source interval at the current speed. A retime keeps the interval. */
+export function trimmedDuration(c: VideoClip, duration: number) {
+  return c.sourceDuration === undefined
+    ? { duration }
+    : {
+        duration,
+        sourceDuration: Math.round(duration * playbackRate(c)),
+      }
+}
+export function availableDuration(c: VideoClip, frames: number) {
+  return Math.floor(((frames - (c.trim ?? 0)) * c.duration) / sourceFrames(c))
+}
+
+/** An unlinked bed that exactly spans the cut follows its end, up to the available source. */
+export function fitSoundtrack(before: VideoProject, after: VideoProject): VideoProject {
+  const oldEnd = mainEnd(before)
+  const through = mainEnd(after)
+  if (!oldEnd || !through || through === oldEnd) return after
+  return {
+    ...after,
+    clips: after.clips.map((c) => {
+      if (c.track !== 'music' || c.shot || c.start || !(c.followEnd ?? c.duration === oldEnd))
+        return c
+      const frames = before.assets.find((a) => a.id === c.asset)?.frames
+      if (!frames) return c
+      const duration = Math.min(through, availableDuration(c, frames))
+      return duration === c.duration ? c : { ...c, ...trimmedDuration(c, duration) }
+    }),
+  }
+}
+
+function retimeLayers(p: VideoProject, shot: string, from: number, to: number, delta: number) {
+  const length = to - from
+  const scale = (at: number) => {
+    if (at <= from) return at
+    if (at >= to) return at + delta
+    return from + Math.round(((at - from) * (length + delta)) / length)
+  }
+  const timed = new Set(p.assets.filter((a) => a.kind !== 'image').map((a) => a.id))
+  const layers = p.clips.filter((c) => c.shot === shot && c.track !== 'main')
+  const retimed = new Map<string, VideoClip>()
+  // Share rounded boundaries between cues. Reserve one frame for each non-empty interval,
+  // including very short cues squeezed against either end of the shot.
+  const bounds = new Map<number, number>()
+  const endings = new Map<number, number>()
+  for (const c of layers) {
+    bounds.set(c.start, scale(c.start))
+    bounds.set(end(c), scale(end(c)))
+    endings.set(c.start, Math.min(endings.get(c.start) ?? Infinity, end(c)))
+  }
+  const points = [...bounds.keys()].sort((a, b) => b - a)
+  let limit = Infinity
+  for (const at of points) {
+    const finish = endings.get(at)
+    if (finish !== undefined) limit = Math.min(limit, bounds.get(finish)! - 1)
+    const target = Math.min(limit, bounds.get(at)!)
+    bounds.set(at, target)
+    limit = target
+  }
+  let floor = -Infinity
+  const starts = new Map<number, number>()
+  for (const c of layers) starts.set(end(c), Math.max(starts.get(end(c)) ?? -Infinity, c.start))
+  for (const at of points.reverse()) {
+    const start = starts.get(at)
+    if (start !== undefined) floor = Math.max(floor, bounds.get(start)! + 1)
+    if (at >= from) floor = Math.max(floor, from)
+    const target = Math.max(floor, bounds.get(at)!)
+    bounds.set(at, target)
+    floor = target
+  }
+  for (const c of layers) {
+    const start = bounds.get(c.start)!
+    const finish = bounds.get(end(c))!
+    // Refuse a cut too short to retain all cues, instead of leaking them into the next shot.
+    const duration = end(c) <= to && finish > to + delta ? 0 : finish - start
+    if (start === c.start && duration === c.duration) continue
+    const next = { ...c, start, duration }
+    if (c.asset && timed.has(c.asset) && duration !== c.duration) {
+      if (duration === sourceFrames(c)) delete next.sourceDuration
+      else next.sourceDuration = sourceFrames(c)
+    }
+    retimed.set(c.id, next)
+  }
+  return retimed
+}
+
+/** A ripple cut changes one main piece, refits its shot and shifts all later shots together. */
+export function resizeShot(p: VideoProject, c: VideoClip, duration: number): VideoProject {
+  if (duration === c.duration || c.track !== 'main') return p
+  const delta = duration - c.duration
+  const groups = shots(p)
+  const group = groups.find((s) => s.first.shot === c.shot)!
+  const later = new Set(groups.filter((s) => s.start >= end(c)).map((s) => s.first.shot))
+  const removeShot = duration === 0 && group.pieces === 1
+  const linked = removeShot ? null : retimeLayers(p, c.shot!, group.start, group.end, delta)
+  const clips: VideoClip[] = []
+  for (const n of p.clips) {
+    if (n.shot === c.shot) {
+      if (removeShot) continue
+      if (n.id === c.id) {
+        if (duration) clips.push({ ...c, ...trimmedDuration(c, duration) })
+      } else if (n.track === 'main' && n.start >= end(c)) {
+        clips.push({ ...n, start: n.start + delta })
+      } else clips.push(linked?.get(n.id) ?? n)
+    } else if (n.shot && later.has(n.shot)) {
+      clips.push({ ...n, start: n.start + delta })
+    } else clips.push(n)
+  }
+  return fitSoundtrack(p, { ...p, clips })
+}

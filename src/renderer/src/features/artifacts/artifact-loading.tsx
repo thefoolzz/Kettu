@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { ARTIFACT_KINDS } from '@shared/artifact-types'
+import { ASK_ARTIFACT_KINDS } from '@shared/artifact-types'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 
 /** Keep the shell occupied on a cold import, including direct links without a card. */
@@ -17,7 +17,7 @@ export function ArtifactLoading({ library = false }: { library?: boolean }) {
         <div className="ui-as-page @container flex flex-col gap-4">
           <Skeleton className="h-4 w-2/3" />
           <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @2xl:grid-cols-3">
-            {ARTIFACT_KINDS.map((kind) => (
+            {ASK_ARTIFACT_KINDS.map((kind) => (
               <Skeleton key={kind} className="h-12" />
             ))}
           </div>

@@ -5900,6 +5900,10 @@ export const HOST_METHODS = [
   'artifacts.repin',
   ...ARTIFACT_COMMENT_BATCH_METHODS,
   'artifacts.editElement',
+  'artifacts.videoModels',
+  'artifacts.generateVideoMedia',
+  'artifacts.stopVideoMedia',
+  'artifacts.writeVideo',
   'artifacts.writeDiagram',
   'artifacts.pictureJobs',
   'artifacts.writePictures',
@@ -6150,6 +6154,10 @@ export type HostEvent =
   // To a port watching the host's load: the reading.
   | { type: 'host.load'; load: HostLoad }
   | { type: 'artifacts.changed' } // the list changed; a page showing it reads again
+  // A live pair for the calling session's audience. Never replayed with the thread.
+  | ({ type: 'artifacts.videoCreation'; sessionId: string; requestId: string } & (
+      { title: string } | { id: string | null }
+    ))
   | { type: 'artifacts.version'; id: string; version: number }
   // To every port: the owner's seen version of the artifact moved, as `artifacts.seen` recorded it.
   | { type: 'artifacts.seen'; id: string; version: number }

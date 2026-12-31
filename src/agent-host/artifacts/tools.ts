@@ -9,7 +9,6 @@ import {
 } from '@shared/artifact-capabilities'
 import {
   ARTIFACT_ENTRY,
-  ARTIFACT_PATH_CHARS,
   artifactFileType,
   artifactPathProblem,
   caseClash,
@@ -63,6 +62,24 @@ import type { Declaration } from './runtime/calls'
 import { countPages } from './pages'
 import { PICTURES_SCHEMA, pictureInputs } from './picture-input'
 import { pictureSet } from './picture-writes'
+import { result, boundedLines } from './tool-results'
+import {
+  FILE_LIST,
+  OPTIONAL_PATH,
+  PATH,
+  SOURCE_CHARS,
+  filesSchema,
+  object,
+  type Schema,
+} from './file-schemas'
+import {
+  CREATE_TEMPLATE_SCHEMA,
+  VIDEO_TEMPLATE_TOOLS,
+  videoTemplates,
+  videoTemplateFiles,
+} from './video-templates'
+import { INSPECT_FRAMES, inspectVideoFrames, type InspectFrames } from './video-frames'
+import { videoUpdate, VIDEO_EDIT_SCHEMA, VIDEO_EDIT_RESULT } from './video-edit'
 import { readSource, SourceError } from './sources'
 import { HostError } from '../errors'
 import { CanvasUnsavedError } from './live-canvas'
@@ -80,7 +97,6 @@ export const WRITES_PER_MINUTE = 60
 /** The text read_artifact returns at once, in characters, unless a call asks for less or more. */
 export const READ_CHARS = 100_000
 const MAX_READ_CHARS = 1_000_000
-const SOURCE_CHARS = 4_096
 const QUERY_CHARS = 200
 const LIST_LIMIT = 200
 const LIST_DEFAULT = 50
@@ -158,13 +174,13 @@ export interface ArtifactToolsDeps {
    * with, or null when the host saves no new document into its project.
    */
   documentCreated?(id: string): Promise<string | null>
+  videoFrames?: InspectFrames
+  creatingVideo?(sessionId: string, title: string): (id: string | null) => void
   /** Shows a write's place to the artifact's viewers while it runs; `settle` says how it ended. */
   writers?: { called(sessionId: string, tool: string, input: unknown): (ok: boolean) => void }
 }
 
 // Schemas.
-
-type Schema = Record<string, unknown>
 
 const ID: Schema = {
   type: 'string',
@@ -185,66 +201,6 @@ const OPTIONAL_TITLE: Schema = {
 const HTML: Schema = {
   type: 'string',
   description: `${ARTIFACT_ENTRY}, UTF-8 up to 5 MiB.`,
-}
-const PATH: Schema = {
-  type: 'string',
-  minLength: 1,
-  maxLength: ARTIFACT_PATH_CHARS,
-  description: 'Relative artifact path.',
-}
-const OPTIONAL_PATH: Schema = {
-  type: 'string',
-  maxLength: ARTIFACT_PATH_CHARS,
-}
-
-function fileItems(update: boolean): Schema {
-  return object(
-    {
-      path: PATH,
-      content: {
-        type: 'string',
-        description: update
-          ? 'UTF-8 text, at most 5 MiB; omit with source or remove.'
-          : 'UTF-8, up to 5 MiB.',
-      },
-      source: {
-        type: 'string',
-        maxLength: SOURCE_CHARS,
-        description: update
-          ? 'Working-directory file path, at most 20 MiB (images, fonts, large files); omit with content or remove.'
-          : 'Working-directory path, up to 20 MiB.',
-      },
-      ...(update ? { remove: { type: 'boolean', description: 'true removes the file.' } } : {}),
-    },
-    ['path'],
-  )
-}
-
-function filesSchema(mode: 'create' | 'update' | 'typed'): Schema {
-  const update = mode === 'update'
-  return {
-    type: 'array',
-    maxItems: VERSION_FILES,
-    items: fileItems(update),
-    description:
-      mode === 'update'
-        ? 'Files to add, replace or remove, each with one of content, source or remove.'
-        : mode === 'typed'
-          ? 'Content files for the type (article.json, document.md, slides.json, workbook.json, diagram.json or a .mmd) and images, each with content or source.'
-          : `content or source: ${ARTIFACT_ENTRY} (unless html), or ${CANVAS_FILE} + pages.`,
-  }
-}
-
-const FILE_LIST: Schema = {
-  type: 'array',
-  items: object(
-    {
-      path: PATH,
-      size: { type: 'integer', description: 'Bytes.' },
-      type: { type: 'string', description: 'The type it is served with.' },
-    },
-    ['path', 'size', 'type'],
-  ),
 }
 const CAPABILITIES: Schema = {
   type: 'array',
@@ -291,17 +247,6 @@ const PLACES_MORE: Schema = {
   type: 'integer',
   minimum: 0,
   description: 'How many more places there are than places lists.',
-}
-
-interface ObjectSchema {
-  [key: string]: unknown
-  type: 'object'
-  properties: Record<string, Schema>
-  required: string[]
-}
-
-function object(properties: Record<string, Schema>, required: string[] = []): ObjectSchema {
-  return { type: 'object', properties, required, additionalProperties: false }
 }
 
 const ERROR_CODES: ToolErrorCode[] = [
@@ -445,13 +390,16 @@ export const TOOLS: Tool[] = [
     ),
     annotations: { ...ON_ARTIFACTS, readOnlyHint: true },
   },
+  INSPECT_FRAMES,
+  ...VIDEO_TEMPLATE_TOOLS,
   {
     name: 'update_artifact',
     title: 'Update artifact',
     description:
       'Updates an artifact as a new version from base_version (refused on write conflict; ' +
       `re-read first). Use html (replaces ${ARTIFACT_ENTRY}), files (add/replace/remove), edits ` +
-      '(each old_text must match once after prior files/edits), capabilities, or canvas ops ' +
+      '(each old_text must match once after prior files/edits), video for timeline edits, ' +
+      'capabilities or canvas ops ' +
       '(topic canvas); unnamed files stay intact, atomic on failure. Title alone renames without ' +
       'a new version.',
     inputSchema: object(
@@ -459,11 +407,11 @@ export const TOOLS: Tool[] = [
         id: ID,
         base_version: {
           ...VERSION,
-          description:
-            'The version your change starts from; needed with html, files, edits, capabilities or canvas.',
+          description: 'Required except for renames.',
         },
         html: HTML,
         files: filesSchema('update'),
+        video: VIDEO_EDIT_SCHEMA,
         edits: {
           type: 'array',
           maxItems: EDITS,
@@ -494,17 +442,21 @@ export const TOOLS: Tool[] = [
       },
       ['id'],
     ),
-    outputSchema: output({
-      id: ID,
-      version: VERSION,
-      pages: PAGES,
-      link: LINK,
-      places: {
-        ...PLACE_LIST,
-        description: `${PLACE_LIST.description} Only the places this version changed.`,
+    outputSchema: output(
+      {
+        id: ID,
+        version: VERSION,
+        pages: PAGES,
+        link: LINK,
+        places: {
+          ...PLACE_LIST,
+          description: `${PLACE_LIST.description} Only the places this version changed.`,
+        },
+        places_more: PLACES_MORE,
+        ...VIDEO_EDIT_RESULT,
       },
-      places_more: PLACES_MORE,
-    }),
+      Object.keys(VIDEO_EDIT_RESULT),
+    ),
     annotations: { ...ON_ARTIFACTS, destructiveHint: false, idempotentHint: false },
   },
   {
@@ -663,11 +615,16 @@ export const TOOLS: Tool[] = [
     name: 'create_artifact_from_type',
     title: 'Create artifact from type',
     description:
-      'Makes a new artifact of a type at version 1 from its content files, checked against the ' +
-      "type's format; a refusal says what to fix. read_artifact_type explains the files. With " +
-      "template it begins from a plugin's starter files, and files is only what you change.",
+      'Create a typed artifact from files or a plugin template. See read_artifact_type. For video, video_template from get_video_template can supply video.json.',
     inputSchema: object(
-      { type: TYPE, template: TEMPLATE, title: TITLE, files: filesSchema('typed'), note: NOTE },
+      {
+        type: TYPE,
+        template: TEMPLATE,
+        video_template: CREATE_TEMPLATE_SCHEMA,
+        title: TITLE,
+        files: filesSchema('typed'),
+        note: NOTE,
+      },
       ['type', 'title'],
     ),
     outputSchema: output({
@@ -771,6 +728,9 @@ const TOOL_NAMES = new Set(TOOLS.map((tool) => tool.name))
 /** 产物只读查询工具，不修改数据，可在所有权限模式下自动放行。 */
 export const ARTIFACT_READ_TOOLS: readonly string[] = [
   'read_artifact',
+  'inspect_video_frames',
+  'list_video_templates',
+  'get_video_template',
   'list_artifacts',
   'list_artifact_versions',
   'list_artifact_types',
@@ -1152,37 +1112,7 @@ function count(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
 }
 
-// Results.
-
-const MAX_LIST_TEXT_CHARS = 64 * 1024
 const MAX_VERSIONS_IN_TEXT = 100
-
-function boundedLines(
-  header: string,
-  items: readonly string[],
-  moreLabel: (remaining: number) => string,
-  maxItems = items.length,
-): string {
-  if (items.length === 0) return header
-  const lines: string[] = []
-  let used = header.length
-  const cap = Math.min(items.length, maxItems)
-  for (let i = 0; i < cap; i++) {
-    const line = items[i]!
-    if (lines.length > 0 && used + line.length + 1 > MAX_LIST_TEXT_CHARS) {
-      lines.push(moreLabel(items.length - i))
-      return `${header}\n${lines.join('\n')}`
-    }
-    lines.push(line)
-    used += line.length + 1
-  }
-  if (cap < items.length) lines.push(moreLabel(items.length - cap))
-  return `${header}\n${lines.join('\n')}`
-}
-
-function result(text: string, value: Record<string, unknown>): CallToolResult {
-  return { content: [{ type: 'text', text }], structuredContent: value }
-}
 
 /** What a typed write's content got wrong, and where to read how it should be. */
 function contentRefusal(error: ContentError): ToolError {
@@ -1227,10 +1157,24 @@ export class ArtifactTools {
   }
 
   /** Serves a call; a refusal becomes a tool error, anything else a failure of the request. */
-  async call(caller: Caller, name: string, input: unknown): Promise<CallToolResult> {
+  async call(
+    caller: Caller,
+    name: string,
+    input: unknown,
+    signal?: AbortSignal,
+  ): Promise<CallToolResult> {
     const settle = this.deps.writers?.called(caller.sessionId, name, input)
     try {
-      const result = await this.run(caller, name, input)
+      const result =
+        name === INSPECT_FRAMES.name
+          ? await inspectVideoFrames(
+              this.deps,
+              caller,
+              args(input, ['id', 'version', 'frames']),
+              invalid,
+              signal,
+            )
+          : await this.run(caller, name, input)
       settle?.(result.isError !== true)
       return result
     } catch (error) {
@@ -1271,6 +1215,7 @@ export class ArtifactTools {
           args(input, [
             'id',
             'base_version',
+            'video',
             'html',
             'files',
             'edits',
@@ -1294,6 +1239,20 @@ export class ArtifactTools {
         return this.reply(caller, args(input, ['id', 'thread', 'text']))
       case 'resolve_comment':
         return this.resolveThread(caller, args(input, ['id', 'thread']))
+      case 'list_video_templates':
+      case 'get_video_template':
+        return Promise.resolve(
+          videoTemplates(
+            name,
+            args(
+              input,
+              name === 'list_video_templates'
+                ? ['kind', 'query', 'locale']
+                : ['id', 'locale', 'fps'],
+            ),
+            invalid,
+          ),
+        )
       case 'list_artifact_types':
         args(input, [])
         return this.listTypes()
@@ -1302,7 +1261,7 @@ export class ArtifactTools {
       case 'create_artifact_from_type':
         return this.createFromType(
           caller,
-          args(input, ['type', 'template', 'title', 'files', 'note']),
+          args(input, ['type', 'template', 'video_template', 'title', 'files', 'note']),
         )
       default:
         throw new Error(`Unknown tool ${name}`)
@@ -1839,6 +1798,10 @@ export class ArtifactTools {
 
   private async update(caller: Caller, o: Args): Promise<CallToolResult> {
     const artifactId = id(o)
+    const video =
+      o.video == null
+        ? null
+        : videoUpdate(this.deps, caller, o, artifactId, wholeNumber(o, 'base_version', 1), invalid)
     const hasFiles = o.files !== undefined && o.files !== null && !isEmptyArray(o.files)
     const hasEdits = o.edits !== undefined && o.edits !== null && !isEmptyArray(o.edits)
     const hasCanvas = o.canvas !== undefined && o.canvas !== null && !isEmptyArray(o.canvas)
@@ -1849,6 +1812,7 @@ export class ArtifactTools {
       o.html !== null &&
       !(hasOtherChange && typeof o.html === 'string' && o.html.trim() === '')
     const changes = [
+      ...(video ? ['video'] : []),
       ...(hasHtml ? ['html'] : []),
       ...(hasFiles ? ['files'] : []),
       ...(hasEdits ? ['edits'] : []),
@@ -1893,11 +1857,13 @@ export class ArtifactTools {
     }
     if (changes.length === 0) {
       throw invalid(
-        'Give html, files, edits, capabilities or canvas for a new version, or a title alone to rename.',
+        'Give html, files, edits, video, capabilities or canvas for a new version, or a title alone to rename.',
       )
     }
     if (o.base_version === undefined || o.base_version === null) {
-      throw invalid('base_version is needed with html, files, edits, capabilities or canvas.')
+      throw invalid(
+        'base_version is needed with html, files, edits, video, capabilities or canvas.',
+      )
     }
     const declared = declaration(o)
     const baseVersion = wholeNumber(o, 'base_version', 1)
@@ -1932,6 +1898,7 @@ export class ArtifactTools {
           baseVersion,
           declared,
           versionNote,
+          video,
           specs,
           list,
           html: hasHtml,
@@ -1949,6 +1916,7 @@ export class ArtifactTools {
       baseVersion: number
       declared: Declaration | undefined
       versionNote: string | null
+      video: ReturnType<typeof videoUpdate> | null
       specs: readonly FileSpec[]
       list: readonly Edit[]
       html: boolean
@@ -1962,9 +1930,14 @@ export class ArtifactTools {
       // The latest version: a write lands on it when no file it writes changed since its base,
       // which the store checks.
       let head = await store.get(artifactId, this.projectReach(caller))
-      // A diagram's write is merged with the user's edits, so those a viewer holds land first.
-      if (head.type?.name === 'diagram' && store.edits.has(artifactId)) {
-        await store.edits.settle(artifactId)
+      // Flush viewer drafts before computing a document-wide change.
+      if (
+        (head.type?.name === 'diagram' || (head.type?.name === 'video' && input.video)) &&
+        store.edits.has(artifactId)
+      ) {
+        const unsaved = await store.edits.settle(artifactId)
+        if (input.video && unsaved)
+          throw invalid('The video has unsaved changes. Save them and read it again.')
         head = await store.get(artifactId, this.projectReach(caller))
       }
       // A typed version keeps its format; Kettu moves it to a new one when it is opened.
@@ -1975,6 +1948,10 @@ export class ArtifactTools {
         )
       }
       const typed = head.type
+      if (typed?.name === 'video' && !input.video)
+        throw invalid(
+          'Use update_artifact with id, base_version and video. Read the video format reference.',
+        )
       const mergeDiagram = typed?.name === 'diagram' && baseVersion < head.artifact.head
       const base = mergeDiagram
         ? await store.get(artifactId, { ...this.projectReach(caller), version: baseVersion })
@@ -1982,7 +1959,7 @@ export class ArtifactTools {
       const draft = await this.draft(
         caller,
         base,
-        specs,
+        input.video ? [await input.video.file(head)] : specs,
         // An edit names the typed artifact's content file when it names no file.
         typed
           ? list.map((e) =>
@@ -1993,6 +1970,7 @@ export class ArtifactTools {
         canvas?.data ?? null,
         mergeDiagram ? head : null,
       )
+      input.video?.check()
       const editor = this.turn(caller)
       const { version } = await store.write({
         id: artifactId,
@@ -2013,12 +1991,20 @@ export class ArtifactTools {
         .catch(() => null)
       const places = await placesOf(store, written)
       const changed = changedPlaces(places, changes)
+      const timeline = input.video?.summary()
       return result(
         `Updated ${artifactId} to version ${version}, ${kindText(head.type, draft, places)}` +
           `${filesText(draft.files)}.` +
           placesText(artifactId, changed, 'The places it changed') +
-          notesText(draft.notes),
-        { id: artifactId, version, pages: draft.pages, ...placeFields(artifactId, changed) },
+          notesText(draft.notes) +
+          (timeline ? '\n' + JSON.stringify(timeline) : ''),
+        {
+          id: artifactId,
+          version,
+          pages: draft.pages,
+          ...placeFields(artifactId, changed),
+          ...timeline,
+        },
       )
     }
   }
@@ -2107,6 +2093,8 @@ export class ArtifactTools {
     const version = wholeNumber(o, 'version', 1)
     const baseVersion = wholeNumber(o, 'base_version', 1)
     const editor = this.turn(caller)
+    if ((await this.deps.store.get(artifactId, this.projectReach(caller))).type?.name === 'video')
+      throw invalid('Video history is restored by the user.')
     const restored = await this.limited(caller, () =>
       this.deps.store.restore({
         id: artifactId,
@@ -2361,6 +2349,7 @@ export class ArtifactTools {
   }
 
   private async createFromType(caller: Caller, o: Args): Promise<CallToolResult> {
+    if (o.video_template != null) o = { ...o, files: videoTemplateFiles(o, invalid) }
     const template = await this.templateOf(o)
     const name = template ? template.type : this.typeOf(o)
     const input = { title: title(o), note: note(o) }
@@ -2386,40 +2375,53 @@ export class ArtifactTools {
     const project = this.requireProject(caller)
     const type = { name, format: this.types.current(name) }
     return this.limited(caller, async () => {
-      const draft = await this.draft(caller, null, specs, [], type)
       const editor = this.turn(caller)
-      const { id, version } = await this.deps.store.create({
-        ...input,
-        project,
-        sessionId: caller.external?.starterId ?? caller.sessionId,
-        files: draft.changes.map(({ path, data }) => ({ path, data: data! })),
-        pages: draft.pages,
-        type,
-        ...(editor ? { editor } : {}),
-      })
-      const places = await placesOf(this.deps.store, await this.deps.store.get(id, { project }))
-      const projectFile =
-        name === 'document' ? ((await this.deps.documentCreated?.(id)) ?? null) : null
-      return result(
-        `Created ${id} version ${version} from the ${name} type` +
-          `${template ? ` and the template ${template.id} of the plugin ${template.plugin}` : ''}` +
-          `${filesText(draft.files)}. Kettu shows it with its viewer; change it with ` +
-          `update_artifact.${placesText(id, places, 'Its places')}` +
-          notesText(draft.notes) +
-          (projectFile
-            ? ` Kettu also saved it in the project as ${projectFile}, with its pictures under ` +
-              `images/ beside it, and writes every new version of the artifact there; change ` +
-              `the artifact, not that file.`
-            : ''),
-        {
-          id,
-          version,
-          type: name,
-          format: type.format,
-          ...placeFields(id, places),
-          ...(projectFile ? { project_file: projectFile } : {}),
-        },
-      )
+      const finish =
+        name === 'video' && editor && !caller.external
+          ? this.deps.creatingVideo?.(caller.sessionId, input.title)
+          : undefined
+      let created: string | null = null
+      try {
+        const draft = await this.draft(caller, null, specs, [], type)
+        const { id, version } = await this.deps.store.create({
+          ...input,
+          project,
+          sessionId: caller.external?.starterId ?? caller.sessionId,
+          files: draft.changes.map(({ path, data }) => ({ path, data: data! })),
+          pages: draft.pages,
+          type,
+          ...(editor ? { editor } : {}),
+        })
+        created = id
+        const places = await placesOf(this.deps.store, await this.deps.store.get(id, { project }))
+        const projectFile =
+          name === 'document' ? ((await this.deps.documentCreated?.(id)) ?? null) : null
+        return result(
+          `Created ${id} version ${version} from the ${name} type` +
+            `${template ? ` and the template ${template.id} of the plugin ${template.plugin}` : ''}` +
+            `${filesText(draft.files)}. ` +
+            (name === 'video'
+              ? 'For later edits, use update_artifact with video and the current base_version.'
+              : 'Kettu shows it with its viewer; change it with update_artifact.') +
+            placesText(id, places, 'Its places') +
+            notesText(draft.notes) +
+            (projectFile
+              ? ` Kettu also saved it in the project as ${projectFile}, with its pictures under ` +
+                `images/ beside it, and writes every new version of the artifact there; change ` +
+                `the artifact, not that file.`
+              : ''),
+          {
+            id,
+            version,
+            type: name,
+            format: type.format,
+            ...placeFields(id, places),
+            ...(projectFile ? { project_file: projectFile } : {}),
+          },
+        )
+      } finally {
+        finish?.(editor?.current() ? created : null)
+      }
     })
   }
 }

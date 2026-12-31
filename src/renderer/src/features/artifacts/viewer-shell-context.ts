@@ -67,7 +67,8 @@ export function sideRoom(width: number): SideRoom {
  * A place in the shell a kind fills: the contents card and its head, its own right card, the tools
  * at the foot's middle, the zoom at the foot's right, and the notice at the top.
  */
-export type Slot = 'left' | 'leftHead' | 'right' | 'dock' | 'zoom' | 'pill'
+export type Slot =
+  'left' | 'leftHead' | 'right' | 'dock' | 'zoom' | 'pill' | 'videoModes' | 'videoActions'
 
 /** The zoom as the bar's More lists it where the foot has no room for it. */
 export interface FoldedZoom {
@@ -103,6 +104,8 @@ export interface ShellValue {
   /** The viewer body container (`.avs-body`), for portaling viewer-scoped popovers. */
   body: HTMLElement | null
   targets: Record<Slot, HTMLElement | null>
+  videoModesTarget: (el: HTMLElement | null) => void
+  videoActionsTarget: (el: HTMLElement | null) => void
   /** The left card, for controls that show and hide it; null for a kind without one. */
   leftCard: { shown: boolean; popped: boolean; setShown: (shown: boolean) => void } | null
   /** The zoom while the bar's More holds it. */
@@ -127,7 +130,18 @@ export const NO_SHELL: ShellValue = {
   open: { left: false, right: false },
   cards: { left: null, right: null },
   body: null,
-  targets: { left: null, leftHead: null, right: null, dock: null, zoom: null, pill: null },
+  targets: {
+    left: null,
+    leftHead: null,
+    right: null,
+    dock: null,
+    zoom: null,
+    pill: null,
+    videoModes: null,
+    videoActions: null,
+  },
+  videoModesTarget: () => {},
+  videoActionsTarget: () => {},
   leftCard: null,
   foldedZoom: null,
   setFoldedZoom: () => {},

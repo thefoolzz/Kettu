@@ -33,7 +33,7 @@ function contentsCount(
 ): string | null | undefined {
   // A missing count keeps the heading while the list's skeleton is visible.
   if (opening && kind && kind !== 'web') return null
-  if (!showing || !kind) return undefined
+  if (!showing || !kind || type === 'video') return undefined
   if (type === 'document' || type === 'article') {
     return docOutline ? t('outline.count', { count: docOutline.sections.length }) : undefined
   }

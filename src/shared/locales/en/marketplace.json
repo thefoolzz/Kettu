@@ -872,6 +872,7 @@
         "slides": "Slides",
         "sheet": "Sheet",
         "diagram": "Diagram",
+        "video": "Video",
         "article": "Article"
       },
       "templateFiles_one": "{{count}} starter file",

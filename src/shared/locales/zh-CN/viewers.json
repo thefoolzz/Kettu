@@ -1,4 +1,5 @@
 {
+  "video": { "local": "在本机剪辑台中查看完整素材", "empty": "空白视频" },
   "edit": {
     "start": "编辑",
     "startLabel": "编辑文字",

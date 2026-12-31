@@ -3,6 +3,7 @@
 // from a type is checked here against its format.
 
 import { isImagePath } from '@shared/artifact-document'
+import { embeddedVideoKind } from '@shared/video'
 import {
   type ARTIFACT_DEFINITIONS,
   ARTIFACT_TYPES,
@@ -17,6 +18,7 @@ import { documentType } from './document'
 import { imageInfo } from '@shared/image-info'
 import { sheetType } from './sheet'
 import { slidesType } from './slides'
+import { videoType } from './video'
 import { articleType } from './article'
 
 /** A version's files as a type checks them: all its paths, its content's text, what changed. */
@@ -73,6 +75,7 @@ const packages: BuiltIns = {
   sheet: sheetType,
   diagram: diagramType,
   article: articleType,
+  video: videoType,
 }
 
 export const BUILT_IN_TYPES: readonly TypePackage[] = ARTIFACT_TYPES.map((name) => packages[name])
@@ -129,10 +132,15 @@ export class ArtifactTypes {
     if (!format) throw new Error(`${type.name} has no format ${type.format}`)
     const entry = CONTENT_ENTRIES[type.name]
     const problems: string[] = []
-    const others = [...draft.paths].filter((path) => path !== entry && !isImagePath(path))
+    const others = [...draft.paths].filter(
+      (path) =>
+        path !== entry && !isImagePath(path) && !(type.name === 'video' && embeddedVideoKind(path)),
+    )
     if (others.length > 0) {
       problems.push(
-        `A ${type.name} holds only ${entry} and PNG, JPEG or GIF pictures under images/; ` +
+        `A ${type.name} holds only ${entry} and PNG, JPEG or GIF pictures under images/` +
+          (type.name === 'video' ? ' and short audio or video files under media/' : '') +
+          '; ' +
           `remove ${others.slice(0, 5).join(', ')}${others.length > 5 ? ' and more' : ''}.`,
       )
     }

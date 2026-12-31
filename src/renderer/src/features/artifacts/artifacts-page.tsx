@@ -119,6 +119,7 @@ import { isArtifactPublishedNow } from './artifact-host'
 import { ArtifactCard, CardSkeleton, type SelectEvent } from './artifact-card'
 import type { OpenAt } from './artifact-tile'
 import { askForArtifact } from './ask'
+import { ASK_ARTIFACT_KINDS } from '@shared/artifact-types'
 import { runBatchRestore, runBatchSoftDelete } from './batch-ops'
 import {
   groupSelectionState,
@@ -138,7 +139,6 @@ import { KindTabs, MakeRow } from './library-kinds'
 import {
   agentsOf,
   ARRANGEMENTS,
-  ARTIFACT_KINDS,
   ARTIFACT_STATUSES,
   artifactKind,
   filterArtifacts,
@@ -147,7 +147,6 @@ import {
   NO_PROJECT,
   projectsOf,
   type ArtifactArrange,
-  type ArtifactKind,
   type ArtifactStatus,
   type Group,
 } from './model'
@@ -1620,7 +1619,7 @@ function NoArtifacts() {
       <h2>{t('page.askLabel')}</h2>
       <p>{t('page.askHint')}</p>
       <div className="k-arts__empty-grid">
-        {ARTIFACT_KINDS.map((kind: ArtifactKind, i) => (
+        {ASK_ARTIFACT_KINDS.map((kind, i) => (
           <div
             key={kind}
             data-kettu-slot="artifact-card"

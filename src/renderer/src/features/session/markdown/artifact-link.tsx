@@ -280,7 +280,7 @@ function PlacePreview({
     shown && parts && part !== null && version !== null,
   )
   const whole = useThumbnail(
-    { id, version: version ?? 0, pages: 0, canvas: kind === 'canvas' },
+    { id, version: version ?? 0, type: kind, pages: 0, canvas: kind === 'canvas' },
     shown && version !== null && !(parts && part),
   )
   const picture = parts && part ? own : whole

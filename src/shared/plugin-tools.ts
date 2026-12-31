@@ -54,6 +54,7 @@ export const PLUGIN_TOOL_GROUPS = {
     all: { permission: 'artifacts' },
     except: {
       generate_image: AGENT,
+      inspect_video_frames: AGENT,
       synthesize_speech: AGENT,
       transcribe_audio: AGENT,
       get_media_capabilities: AGENT,

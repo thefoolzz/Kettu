@@ -186,7 +186,12 @@ export function useViewerAgents(
     : null
 
   const hasDoc = !!shown?.doc
-  const wholePath = type === 'article' ? CONTENT_ENTRIES.article : ARTIFACT_ENTRY
+  const wholePath =
+    type === 'video'
+      ? CONTENT_ENTRIES.video
+      : type === 'article'
+        ? CONTENT_ENTRIES.article
+        : ARTIFACT_ENTRY
   const askWhole = useCallback(() => ask(wholePath), [ask, wholePath])
   // Asking is the last tool of every kind; a kind asks about what is selected in it, else the whole.
   // Its computer gone, its record goes too, and the button stays to say so.

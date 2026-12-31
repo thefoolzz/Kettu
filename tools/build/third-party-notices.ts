@@ -247,7 +247,16 @@ export function collectNotices(root: string, bundled: Iterable<string>): Notice[
   notice.lines.push(
     'Chromium and the libraries it uses: see LICENSES.chromium.html, installed with Kettu.',
   )
-  notices.push(notice, agentMarkNotice(root), protocolBridgeNotice(root))
+  const sceneLicenses = 'src/renderer/src/features/artifacts/video/LICENSES.txt'
+  notices.push(notice, agentMarkNotice(root), protocolBridgeNotice(root), {
+    name: 'Video templates',
+    version: '',
+    license: 'Apache-2.0 AND MIT',
+    lines: [],
+    files: [
+      { name: sceneLicenses, text: readFileSync(path.join(root, sceneLicenses), 'utf8').trim() },
+    ],
+  })
   return notices
 }
 

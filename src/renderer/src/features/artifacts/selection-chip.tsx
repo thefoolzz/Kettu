@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import { setViewerState } from '@renderer/stores/artifact-viewer'
 import type { PaneSelection } from '@renderer/stores/artifacts'
+import { VideoChip } from './video/reference-chip'
 import { anchorLabel } from './anchors'
 
 /** What is picked in the artifact beside the thread, above the composer's text, until removed. */
@@ -55,6 +56,7 @@ export function SelectionChip({
       </div>
     )
   }
+  if (selection.video) return <VideoChip item={selection.video} remove={onRemove} />
   const more = selection.others?.length ?? 0
   const { anchor } = selection
   // Asking about the whole artifact names it alone.

@@ -27,6 +27,8 @@
     // Node.js only: the desktop's processes' logs, host sockets, Electron's Node runtime
     // lookup and the macOS process addon.
     "log/**",
+    "media-signatures.ts",
+    "video-library.ts",
     "socket-port.ts",
     "node-runtime.ts",
     "process-control.ts",

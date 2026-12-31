@@ -38,6 +38,16 @@ export interface SavedFirst {
 
 /** The host's methods about changes that are in no version yet, part of `HostContract`. */
 export interface ArtifactEditsContract {
+  'artifacts.videoModels': { params: void; result: import('./video-api').VideoModels }
+  'artifacts.stopVideoMedia': { params: { id: string; clip: string }; result: void }
+  'artifacts.generateVideoMedia': {
+    params: import('./video-api').GenerateVideoMedia
+    result: import('./video-api').LibraryItem
+  }
+  'artifacts.writeVideo': {
+    params: { id: string; baseVersion: number; text: string; client?: string }
+    result: { version: number }
+  }
   'artifacts.pictureJobs': {
     params: import('./picture-jobs').PictureCommand | { op: 'catalog' }
     result: import('./picture-jobs').PictureStatus

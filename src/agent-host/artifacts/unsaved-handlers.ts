@@ -1,6 +1,7 @@
 // The requests about changes of the user's that are not in a version yet: a canvas's operations,
 // which the host holds, the user's diagram edits, and the edits open viewers hold.
 
+import { writeContent } from './types/writes'
 import type { Handlers } from '../rpc'
 import { writeDiagram } from './diagram-writes'
 import type { ArtifactStore } from './store'
@@ -16,6 +17,7 @@ export function unsavedHandlers(
   | 'artifacts.canvasOps'
   | 'artifacts.canvasSave'
   | 'artifacts.canvasConvert'
+  | 'artifacts.writeVideo'
   | 'artifacts.writeDiagram'
   | 'artifacts.edits'
   | 'artifacts.saveFirst'
@@ -26,6 +28,11 @@ export function unsavedHandlers(
       artifacts.canvases.apply(id, ops, client, clientSeq),
     'artifacts.canvasSave': ({ id }) => artifacts.canvases.save(id),
     'artifacts.canvasConvert': ({ id }) => artifacts.canvases.convert(id),
+    'artifacts.writeVideo': async (params) => {
+      if ((await artifacts.get(params.id)).type?.name !== 'video')
+        throw new Error('Expected a video artifact')
+      return writeContent(artifacts, types, params)
+    },
     'artifacts.writeDiagram': (params) => writeDiagram(artifacts, types, params),
     'artifacts.edits': async ({ id, client, state, ask }, { portId }) => {
       if (state !== 'saved') await artifacts.reaches(id)

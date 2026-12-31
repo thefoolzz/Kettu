@@ -94,16 +94,19 @@ export function themeIcons(rootDir: string): Plugin {
       if (!normalized.endsWith('.ts') && !normalized.endsWith('.tsx')) return null
 
       const allRegistered: Array<{ imported: string; local: string }> = []
+      // Vite scans the original imports. New subpaths discovered in a lazy page would
+      // invalidate optimized dependencies and reload the window while it is opening.
+      const splitIcons = this.environment.mode === 'build'
       let changed = false
       CORE_ICONS_IMPORT_RE.lastIndex = 0
       const rewritten = code.replace(CORE_ICONS_IMPORT_RE, (full, rawList: string) => {
         const { typeSpecs, valueSpecs } = parseSpecifiers(rawList)
-        if (valueSpecs.length === 0) return full
+        allRegistered.push(...valueSpecs)
+        if (!splitIcons || valueSpecs.length === 0) return full
 
         const directLines: string[] = []
         const barrelSpecs: string[] = [...typeSpecs]
         for (const spec of valueSpecs) {
-          allRegistered.push(spec)
           if (individualIcons.has(spec.imported)) {
             directLines.push(
               `import ${spec.local} from '@hugeicons/core-free-icons/${spec.imported}';`,

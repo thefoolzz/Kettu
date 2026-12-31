@@ -3,6 +3,7 @@
 // says it is data, so a page's text cannot pass for the user's.
 
 import { isCommentUnsent, type CommentAnchor, type CommentThread } from '@shared/artifact-comments'
+import { referencePrompt, type VideoSelection } from './video/reference'
 import { snippet } from '@shared/artifact-runtime/page-messages'
 import { i18n } from '@renderer/lib/i18n'
 import type { Picked, PickedGroup } from './editor'
@@ -195,8 +196,15 @@ export function commentsPrompt(
 /** The user's message with the element(s) they selected beside the session. */
 export function selectionPrompt(
   text: string,
-  selected: { artifactId: string; title: string; anchor: CommentAnchor; others?: CommentAnchor[] },
+  selected: {
+    artifactId: string
+    title: string
+    anchor: CommentAnchor
+    others?: CommentAnchor[]
+    video?: VideoSelection
+  },
 ): string {
+  if (selected.video) return referencePrompt(text, selected.video)
   const all = [selected.anchor, ...(selected.others ?? [])]
   const multi = all.length > 1
   const data = multi

@@ -509,10 +509,12 @@ export class Thumbnails {
     if (found.kind !== 'found' || !HASH.test(found.key)) return null
     const type = layout ? 'png' : 'jpeg'
     const embedded = await this.embeddedDigest(id, found.version, found.type)
+    // Existing video covers used frame zero, before the opening animation drew its title.
+    const poster = found.type?.name === 'video' ? 'scene-poster\0' : ''
     // A type's viewer comes with the app, so an update draws its thumbnails again.
     const name = found.type
       ? createHash('sha256')
-          .update(`${found.key}\0${embedded ? `${embedded}\0` : ''}${app.getVersion()}`)
+          .update(`${found.key}\0${poster}${embedded ? `${embedded}\0` : ''}${app.getVersion()}`)
           .digest('hex')
       : createHash('sha256').update(`${found.key}\0look${CAPTURE_LOOK}`).digest('hex')
     const file = path.join(this.deps.dir, `${name}.${layout ? 'png' : 'jpg'}`)
@@ -747,7 +749,7 @@ export class Thumbnails {
 
 /** Whether a version's viewer draws after its page loads, so its capture waits for it. */
 function drawsLate(found: { type?: { name: string } | null }): boolean {
-  return found.type?.name === 'sheet'
+  return found.type?.name === 'sheet' || found.type?.name === 'video'
 }
 
 /** Only a built-in viewer owns the ready marker. An arbitrary page can use it for other things. */

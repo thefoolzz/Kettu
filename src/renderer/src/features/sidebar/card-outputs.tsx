@@ -223,6 +223,7 @@ function ArtifactTile({
     {
       id,
       version: summary?.version ?? 0,
+      type: kind,
       pages: summary?.pages ?? 0,
       canvas: summary?.canvas ?? false,
     },

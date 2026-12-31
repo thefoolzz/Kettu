@@ -162,6 +162,7 @@ import { registerNativePluginIpc, type NativePluginIpcHost } from './native-plug
 import { registerConfigSyncIpc, type ConfigSyncIpcHost } from './sync/ipc'
 import { registerCaretIpc } from './caret-ipc'
 import { registerUnreadFilesIpc } from './unread-files-ipc'
+import { registerVideoIpc } from './video/ipc'
 import { registerPublishingIpc } from './media-publishing/ipc'
 import { notifyTest, previewNotificationSound } from './notifications'
 import { locateOutsideItem, openLocalFile, showLocalItem } from './open-file'
@@ -1571,6 +1572,7 @@ export function registerIpcHandlers({
   handle('island:displays', 0, () => islandDisplays?.() ?? [])
   registerNativePluginIpc(handle, nativePlugins)
   registerUnreadFilesIpc(handle)
+  registerVideoIpc(handle, agentHost, mediaGrants, settings.dataPath)
   agentHost.publishing = registerPublishingIpc(handle, artifacts, settings.dataPath)
   registerCaretIpc(handle)
 

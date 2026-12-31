@@ -180,7 +180,7 @@ export function useViewerInteraction({
   // E on.
   const pageModes = useMemo(
     () =>
-      mode === 'view' && kind !== 'sheet' && kind !== 'article'
+      mode === 'view' && kind !== 'sheet' && kind !== 'article' && kind !== 'video'
         ? null
         : (key: ModeKey) => void setMode(key === 'v' ? 'view' : key === 'c' ? 'comment' : 'edit'),
     [mode, kind, setMode],

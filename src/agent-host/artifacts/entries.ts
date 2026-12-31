@@ -120,6 +120,8 @@ export async function artifactWrite(
   const out = result.structuredContent
   if (!action || result.isError || !out || typeof out.id !== 'string') return null
   const args = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+  // The open editor follows the saved version. Keep incremental video edits out of the thread.
+  if (tool === 'update_artifact' && args.video != null) return null
   const named =
     typeof out.title === 'string' ? out.title : typeof args.title === 'string' ? args.title : null
   const title = named ?? (await titleOf(out.id))

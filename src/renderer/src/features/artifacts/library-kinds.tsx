@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ARTIFACT_KINDS, type ArtifactKind } from '@shared/artifact-types'
+import { ARTIFACT_KINDS, ASK_ARTIFACT_KINDS, type ArtifactKind } from '@shared/artifact-types'
 import { Icon, Tabs } from '@renderer/components/affect/app-shell'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import { useUiScale } from '@renderer/lib/ui-scale'
@@ -57,7 +57,7 @@ export function MakeRow({ pending }: { pending: boolean }) {
     <div className="k-arts__make">
       <span className="k-arts__make-label">{t('page.askLabel')}</span>
       <div className="k-arts__make-row">
-        {ARTIFACT_KINDS.map((kind) =>
+        {ASK_ARTIFACT_KINDS.map((kind) =>
           pending ? (
             <Skeleton key={kind} className="k-arts__make-tile" />
           ) : (

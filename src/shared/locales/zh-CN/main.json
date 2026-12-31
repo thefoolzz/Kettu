@@ -1,4 +1,11 @@
 {
+  "video": {
+    "missing": "找不到素材「{{name}}」，请重新导入。",
+    "media": "视频、图片和音频",
+    "extension": "请使用 .mp4 扩展名。",
+    "browser": "本机渲染需要安装 Chrome 或 Chromium。",
+    "failed": "视频渲染失败。请检查素材和保存位置后重试。"
+  },
   "menu": {
     "about": "关于 {{name}}",
     "checkForUpdates": "检查更新…",

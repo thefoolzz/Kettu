@@ -1,4 +1,5 @@
 {
+  "video": { "local": "Open the desktop editor to see local media", "empty": "Empty video" },
   "edit": {
     "start": "Edit",
     "startLabel": "Edit the text",

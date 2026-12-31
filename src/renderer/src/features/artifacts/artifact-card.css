@@ -34,6 +34,10 @@
   --k-glow-1: var(--kind-article-glow);
   --k-glow-2: var(--kind-canvas-glow);
 }
+.k-art[data-kind='video'] {
+  --k-glow-1: var(--kind-video-glow);
+  --k-glow-2: var(--kind-canvas-glow);
+}
 .k-art__open {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -335,6 +339,10 @@
 .k-art__kmark[data-kind='article'] {
   background: var(--kind-article-tint);
   color: var(--kind-article);
+}
+.k-art__kmark[data-kind='video'] {
+  background: var(--kind-video-tint);
+  color: var(--kind-video);
 }
 .k-art__kmark[data-kind='web'] {
   background: var(--kind-web-tint);
@@ -800,6 +808,16 @@
   height: 100%;
   object-fit: cover;
   object-position: top;
+}
+.k-th--video {
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+}
+.k-art[data-kind='video'] .k-th--image img {
+  object-fit: contain;
+  object-position: center;
 }
 /* A diagram's page, drawn in the theme rather than pictured: whole, in the middle, and as wide as
    there is room for. */

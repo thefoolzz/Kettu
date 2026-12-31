@@ -187,6 +187,10 @@ button.k-arts__make-tile:hover {
 .k-arts__make-mark[data-kind='article'] {
   --k-mark: var(--kind-article);
 }
+[data-kind='video'] > .k-arts__make-mark,
+.k-arts__make-mark[data-kind='video'] {
+  --k-mark: var(--kind-video);
+}
 .k-arts__make-text {
   display: grid;
   min-width: 0;

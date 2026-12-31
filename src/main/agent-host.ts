@@ -102,6 +102,7 @@ import threadWorkerPath from '../agent-host/threads/worker?modulePath'
 import usageWorkerPath from '../agent-host/usage/worker?modulePath'
 import { processControl, stopTrees, type ProcessId } from '../agent-host/process-tree'
 import { ContentCache } from './artifacts/content-cache'
+import { VideoFrameJobs } from './video/render'
 import type { BrowserOriginStore } from './browser/origins'
 import { computerHostOptions } from './computer-use'
 import { copyProtectedAttachmentInMain, fullDiskAccessStatus, pickAndCopyFile } from './file-access'
@@ -504,6 +505,7 @@ export function followProjectMoves(
 export class AgentHost {
   publishing?: MediaProposals
   private readonly host: UtilityHost<MainToHost, HostToMain>
+  private readonly videoFrames = new VideoFrameJobs()
   private readonly platformModels?: PlatformModels
   private agentProcesses: ProcessId[] = []
   private readonly busyRequests = new Map<number, (result: BusyQueryResult<BusySession>) => void>()
@@ -1385,6 +1387,7 @@ export class AgentHost {
   }
 
   stop(): Promise<void> {
+    this.videoFrames.cancel()
     void this.platformModels?.connect(null)
     this.unsubPerf()
     return this.host.stop()
@@ -1392,6 +1395,10 @@ export class AgentHost {
 
   private receive(message: HostToMain): void {
     switch (message.type) {
+      case 'host:video-frames':
+      case 'host:video-frames-cancel':
+        void this.videoFrames.receive(this, message, (answer) => this.host.post(answer))
+        break
       case 'host:publishing-ended':
       case 'host:publishing-call':
         this.publishing?.receive(message, (answer) => this.host.post(answer))
@@ -2180,6 +2187,7 @@ export class AgentHost {
   }
 
   private exited(clean: boolean): void {
+    this.videoFrames.cancel()
     this.publishing?.reset()
     this.botRemoteEventsNeeded = false
     this.hostBridgeEventsNeeded = false

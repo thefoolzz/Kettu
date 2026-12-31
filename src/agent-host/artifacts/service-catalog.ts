@@ -147,6 +147,7 @@ export const ASKING_TOOLS: ReadonlySet<string> = new Set([
  */
 export const EXTERNAL_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
   ...ASKING_TOOLS,
+  'inspect_video_frames',
   PLAN_TOOL,
   SUGGEST_TOOL,
   REPORT_TOOL,

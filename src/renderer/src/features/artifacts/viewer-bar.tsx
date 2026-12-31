@@ -180,7 +180,7 @@ function Bar(props: BarProps) {
   const { where, kind, title, switcher, onBack, place, version, historyOpen, onVersion } = props
   const { presence, onChat, onPresent, onOpenMain, share, exporting, menu } = props
   const { t } = useTranslation(['artifacts', 'common'])
-  const { tier, tight: narrow, leftCard, foldedZoom, barSave } = useShell()
+  const { tier, tight: narrow, leftCard, foldedZoom, barSave, videoActionsTarget } = useShell()
   const actions = useSlotActions('artifact.action', props.slot)
   const now = useNow()
   const [sharing, setSharing] = useState(false)
@@ -433,7 +433,12 @@ function Bar(props: BarProps) {
         onOpenShare={onOpenShare}
       />
     ) : null
-  const exportButton = exporting && !tight ? <ExportButton {...exporting} words={words} /> : null
+  const exportButton =
+    kind === 'video' ? (
+      <div className="kv-bar-actions app-region-no-drag" ref={videoActionsTarget} />
+    ) : exporting && !tight ? (
+      <ExportButton {...exporting} words={words} />
+    ) : null
   const plugins = roomy ? (
     <SlotButtons bar={where === 'main' ? 'viewer' : 'viewer-panel'} actions={actions} />
   ) : null

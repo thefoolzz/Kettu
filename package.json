@@ -18,7 +18,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "dev": "vite build -c vite.viewers.config.mts && electron-vite dev",
+    "dev": "node tools/build/video.mjs && vite build -c vite.viewers.config.mts && electron-vite dev",
     "dev:web": "vite -c vite.web.config.mts",
     "dev:web:hosted": "vite build -c vite.viewers.config.mts && vite -c vite.web.config.mts --mode hosted",
     "build:web:hosted": "vite build -c vite.viewers.config.mts && vite build -c vite.web.config.mts --mode hosted",
@@ -39,7 +39,7 @@
     "dev:operations": "pnpm build:operations && pnpm start:operations",
     "desktop:local": "node tools/operations/desktop.mjs local",
     "desktop:test": "node tools/operations/desktop.mjs test",
-    "build:only": "electron-vite build && vite build -c vite.daemon.config.mts && vite build -c vite.web.config.mts && vite build -c vite.viewers.config.mts",
+    "build:only": "electron-vite build && node tools/build/video.mjs && vite build -c vite.daemon.config.mts && vite build -c vite.web.config.mts && vite build -c vite.viewers.config.mts",
     "typecheck": "pnpm typecheck:node && pnpm typecheck:web && pnpm typecheck:tools && pnpm typecheck:shared && pnpm typecheck:plugin-api",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false --incremental --tsBuildInfoFile node_modules/.cache/tsbuildinfo/node.tsbuildinfo",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false --incremental --tsBuildInfoFile node_modules/.cache/tsbuildinfo/web.tsbuildinfo",
@@ -72,11 +72,14 @@
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
+    "@remotion/renderer": "4.0.552",
     "agent-device": "0.22.7",
     "decompress": "4.2.1",
     "electron-updater": "6.8.11",
     "node-datachannel": "0.33.7",
-    "node-pty": "1.1.0"
+    "node-pty": "1.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@agentclientprotocol/sdk": "2.15.0",
@@ -106,6 +109,8 @@
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
     "@pierre/diffs": "1.7.3",
+    "@remotion/bundler": "4.0.552",
+    "@remotion/player": "4.0.552",
     "@shadcn/react": "^0.3.1",
     "@streamdown/cjk": "1.0.7",
     "@streamdown/code": "2.0.1",
@@ -173,14 +178,13 @@
     "pptxtojson": "3.0.2",
     "prettier": "^3.9.10",
     "quickjs-emscripten-core": "0.32.0",
-    "react": "^19.3.1",
     "react-day-picker": "^9.14.0",
-    "react-dom": "^19.3.1",
     "react-i18next": "17.1.0",
     "react-resizable-panels": "^4.14.7",
     "remark-breaks": "4.0.0",
     "remark-emoji": "^5.0.2",
     "remark-math": "6.0.0",
+    "remotion": "4.0.552",
     "rxjs": "7.8.2",
     "semver": "7.8.6",
     "shadcn": "^4.22.1",

@@ -1,3 +1,4 @@
+import type { VideoApi, VideoInvokes } from './video-api'
 import type { ThemeComponentSource } from './theme-components/files'
 import type { PresentationPlan } from './artifact-presentation'
 import type { WorkRequest, WorkResult } from './cloud-works'
@@ -462,6 +463,7 @@ export interface IpcInvokeContract
     SharingPageInvokes,
     CrashInvokes,
     MediaFileInvokes,
+    VideoInvokes,
     MediaInvokes,
     ComputerInvokes,
     ExternalBrowserInvokeContract {
@@ -1381,6 +1383,9 @@ export interface KettuApi
     gitMenu.GitMenuPart,
     MediaFilePart,
     ComputerPart {
+  video?: VideoApi & {
+    drop: (id: string, files: File[]) => Promise<import('./video-api').VideoSource[]>
+  }
   publishing?: MediaPublishingApi
   /** The system of the device the page runs on, which picks the shortcuts' modifier. */
   platform: Platform

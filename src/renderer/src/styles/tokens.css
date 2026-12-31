@@ -689,8 +689,7 @@
   --kind-slides-tint: color-mix(in srgb, var(--kind-slides) 11%, var(--bg-surface));
   --kind-sheet: #1f7a4d;
   --kind-sheet-tint: color-mix(in srgb, var(--kind-sheet) 11%, var(--bg-surface));
-  /* The colors a diagram's nodes and edges are named by, as an exported picture has them in
-     shared/diagram/palette.ts. */
+  /* Diagram colors match shared/diagram/palette.ts. */
   --diagram-gray-fill: #f1f2f4;
   --diagram-gray-line: #a4a8b0;
   --diagram-blue-fill: #e8effb;
@@ -705,10 +704,11 @@
   --diagram-violet-line: #a78fdd;
   --kind-diagram: #a8386b;
   --kind-article: #946020;
+  --kind-video: #7955ac;
   --kind-diagram-tint: color-mix(in srgb, var(--kind-diagram) 11%, var(--bg-surface));
   --kind-article-tint: color-mix(in srgb, var(--kind-article) 11%, var(--bg-surface));
-  /* The glow behind an artifact card's page: each kind's light color, faint in light and none in
-     dark, where it muddied the page. */
+  --kind-video-tint: color-mix(in srgb, var(--kind-video) 11%, var(--bg-surface));
+  /* A faint glow in light, none in dark. */
   --kind-web-glow: color-mix(in srgb, var(--kind-web) 62%, var(--bg-surface));
   --kind-canvas-glow: color-mix(in srgb, var(--kind-canvas) 62%, var(--bg-surface));
   --kind-document-glow: color-mix(in srgb, var(--kind-document) 62%, var(--bg-surface));
@@ -716,6 +716,7 @@
   --kind-sheet-glow: color-mix(in srgb, var(--kind-sheet) 62%, var(--bg-surface));
   --kind-diagram-glow: color-mix(in srgb, var(--kind-diagram) 62%, var(--bg-surface));
   --kind-article-glow: color-mix(in srgb, var(--kind-article) 62%, var(--bg-surface));
+  --kind-video-glow: color-mix(in srgb, var(--kind-video) 62%, var(--bg-surface));
   --artifact-glow: 0.34;
   --artifact-glow-hover: 0.5;
   --artifact-card-shadow:
@@ -725,8 +726,7 @@
   --artifact-page-lift:
     0 0 0 0.5px var(--border-default), 0 10px 22px -8px rgb(from var(--scrim) r g b / 18%),
     0 2px 4px -1px rgb(from var(--scrim) r g b / 6%);
-  /* A card open beside the thread, pressed into the page; and the earlier sheet an update's new
-     page lies on, faint behind it. */
+  /* A pressed card beside the thread and the earlier sheet behind an update. */
   --artifact-card-pressed: inset 0 1px 2px rgb(from var(--scrim) r g b / 6%);
   --artifact-sheet-behind: 0.55;
 
@@ -1515,9 +1515,11 @@
     --diagram-violet-line: #7a62b5;
     --kind-diagram: #ef93b8;
     --kind-article: #efba73;
+    --kind-video: #c5a2f4;
     --brand-xiaohongshu: #ff5069;
     --kind-diagram-tint: color-mix(in srgb, var(--kind-diagram) 17%, var(--bg-app));
     --kind-article-tint: color-mix(in srgb, var(--kind-article) 17%, var(--bg-app));
+    --kind-video-tint: color-mix(in srgb, var(--kind-video) 17%, var(--bg-app));
     --kind-web-glow: var(--kind-web);
     --kind-canvas-glow: var(--kind-canvas);
     --kind-document-glow: var(--kind-document);
@@ -1525,6 +1527,7 @@
     --kind-sheet-glow: var(--kind-sheet);
     --kind-diagram-glow: var(--kind-diagram);
     --kind-article-glow: var(--kind-article);
+    --kind-video-glow: var(--kind-video);
     --artifact-glow: 0;
     --artifact-glow-hover: 0;
     --artifact-card-shadow:
@@ -2263,9 +2266,11 @@
   --diagram-violet-line: #7a62b5;
   --kind-diagram: #ef93b8;
   --kind-article: #efba73;
+  --kind-video: #c5a2f4;
   --brand-xiaohongshu: #ff5069;
   --kind-diagram-tint: color-mix(in srgb, var(--kind-diagram) 17%, var(--bg-app));
   --kind-article-tint: color-mix(in srgb, var(--kind-article) 17%, var(--bg-app));
+  --kind-video-tint: color-mix(in srgb, var(--kind-video) 17%, var(--bg-app));
   --kind-web-glow: var(--kind-web);
   --kind-canvas-glow: var(--kind-canvas);
   --kind-document-glow: var(--kind-document);
@@ -2273,6 +2278,7 @@
   --kind-sheet-glow: var(--kind-sheet);
   --kind-diagram-glow: var(--kind-diagram);
   --kind-article-glow: var(--kind-article);
+  --kind-video-glow: var(--kind-video);
   --artifact-glow: 0;
   --artifact-glow-hover: 0;
   --artifact-card-shadow:

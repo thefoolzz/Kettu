@@ -9,6 +9,7 @@ import type { BookKept } from '@shared/artifact-runtime/workbook-sheet'
  * the change again and try once more.
  */
 export type UnsavedChange =
+  | { kind: 'video'; version: number; text: string }
   | {
       kind: 'element'
       /** The canvas page the element is on, or null for a single page. */
@@ -41,7 +42,7 @@ export function unsavedSlot(
   change:
     | Pick<Extract<UnsavedChange, { kind: 'element' }>, 'kind' | 'page' | 'path' | 'src'>
     | Pick<Extract<UnsavedChange, { kind: 'params' }>, 'kind' | 'frame'>
-    | { kind: 'document' | 'slides' | 'sheet' },
+    | { kind: 'document' | 'slides' | 'sheet' | 'video' },
 ): string {
   switch (change.kind) {
     case 'element':

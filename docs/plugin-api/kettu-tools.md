@@ -230,9 +230,11 @@ Tabs, terminals, simulators, control of the desktop and SSH connections the scri
 | `create_artifact`               | `artifacts`           |                 |
 | `create_artifact_from_type`     | `artifacts`           |                 |
 | `delete_artifact`               | `artifacts`           |                 |
+| `get_video_template`            | `artifacts`           |                 |
 | `list_artifact_types`           | `artifacts`           |                 |
 | `list_artifact_versions`        | `artifacts`           |                 |
 | `list_artifacts`                | `artifacts`           |                 |
+| `list_video_templates`          | `artifacts`           |                 |
 | `read_artifact`                 | `artifacts`           |                 |
 | `read_artifact_data`            | `artifacts`           |                 |
 | `read_artifact_type`            | `artifacts`           |                 |
@@ -312,6 +314,7 @@ Tabs, terminals, simulators, control of the desktop and SSH connections the scri
 | `generate_image`             | it only does something for the agent of a session, in its own turn or conversation |
 | `get_media_capabilities`     | it only does something for the agent of a session, in its own turn or conversation |
 | `get_media_publish_status`   | it only does something for the agent of a session, in its own turn or conversation |
+| `inspect_video_frames`       | it only does something for the agent of a session, in its own turn or conversation |
 | `list_bot_channel_targets`   | it only does something for the agent of a session, in its own turn or conversation |
 | `list_media_accounts`        | it only does something for the agent of a session, in its own turn or conversation |
 | `list_media_publish_history` | it only does something for the agent of a session, in its own turn or conversation |
