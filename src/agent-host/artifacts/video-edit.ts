@@ -12,6 +12,8 @@ import { videoIssues } from '@shared/video/diagnostics'
 import { applyVideoEdit } from '@shared/video/edit'
 import { MAX_INSPECTION_FRAMES } from '@shared/video/frames'
 import { scenePosterFrame } from '@shared/video/scenes'
+import { transitionFrame, transitionSources } from '@shared/video/transitions'
+import { TRANSITION_KEYS } from '@shared/video/transition-catalog'
 import { pairedTemplateClip } from '@shared/video/templates'
 import { ArtifactError, type FoundVersion } from './store'
 import type { ArtifactToolsDeps, Caller } from './tools'
@@ -46,6 +48,7 @@ export const VIDEO_EDIT_SCHEMA = {
               'template',
               'scene',
               'preset',
+              'transition',
               'set',
               'keyframe',
               'trim',
@@ -73,7 +76,7 @@ export const VIDEO_EDIT_SCHEMA = {
           set: {
             type: 'object',
             description:
-              'For op scene, supply only changed scene fields, omitting kind. For op set, supply clip fields.',
+              'For op scene, supply changed fields without kind. For op transition, supply transition, optional transitionFrames, transitionDirection, transitionEase and transitionIntensity. Omit clip for all cuts. For op set, supply clip fields.',
           },
           preset: clip,
           asset: clip,
@@ -176,6 +179,8 @@ export function videoUpdate(
       const next = applyVideoEdit(doc, edit)
       if (typeof next === 'string') throw invalid(next)
       const before = new Map(doc.clips.map((c) => [c.id, c]))
+      const cuts = transitionSources(next)
+      const frames = new Set<number>()
       const changedClips: string[] = []
       const edited: VideoClip[] = []
       const shifted: VideoClip[] = []
@@ -183,6 +188,9 @@ export function videoUpdate(
         const prior = before.get(c.id)
         if (prior !== c) {
           changedClips.push(c.id)
+          const cut = cuts.get(c.id)
+          if (cut?.start === c.start && prior && TRANSITION_KEYS.some((k) => prior[k] !== c[k]))
+            frames.add(transitionFrame(c, cut.duration))
           // Inserting near the beginning can shift hundreds of older template clips.
           if (c.template) {
             const moved = prior && prior.start !== c.start && prior.scene === c.scene
@@ -194,7 +202,7 @@ export function videoUpdate(
       }
       changedClips.push(...before.keys())
       const templateClips = [...edited, ...shifted].slice(0, 16).map((c) => templateClip(next, c))
-      const frames = new Set(templateClips.map((clip) => clip.reviewFrame))
+      for (const clip of templateClips) frames.add(clip.reviewFrame)
       summary = {
         changedClips: changedClips.slice(0, 100),
         moreChangedClips: Math.max(0, changedClips.length - 100),

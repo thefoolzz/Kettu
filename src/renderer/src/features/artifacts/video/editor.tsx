@@ -19,9 +19,10 @@ import { toast } from '@renderer/components/ui/toast'
 import { isMod } from '@renderer/lib/platform'
 import { isEditable } from '../keys'
 import { Tool } from './controls'
-import { StageBar, VideoToolbar, Workbench, type View } from './workbench'
+import { StageBar, VideoToolbar, Workbench, type Library, type View } from './workbench'
 import { StoryFields } from './story-fields'
 import { createTimelineView } from './state/transport'
+import { toggleMarker, useClipSet } from './state/clip-selection'
 import type { DocumentHistory, Snapshot } from './state/project-history'
 import { useVideoSelection } from './state/use-video-selection'
 import { useProject } from './use-project'
@@ -31,7 +32,6 @@ import {
   end,
   adjacentCut,
   duplicate,
-  removeClip,
   insertMedia,
   replaceAsset,
   split,
@@ -43,6 +43,7 @@ import { Inspector, type InspectorTab } from './inspector'
 import { ShotList } from './shot-list'
 import { ShotGallery } from './shot-gallery'
 import { Preview } from './player'
+import { TransitionPanel } from './transition-panel'
 import { TemplatePanel } from './template-panel'
 import { MediaPanel } from './media'
 import { importSources } from './import-sources'
@@ -116,7 +117,7 @@ function Studio({
   const [timelineView] = useState(createTimelineView)
   const [showInspector, inspect] = useState(true)
   const [section, setSection] = useState<{ clip: string; tab: InspectorTab }>()
-  const [library, setLibrary] = useState<'media' | 'templates' | null>(null)
+  const [library, setLibrary] = useState<Library | null>(null)
   const [templateId, chooseTemplate] = useState('')
   const exitPreview = useRef<(() => void) | null>(null)
   const media = library !== null
@@ -138,7 +139,7 @@ function Studio({
     setView,
     picked,
     list,
-    select,
+    select: selectOne,
     afterChange,
     reference,
     referenceTemplate,
@@ -199,9 +200,15 @@ function Studio({
     afterChange(next, selectedId)
     return true
   }
-  function toggleMedia() {
-    showMedia(library !== 'media')
+  function toggleLibrary(next: Library) {
+    if (library === 'templates') clearTemplate()
+    setLibrary(library === next ? null : next)
     if (compact) inspect(false)
+  }
+  const clips = useClipSet(project, picked, selectOne, apply)
+  const select: Workspace['select'] = (clip, keep) => {
+    clips.clear()
+    selectOne(clip, keep)
   }
   async function relink(key: string) {
     if (!local || importing) return
@@ -312,9 +319,14 @@ function Studio({
       const remove = e.key === 'Backspace' || e.key === 'Delete'
       if (mod && e.code === 'KeyZ') history.step(e.shiftKey)
       else if (mod && e.code === 'KeyS') void history.save()
+      else if (view === 'timeline' && !mod && e.code === 'KeyM' && !e.repeat && doc.clips.length)
+        apply(toggleMarker(doc, play.frame()))
+      else if (view === 'timeline' && mod && e.code === 'KeyG' && clips.ids.size > 1) clips.group()
+      else if (view === 'timeline' && mod && e.code === 'KeyA') clips.pick(doc.clips)
+      else if (e.key === 'Escape' && clips.ids.size > 1) select(undefined, true)
       else if (!picked || (!cutOrCopy && !remove)) return
-      else if (clipLocked(doc, picked)) warn(t('locked'))
-      else if (remove) apply(removeClip(doc, picked, timelineView.getState().magnetic))
+      else if (clipLocked(doc, picked) || (remove && clips.locked)) warn(t('locked'))
+      else if (remove) clips.remove(timelineView.getState().magnetic)
       else {
         const next = e.code === 'KeyB' ? split(doc, picked, play.frame()) : duplicate(doc, picked)
         apply(next, next.clips.at(-1)?.id)
@@ -332,12 +344,17 @@ function Studio({
     stills,
     peaks,
     selected: picked,
+    clips,
     apply,
     select,
     placeAsset,
     reference,
     referenceTemplate,
     clearTemplate,
+    inspectTransition: (clip) => {
+      setSection({ clip, tab: 'motion' })
+      if (view === 'timeline' && !compact) inspect(true)
+    },
     change: (fields, group) => {
       if (picked)
         apply(editClip(doc, picked, fields), undefined, group ? picked.id + ':' + group : undefined)
@@ -379,6 +396,7 @@ function Studio({
     </>
   )
   const chooseView = (v: View) => {
+    clips.clear()
     clearTemplate()
     setView(v)
     showMedia(false)
@@ -531,6 +549,9 @@ function Studio({
                 }}
               />
             )}
+            {inStudio && library === 'transitions' && (
+              <TransitionPanel timeline={timeline} close={() => showMedia(false)} />
+            )}
             {inStudio && library === 'media' && (
               <MediaPanel
                 draggable={timeline}
@@ -555,13 +576,8 @@ function Studio({
                 header={
                   <StageBar
                     editing={inStudio}
-                    media={library === 'media'}
-                    templates={library === 'templates'}
-                    toggleTemplates={() => {
-                      setLibrary(library === 'templates' ? null : 'templates')
-                      if (compact) inspect(false)
-                    }}
-                    toggleMedia={toggleMedia}
+                    library={library}
+                    toggle={toggleLibrary}
                     inspecting={!!showProps}
                     inspect={
                       timeline

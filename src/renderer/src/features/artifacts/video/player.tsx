@@ -207,6 +207,7 @@ export function Preview({
   const { sources, play, importMedia, apply, select } = useWorkspace()
   const stage = useRef<HTMLElement>(null)
   const screen = useRef<HTMLDivElement>(null)
+  const [guides, setGuides] = useState<{ x?: number; y?: number }>({})
   const [rate, setRate] = useState('1')
   const [full, setFull] = useState(false)
   useEffect(() => {
@@ -231,11 +232,18 @@ export function Preview({
     const root = e.currentTarget
     const { width, height } = root.getBoundingClientRect()
     const { clientX, clientY } = e
-    const resizing = layer?.hasAttribute('data-resize')
+    const resizing = layer?.dataset.resize
     const bounds = layer?.parentElement?.getBoundingClientRect()
     const centerX = bounds ? bounds.left + bounds.width / 2 : 0
     const centerY = bounds ? bounds.top + bounds.height / 2 : 0
-    const radius = Math.max(1, Math.hypot(clientX - centerX, clientY - centerY))
+    const distanceToCenter = (x: number, y: number) => {
+      if (resizing === 'w' || resizing === 'e') return Math.abs(x - centerX)
+      if (resizing === 'n' || resizing === 's') return Math.abs(y - centerY)
+      return Math.hypot(x - centerX, y - centerY)
+    }
+    const radius = Math.max(1, distanceToCenter(clientX, clientY))
+    const rect = layer!.getBoundingClientRect()
+    const canvas = root.getBoundingClientRect()
     let next: VideoProject | null = null
     let raf = 0
     play.pause()
@@ -253,17 +261,42 @@ export function Preview({
       const dy = ev.clientY - clientY
       if (!next && Math.hypot(dx, dy) < 3) return
       if (resizing) {
-        const distance = Math.hypot(ev.clientX - centerX, ev.clientY - centerY)
+        const distance = distanceToCenter(ev.clientX, ev.clientY)
         const scale = clamp(Math.round((initialScale * distance) / radius), 1, 500)
         next =
           scale === initialScale
             ? null
             : patch(project, clip.id, recordTransform(clip, frame, { scale }))
       } else {
-        const position = (n: number) =>
-          !ev.altKey && Math.abs(n) < 1 ? 0 : clamp(Math.round(n), -150, 150)
-        const x = position(initialX + (100 * dx) / width)
-        const y = position(initialY + (100 * dy) / height)
+        const lines: { x?: number; y?: number } = {}
+        function position(
+          axis: 'x' | 'y',
+          initial: number,
+          delta: number,
+          span: number,
+          offset: number,
+          length: number,
+        ) {
+          if (!ev.altKey) {
+            const anchors = [
+              [0, offset],
+              [50, offset + length / 2],
+              [100, offset + length],
+            ]
+            for (const [percent, point] of anchors) {
+              const diff = (span * percent) / 100 - point - delta
+              if (Math.abs(diff) <= 5) {
+                lines[axis] = percent
+                delta += diff
+                break
+              }
+            }
+          }
+          return clamp(Math.round(initial + (delta * 100) / span), -150, 150)
+        }
+        const x = position('x', initialX, dx, width, rect.left - canvas.left, rect.width)
+        const y = position('y', initialY, dy, height, rect.top - canvas.top, rect.height)
+        setGuides(lines)
         next =
           x === initialX && y === initialY
             ? null
@@ -288,6 +321,7 @@ export function Preview({
       root.removeEventListener('pointerup', release)
       root.removeEventListener('lostpointercapture', release)
       cancelAnimationFrame(raf)
+      setGuides({})
       drag?.(null)
       if (next && ev.type === 'pointerup') apply(next)
     }
@@ -340,6 +374,12 @@ export function Preview({
                 errorFallback={() => <div className="kv-info">{t('decode')}</div>}
               />
               {drag && !full && <LayerHandles screen={screen} />}
+              {guides.x !== undefined && (
+                <span className="kv-align" data-axis="x" style={{ left: guides.x + '%' }} />
+              )}
+              {guides.y !== undefined && (
+                <span className="kv-align" data-axis="y" style={{ top: guides.y + '%' }} />
+              )}
             </div>
           </div>
           <Playback

@@ -1,6 +1,6 @@
 import { createStore, useStore } from 'zustand'
 import type { PlayerRef } from '@remotion/player'
-import type { VideoProject } from '@shared/video'
+import type { VideoProject, VideoTrack } from '@shared/video'
 import { defaultAt } from '@shared/video/operations'
 
 /** A project keeps its working view while the storyboard or the chat preview is open. */
@@ -10,6 +10,7 @@ export function createTimelineView() {
     snap: true,
     magnetic: true,
     allTracks: false,
+    heights: {} as Partial<Record<VideoTrack, number>>,
     left: 0,
     top: 0,
   }))

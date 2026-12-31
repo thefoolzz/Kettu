@@ -1,11 +1,13 @@
 import { createContext, useContext } from 'react'
 import type { VideoAsset, VideoClip, VideoProject } from '@shared/video'
 import type { Transport } from './state/transport'
+import type { ClipSet } from './state/clip-selection'
 import type { TemplateAction } from './reference'
 export interface Workspace {
   id: string
   doc: VideoProject
   selected?: VideoClip
+  clips: ClipSet
   sources: Record<string, string>
   posters: Record<string, string>
   stills: Record<string, string[]>
@@ -23,6 +25,7 @@ export interface Workspace {
     focusedSlot?: number,
   ) => void
   clearTemplate: () => void
+  inspectTransition: (clip: string) => void
   generate: (clip: VideoClip, kind: 'image' | 'voice') => void
   placeAsset: (
     a: VideoAsset,

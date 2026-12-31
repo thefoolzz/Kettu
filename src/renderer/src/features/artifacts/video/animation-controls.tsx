@@ -16,7 +16,16 @@ import {
   transformAt,
 } from '@shared/video/animation'
 import { mainClips } from '@shared/video/timing'
-import { transitionWindow } from '@shared/video/transitions'
+import { transitionWindow, transitionFrame } from '@shared/video/transitions'
+import {
+  adjustable,
+  directional,
+  DIRECTIONS,
+  TRANSITION_EASES,
+  defaultDirection,
+} from '@shared/video/transition-catalog'
+import { Button } from '@renderer/components/ui/button'
+import { useCut } from './use-cut'
 import { Choice, Field, Tool, NumberField } from './controls'
 import { useWorkspace } from './context'
 
@@ -124,7 +133,8 @@ export function Keyframes({ clip, frame }: { clip: VideoClip; frame: number }) {
 }
 
 export function TransitionFields({ clip }: { clip: VideoClip }) {
-  const { doc, change, play } = useWorkspace()
+  const { doc, change, play, referenceTemplate } = useWorkspace()
+  const { set } = useCut()
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
   const main = mainClips(doc)
   const { enabled, duration, max } = transitionWindow(
@@ -134,6 +144,11 @@ export function TransitionFields({ clip }: { clip: VideoClip }) {
   )
   const current = clip.transition ?? 'none'
   if (!enabled && current === 'none') return null
+  function preview(fields: Partial<VideoClip>, group?: string) {
+    change(fields, group)
+    play.pause()
+    play.seek(doc, transitionFrame(clip, fields.transitionFrames ?? duration))
+  }
   return (
     <section className="kv-transition-fields">
       <Field label={t('transition')}>
@@ -141,12 +156,8 @@ export function TransitionFields({ clip }: { clip: VideoClip }) {
           items={enabled ? TRANSITIONS : ['none']}
           label={t('transition')}
           value={current}
-          display={(e) => t(e === 'iris' ? 'circleReveal' : e)}
-          onChange={(transition) => {
-            change({ transition })
-            play.pause()
-            play.seek(doc, clip.start + Math.floor((duration - 1) / 2))
-          }}
+          display={(e) => t(`cuts.${e}`)}
+          onChange={(transition) => set({ transition }, clip)}
         />
       </Field>
       {current !== 'none' && (
@@ -156,12 +167,66 @@ export function TransitionFields({ clip }: { clip: VideoClip }) {
           max={max}
           slider
           value={duration}
-          change={(transitionFrames) => {
-            change({ transitionFrames }, 'transitionFrames')
-            play.pause()
-            play.seek(doc, clip.start + Math.floor((transitionFrames - 1) / 2))
-          }}
+          change={(transitionFrames) => preview({ transitionFrames }, 'transitionFrames')}
         />
+      )}
+      {current !== 'none' && enabled && (
+        <>
+          {directional(current) && (
+            <Field label={t('direction')}>
+              <Choice
+                items={DIRECTIONS}
+                label={t('direction')}
+                value={clip.transitionDirection ?? defaultDirection(current)}
+                display={(d) => t(`cutDirs.${d}`)}
+                onChange={(transitionDirection) => preview({ transitionDirection })}
+              />
+            </Field>
+          )}
+          {adjustable(current) && (
+            <NumberField
+              label={t('cutPower')}
+              max={100}
+              slider
+              value={clip.transitionIntensity ?? 65}
+              change={(transitionIntensity) =>
+                preview({ transitionIntensity }, 'transitionIntensity')
+              }
+            />
+          )}
+          <Field label={t('cutEase')}>
+            <Choice
+              items={TRANSITION_EASES}
+              label={t('cutEase')}
+              value={clip.transitionEase ?? 'smooth'}
+              display={(e) => t(e)}
+              onChange={(transitionEase) => preview({ transitionEase })}
+            />
+          </Field>
+          <Button
+            size="xs"
+            variant="outline"
+            className="w-full"
+            onClick={() =>
+              referenceTemplate(
+                {
+                  op: 'transition',
+                  clip: clip.id,
+                  set: {
+                    transition: current,
+                    transitionFrames: duration,
+                    transitionDirection: clip.transitionDirection,
+                    transitionIntensity: clip.transitionIntensity,
+                    transitionEase: clip.transitionEase,
+                  },
+                },
+                'chat',
+              )
+            }
+          >
+            {t('templateAI')}
+          </Button>
+        </>
       )}
     </section>
   )

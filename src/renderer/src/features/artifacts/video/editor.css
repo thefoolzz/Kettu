@@ -663,6 +663,29 @@
 .kv-screen[data-editing] [data-resize='se'] {
   cursor: nwse-resize;
 }
+.kv-handles :is([data-resize='n'], [data-resize='s']) {
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: ns-resize;
+}
+.kv-handles :is([data-resize='w'], [data-resize='e']) {
+  top: 50%;
+  transform: translateY(-50%);
+  cursor: ew-resize;
+}
+.kv-align {
+  position: absolute;
+  pointer-events: none;
+  background: var(--video-accent);
+}
+.kv-align[data-axis='x'] {
+  inset-block: 0;
+  width: var(--hairline);
+}
+.kv-align[data-axis='y'] {
+  inset-inline: 0;
+  height: var(--hairline);
+}
 .kv-handles [data-resize^='n'] {
   top: 0;
 }
@@ -776,6 +799,45 @@
   gap: calc(0.5 * var(--spacing));
   font-size: var(--text-small);
   color: var(--text-secondary);
+}
+.kv-track-resize {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: var(--spacing);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.kv-track-resize:hover {
+  background: var(--video-accent);
+}
+.kv-marquee,
+.kv-snap-line {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  background: var(--video-accent);
+}
+.kv-snap-line {
+  inset-block: 0;
+  width: var(--hairline);
+}
+.kv-marquee {
+  background: color-mix(in srgb, var(--video-accent) 12%, transparent);
+  border: var(--hairline) solid var(--video-accent);
+  border-radius: var(--radius-sm);
+}
+.kv-clip[data-group] {
+  border-bottom: calc(2 * var(--hairline)) solid var(--lane-color);
+}
+.kv-marker {
+  position: absolute;
+  width: calc(var(--spacing) * 3);
+  height: calc(var(--spacing) * 3);
+  bottom: 0;
+  transform: translateX(-50%);
+  background: var(--video-accent);
+  clip-path: polygon(10% 0, 90% 0, 90% 60%, 50% 100%, 10% 60%);
 }
 .kv-labels .kv-row > svg {
   margin-inline-end: var(--spacing);

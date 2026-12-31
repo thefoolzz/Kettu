@@ -36,6 +36,7 @@ export function Tool({
       size={children ? 'sm' : 'icon-sm'}
       variant={primary ? 'default' : active ? 'secondary' : 'ghost'}
       aria-label={label}
+      title={children ? label : undefined}
       aria-pressed={active}
       disabled={disabled}
       onClick={action}

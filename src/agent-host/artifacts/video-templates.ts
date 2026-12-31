@@ -12,6 +12,16 @@ import {
   type VideoTemplate,
 } from '@shared/video/template-catalog'
 import { STYLE_GROUPS } from '@shared/video/presets'
+import { video as en } from '@shared/locales/en/artifacts.json'
+import { video as zh } from '@shared/locales/zh-CN/artifacts.json'
+import {
+  adjustable,
+  directional,
+  TRANSITION_GROUPS,
+  DIRECTIONS,
+  TRANSITION_EASES,
+  type TransitionGroup,
+} from '@shared/video/transition-catalog'
 import { VIDEO_FPS, VIDEO_RATIOS } from '@shared/video'
 import { SCENE_LIMITS, SCENE_PALETTES, sceneTiming } from '@shared/video/scenes'
 import { createFromVideoTemplate } from '@shared/video/templates'
@@ -84,11 +94,11 @@ export const VIDEO_TEMPLATE_TOOLS: Tool[] = [
     name: 'list_video_templates',
     title: 'List video templates',
     description:
-      'Search editable Remotion films and scenes by English or Chinese name, topic, scene or role. Includes style preset ids.',
+      'Search editable films, scenes and transition effects in English or Chinese. Set kind for the resource catalog.',
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['scene', 'film'] },
+        kind: { type: 'string', enum: ['scene', 'film', 'transition'] },
         query: { type: 'string', maxLength: 80 },
         locale,
       },
@@ -141,11 +151,49 @@ export function videoTemplates(
   if (name === 'list_video_templates') {
     const { kind, query = '' } = args
     if (
-      (kind !== undefined && kind !== 'film' && kind !== 'scene') ||
+      (kind !== undefined && kind !== 'film' && kind !== 'scene' && kind !== 'transition') ||
       typeof query !== 'string' ||
       query.length > 80
     )
-      throw invalid('Choose kind film or scene and up to 80 search characters.')
+      throw invalid('Choose a supported resource kind and up to 80 search characters.')
+    if (kind === 'transition') {
+      const labels = language === 'zh-CN' ? zh : en
+      const transitions = Object.entries(TRANSITION_GROUPS).flatMap(([key, ids]) => {
+        const group = key as TransitionGroup
+        return ids
+          .filter((id) =>
+            [id, group, en.cuts[id], zh.cuts[id], en.cutGroups[group], zh.cutGroups[group]].some(
+              (name) => name.toLowerCase().includes(query.trim().toLowerCase()),
+            ),
+          )
+          .map((id) => ({
+            id,
+            name: labels.cuts[id],
+            group,
+            direction: directional(id),
+            intensity: adjustable(id),
+          }))
+      })
+      const data = {
+        transitions,
+        directions: DIRECTIONS,
+        easing: TRANSITION_EASES,
+        example: {
+          op: 'transition',
+          clip: 'incoming',
+          set: {
+            transition: 'whip',
+            transitionDirection: 'left',
+            transitionEase: 'easeOut',
+            transitionFrames: 12,
+            transitionIntensity: 60,
+          },
+        },
+        usage:
+          'Use an incoming main clip id, or omit clip for every shot boundary. Intensity 0-100. Use none to clear.',
+      }
+      return result(JSON.stringify(data), data)
+    }
     const templates = VIDEO_TEMPLATES.filter(
       (item) => (!kind || kind === item.kind) && matchesTemplate(item, query),
     ).map((item) => summary(item, language))

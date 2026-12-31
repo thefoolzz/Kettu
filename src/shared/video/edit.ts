@@ -25,6 +25,7 @@ import {
 } from './operations'
 import { applyTemplate } from './templates'
 import { applyPreset } from './presets'
+import { applyTransition } from './transitions'
 import { isVideoScene } from './scenes'
 import { trimmedDuration } from './timing'
 import { editPoint } from './animation'
@@ -101,6 +102,12 @@ function applyOperation(p: VideoProject, op: VideoOperation): VideoProject | str
     return next === p ? 'Supply changed fields in template.slots or palette.' : next
   }
   if (op.op === 'preset') return applyPreset(p, op.preset, op.clip)
+  if (op.op === 'transition') {
+    const next = applyTransition(p, op.set, op.clip)
+    return next === p
+      ? 'Choose an incoming main clip at a cut, or an existing transition to remove.'
+      : next
+  }
   if (op.op === 'insert') return insert(p, op.clip)
   if (op.op === 'moveShot') {
     const list = shots(p)

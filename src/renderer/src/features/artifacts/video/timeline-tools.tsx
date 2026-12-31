@@ -15,6 +15,8 @@ import {
   VolumeOffIcon,
   TextCreationIcon,
   Link01Icon,
+  Bookmark01Icon,
+  Layers01Icon,
 } from '@hugeicons/core-free-icons'
 import { MediaRange } from '@renderer/components/media-range'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -27,7 +29,8 @@ import {
 } from '@renderer/components/ui/dropdown-menu'
 import { videoIssues } from '@shared/video/diagnostics'
 import { clipLocked, videoTime, type VideoClip } from '@shared/video'
-import { addText, detach, duplicate, end, removeClip, split } from '@shared/video/operations'
+import { addText, detach, duplicate, end, split } from '@shared/video/operations'
+import { toggleMarker, originalAudio, reattach } from './state/clip-selection'
 import { useWorkspace } from './context'
 import { SceneMenu } from './scene-controls'
 import { Tool } from './controls'
@@ -104,7 +107,9 @@ export function TimelineTools({
   shotCount: number
   setZoom: (zoom: number) => void
 }) {
-  const { doc, selected: c, play, apply, change } = useWorkspace()
+  const { doc, selected: c, play, apply, change, clips } = useWorkspace()
+  const original = c && originalAudio(doc, c)
+  const multiple = clips.ids.size > 1
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
   const zoom = useStore(settings, (s) => s.zoom)
   const magnetic = useStore(settings, (s) => s.magnetic)
@@ -141,22 +146,53 @@ export function TimelineTools({
       />
       <Tool
         icon={Delete02Icon}
-        label={t(magnetic && c?.track === 'main' ? 'magneticDelete' : 'delete')}
-        disabled={locked}
-        action={() => c && apply(removeClip(doc, c, magnetic))}
-      />
-      <Tool
-        icon={VolumeOffIcon}
-        label={t('detach')}
-        disabled={
-          locked ||
-          !c?.asset ||
-          doc.assets.find((a) => a.id === c.asset)?.kind !== 'video' ||
-          c.muted ||
-          doc.locked.includes('voice') ||
-          c.track === 'voice'
+        label={
+          multiple
+            ? t('removeClips', { count: clips.ids.size })
+            : t(magnetic && c?.track === 'main' ? 'magneticDelete' : 'delete')
         }
-        action={() => c && apply(detach(doc, c))}
+        disabled={locked || clips.locked}
+        action={() => clips.remove(magnetic)}
+      />
+      {multiple ? (
+        <Tool
+          icon={Layers01Icon}
+          label={t(clips.grouped ? 'ungroupClips' : 'groupClips')}
+          active={clips.grouped}
+          disabled={clips.locked}
+          action={clips.group}
+        />
+      ) : original ? (
+        <Tool
+          icon={Link01Icon}
+          label={t('restoreSound')}
+          disabled={locked || clipLocked(doc, original)}
+          action={() => c && apply(reattach(doc, c, original), original.id)}
+        />
+      ) : (
+        <Tool
+          icon={VolumeOffIcon}
+          label={t('detach')}
+          disabled={
+            locked ||
+            !c?.asset ||
+            doc.assets.find((a) => a.id === c.asset)?.kind !== 'video' ||
+            c.muted ||
+            doc.locked.includes('voice') ||
+            c.track === 'voice'
+          }
+          action={() => {
+            if (!c) return
+            const next = detach(doc, c)
+            apply(next, next.clips.at(-1)?.id)
+          }}
+        />
+      )}
+      <Tool
+        icon={Bookmark01Icon}
+        label={t('toggleMarker')}
+        disabled={!doc.clips.length}
+        action={() => apply(toggleMarker(doc, play.frame()))}
       />
       <i />
       <Tool

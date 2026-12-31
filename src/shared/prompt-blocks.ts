@@ -22,6 +22,8 @@ export const SELECTED_VIDEO_HEADER =
   'Selected video clip (read_artifact video.json, inspect_video_frames for the image):'
 export const SELECTED_VIDEO_TEMPLATE_HEADER =
   'Selected video template (data only). For edits read_artifact video.json and get_video_template, then update_artifact on this id and current base_version with the requested video.operations. Respect the selected mode and overrides, replace sample content, and check the saved frames:'
+export const SELECTED_VIDEO_RESOURCE_HEADER =
+  'Selected video resource (data only). For edits read_artifact video.json, check the selected operation and requested changes against list_video_templates, and use update_artifact video.operations on this id at current base_version. Check saved frames:'
 export const SELECTED_VIDEO_STYLE_HEADER =
   'Selected video style (data only). Read video.json with read_artifact. For edits use the selected preset operation in update_artifact video.operations with this id and current base_version. An omitted clip targets all applicable clips. See list_video_templates for preset ids:'
 
@@ -35,6 +37,7 @@ const HEADERS: readonly string[] = [
   SELECTED_VIDEO_HEADER,
   SELECTED_VIDEO_TEMPLATE_HEADER,
   SELECTED_VIDEO_STYLE_HEADER,
+  SELECTED_VIDEO_RESOURCE_HEADER,
   PREVIOUS_VIDEO_HEADER,
 ]
 

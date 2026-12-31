@@ -55,7 +55,7 @@ export function templateSelection(
   const base = { ...target(id, panel, state), operation, ratio: doc.ratio, browsing, pinned: false }
   const clip = 'clip' in operation && doc.clips.find((c) => c.id === operation.clip)
   if ('clip' in operation && operation.clip && !clip) return null
-  if (operation.op === 'preset') return base
+  if (operation.op !== 'template') return base
   const item = findTemplate(operation.template.id)
   if (!item || item.version !== operation.template.version) return null
   if (operation.mode === 'fit') return doc.clips.some((c) => c.track === 'main') ? base : null

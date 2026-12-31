@@ -1,6 +1,10 @@
 import { useRef, useState, type RefObject } from 'react'
 import { useDragDropMonitor, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/react'
-import { videoLength } from '@shared/video'
+import { clipLocked, videoLength } from '@shared/video'
+import { isTransition } from '@shared/video/transition-catalog'
+import { transitionWindow } from '@shared/video/transitions'
+import { mainClips } from '@shared/video/timing'
+import { useCut } from './use-cut'
 import { findTemplate } from '@shared/video/template-catalog'
 import { templateInput } from '@shared/video/template-input'
 import { useTemplateAction } from './use-template-action'
@@ -11,6 +15,7 @@ import { clamp, insertionPoint } from '@shared/video/operations'
 export function useTimelineDrop(scroll: RefObject<HTMLDivElement | null>, scale: number) {
   const { doc, placeAsset, sources } = useWorkspace()
   const { commit } = useTemplateAction()
+  const cut = useCut()
   const guide = useRef<HTMLDivElement>(null)
   const [draggingMedia, setDraggingMedia] = useState(false)
   function locate(event: DragMoveEvent | DragEndEvent, point: { x: number; y: number }) {
@@ -18,7 +23,8 @@ export function useTimelineDrop(scroll: RefObject<HTMLDivElement | null>, scale:
     const id = event.operation.source?.data.assetId
     const asset = doc.assets.find((entry) => entry.id === id)
     const template = findTemplate(event.operation.source?.data.template?.id)
-    if (!template && (!asset || !sources[asset.id])) return
+    const transition = event.operation.source?.data.transition
+    if (!template && !isTransition(transition) && (!asset || !sources[asset.id])) return
     const lane = document
       .elementsFromPoint(point.x, point.y)
       .find(
@@ -42,6 +48,19 @@ export function useTimelineDrop(scroll: RefObject<HTMLDivElement | null>, scale:
     const rect = lane.getBoundingClientRect()
     const x = ((point.x - rect.left) * lane.offsetWidth) / rect.width
     const at = clamp(Math.round(x / scale), 0, videoLength(doc))
+    if (isTransition(transition)) {
+      if (track !== 'main') return
+      const main = mainClips(doc)
+      const candidates = main.filter(
+        (clip, index) =>
+          Math.abs(x - clip.start * scale) <= 28 &&
+          !clipLocked(doc, clip) &&
+          transitionWindow(main, index, doc.fps).enabled,
+      )
+      const clip = candidates.sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at))[0]
+      if (!clip) return
+      return { transition, clip, lane, frame: clip.start } as const
+    }
     return {
       template,
       asset,
@@ -69,7 +88,9 @@ export function useTimelineDrop(scroll: RefObject<HTMLDivElement | null>, scale:
       if (guide.current) guide.current.hidden = true
       if (event.canceled) return
       const target = locate(event, event.operation.position.current)
-      if (target?.template) {
+      if (target?.transition) {
+        cut.set({ transition: target.transition }, target.clip)
+      } else if (target?.template) {
         const { template, slot } = event.operation.source!.data
         if (!templateInput(template) || template.id !== target.template.id) return
         const index = Number.isInteger(slot) && target.template.slots[slot] ? slot : 0

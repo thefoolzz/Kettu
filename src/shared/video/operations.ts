@@ -148,6 +148,7 @@ export function duplicate(p: VideoProject, c: VideoClip, newId = uid()) {
     ...c,
     ...copiedTemplate(c),
     id: newId,
+    group: undefined,
     start: c.track === 'main' ? mainEnd(p) : end(c),
     shot: c.track === 'main' ? uid() : c.shot,
   }
@@ -160,6 +161,7 @@ export function duplicate(p: VideoProject, c: VideoClip, newId = uid()) {
           ...n,
           ...copiedTemplate(n),
           id: uid(),
+          group: undefined,
           shot: copy.shot,
           start: copy.start + n.start - c.start,
         }))
@@ -190,6 +192,9 @@ export function split(p: VideoProject, c: VideoClip, at: number, newId = uid()) 
     ...offsetPoints(c, left),
     transition: undefined,
     transitionFrames: undefined,
+    transitionEase: undefined,
+    transitionDirection: undefined,
+    transitionIntensity: undefined,
     id: newId,
     start: at,
     ...(timed ? { trim: (c.trim ?? 0) + consumed } : {}),
@@ -279,6 +284,7 @@ export function trimClip(
   const candidates = [
     cursor ?? 0,
     0,
+    ...(p.markers ?? []),
     ...p.clips.filter((x) => x.id !== c.id).flatMap((x) => [x.start, end(x)]),
   ]
   const near = (n: number) =>

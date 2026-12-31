@@ -3,6 +3,7 @@ import {
   PREVIOUS_VIDEO_HEADER,
   SELECTED_VIDEO_HEADER,
   SELECTED_VIDEO_STYLE_HEADER,
+  SELECTED_VIDEO_RESOURCE_HEADER,
   SELECTED_VIDEO_TEMPLATE_HEADER,
 } from '@shared/prompt-blocks'
 import {
@@ -11,6 +12,7 @@ import {
   VIDEO_RATIOS,
   isTemplateStamp,
   isVideoEdit,
+  type VideoOperation,
   type VideoRatio,
   type VideoTrack,
 } from '@shared/video'
@@ -37,7 +39,10 @@ export interface ClipReference extends VideoTarget {
   mainClip?: string
   template?: TemplateStamp
 }
-export type TemplateAction = TemplateOperation | { op: 'preset'; preset: StyleId; clip?: string }
+export type TemplateAction =
+  | Extract<VideoOperation, { op: 'transition' }>
+  | TemplateOperation
+  | { op: 'preset'; preset: StyleId; clip?: string }
 export interface TemplateReference extends VideoTarget {
   ratio: VideoRatio
   operation: TemplateAction
@@ -57,6 +62,7 @@ export type VideoSelection = VideoReference & {
 }
 const marker = '\n\n' + SELECTED_VIDEO_HEADER + '\n'
 const templateMarker = '\n\n' + SELECTED_VIDEO_TEMPLATE_HEADER + '\n'
+const resourceMarker = '\n\n' + SELECTED_VIDEO_RESOURCE_HEADER + '\n'
 const styleMarker = '\n\n' + SELECTED_VIDEO_STYLE_HEADER + '\n'
 const previousMarker = '\n\n' + PREVIOUS_VIDEO_HEADER + '\n'
 const legacyMarker = '\n\n[Kettu video] '
@@ -87,7 +93,11 @@ export function referencePrompt(body: string, ref: VideoSelection) {
     const { ratio, operation, focusedSlot, slots } = ref
     return (
       body +
-      (operation.op === 'preset' ? styleMarker : templateMarker) +
+      (operation.op === 'template'
+        ? templateMarker
+        : operation.op === 'preset'
+          ? styleMarker
+          : resourceMarker) +
       JSON.stringify({ id, version, fps, ratio, operation, focusedSlot, slots })
     )
   }
@@ -115,7 +125,9 @@ export function referencePrompt(body: string, ref: VideoSelection) {
 }
 export function splitVideoReference(text: string): { text: string; ref: VideoReference } | null {
   const legacy = text.endsWith(legacyInstruction)
-  const markers = legacy ? [legacyMarker] : [templateMarker, styleMarker, marker, previousMarker]
+  const markers = legacy
+    ? [legacyMarker]
+    : [templateMarker, styleMarker, resourceMarker, marker, previousMarker]
   const index = Math.max(...markers.map((m) => text.lastIndexOf(m)))
   if (index < 0) return null
   const prefix = markers.find((m) => text.startsWith(m, index))!
@@ -127,11 +139,12 @@ export function splitVideoReference(text: string): { text: string; ref: VideoRef
     if (payload.length > (prefix === templateMarker ? 68000 : 1024)) return null
     const data = JSON.parse(payload)
     if (!VIDEO_FPS.includes(data.fps)) return null
-    if (prefix === templateMarker || prefix === styleMarker) {
+    if (prefix === templateMarker || prefix === styleMarker || prefix === resourceMarker) {
       const { id, version, operation, ratio, focusedSlot, slots } = data
       if (
         !VIDEO_RATIOS.includes(ratio) ||
-        (operation?.op !== 'template' && operation?.op !== 'preset') ||
+        (prefix === templateMarker && operation?.op !== 'template' && operation?.op !== 'preset') ||
+        (prefix === resourceMarker && operation?.op !== 'transition') ||
         (prefix === styleMarker && operation.op !== 'preset') ||
         !isVideoEdit({ id, version, operations: [operation] }) ||
         (operation.op === 'preset' &&

@@ -105,6 +105,9 @@ export async function inspectVideoFrames(
       from: transition.previous.id,
       to: clip.id,
       kind: transition.kind,
+      direction: transition.direction,
+      ease: transition.ease,
+      intensity: transition.intensity,
       heldFrame: end(transition.previous) - 1,
       duration: transition.duration,
     }))

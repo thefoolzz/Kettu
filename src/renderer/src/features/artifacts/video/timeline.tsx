@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -11,6 +12,9 @@ import {
 import { useTranslation } from 'react-i18next'
 import { useStore } from 'zustand'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { ClipMenu, Markers, ResizeTrack } from './timeline-controls'
+import { useMarquee } from './use-marquee'
+import { canTransfer, transfer, moveClips } from './state/clip-selection'
 import { TimelineTools } from './timeline-tools'
 import {
   BlendIcon,
@@ -63,7 +67,11 @@ const tracks: VideoTrack[] = ['title', 'overlay', 'main', 'subtitle', 'voice', '
 const units = { title: 1, overlay: 1.35, main: 2, subtitle: 1, voice: 1.35, music: 1.15 }
 
 /** The lane of a clip is independent of the visible range, so horizontal scrolling never moves it. */
-function arrangeLanes(clips: readonly VideoClip[], showEmpty: boolean) {
+function arrangeLanes(
+  clips: readonly VideoClip[],
+  showEmpty: boolean,
+  heights: Partial<Record<VideoTrack, number>>,
+) {
   return tracks.flatMap((track) => {
     const group = clips.filter((clip) => clip.track === track).sort((a, b) => a.start - b.start)
     if (!showEmpty && track !== 'main' && !group.length) return []
@@ -76,12 +84,23 @@ function arrangeLanes(clips: readonly VideoClip[], showEmpty: boolean) {
       ends[lane] = end(clip)
     }
     const count = Math.max(1, ends.length)
-    const style = { '--kv-height': units[track] * count } as CSSProperties
+    const style = {
+      '--kv-height': units[track] * count,
+      height: heights[track] === undefined ? undefined : Math.max(heights[track], count * 28),
+    } as CSSProperties
     return [{ track, lanes, count, style }]
   })
 }
 
-function TrackHeader({ track, style }: { track: VideoTrack; style: CSSProperties }) {
+function TrackHeader({
+  track,
+  style,
+  settings,
+}: {
+  track: VideoTrack
+  style: CSSProperties
+  settings: ReturnType<typeof createTimelineView>
+}) {
   const { doc, apply } = useWorkspace()
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
   const title = t(`tracks.${track}`)
@@ -122,6 +141,7 @@ function TrackHeader({ track, style }: { track: VideoTrack; style: CSSProperties
         disabled={protectedTrack}
         action={() => toggle('hidden')}
       />
+      <ResizeTrack track={track} settings={settings} />
     </div>
   )
 }
@@ -254,7 +274,7 @@ function TransitionButtons({
     const active = kind && kind !== 'none'
     const time = videoTime(clip.start, doc.fps)
     const label = active
-      ? t('editTransition', { time, name: t(kind === 'iris' ? 'circleReveal' : kind) })
+      ? t('editTransition', { time, name: t(`cuts.${kind}`) })
       : t('addTransition', { time })
     return (
       <button
@@ -294,7 +314,10 @@ export function Timeline({
   drag: (p: VideoProject | null) => void
   script: () => void
 }) {
-  const { doc, selected: c, posters, peaks, play, apply, select } = useWorkspace()
+  const { doc, clips, posters, peaks, play, apply, select } = useWorkspace()
+  const marquee = useMarquee()
+  const heights = useStore(settings, (s) => s.heights)
+  const [guideFrame, setGuideFrame] = useState<number>()
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
   const zoom = useStore(settings, (s) => s.zoom)
   const snap = useStore(settings, (s) => s.snap)
@@ -345,8 +368,8 @@ export function Timeline({
     [scenes],
   )
   const rows = useMemo(
-    () => arrangeLanes(committed.clips, draggingMedia || allTracks),
-    [committed.clips, draggingMedia, allTracks],
+    () => arrangeLanes(committed.clips, draggingMedia || allTracks, heights),
+    [committed.clips, draggingMedia, allTracks, heights],
   )
   const visible = useMemo(
     () =>
@@ -359,10 +382,24 @@ export function Timeline({
     play.pause()
     play.seek(doc, Math.round(x / scale))
   }
-  function setZoom(value: number) {
+  const wheel = useEffectEvent((event: WheelEvent) => {
+    const viewport = scroll.current
+    if (!viewport || (!event.ctrlKey && !event.metaKey && !event.altKey)) return
+    event.preventDefault()
+    const x = event.clientX - viewport.getBoundingClientRect().left
+    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
+    setZoom(zoom * 2 ** (-delta / 240), x)
+  })
+  useEffect(() => {
+    const node = scroll.current
+    const zoomAtPointer = (e: WheelEvent) => wheel(e)
+    node?.addEventListener('wheel', zoomAtPointer, { passive: false })
+    return () => node?.removeEventListener('wheel', zoomAtPointer)
+  }, [])
+  function setZoom(value: number, x?: number) {
     const next = clamp(value, 0.25, 32)
     const viewport = scroll.current
-    const cursor = play.frame() * scale
+    const cursor = x === undefined ? play.frame() * scale : (viewport?.scrollLeft ?? 0) + x
     const anchor = viewport ? clamp(cursor - viewport.scrollLeft, 0, viewport.clientWidth) : 0
     settings.setState({ zoom: next })
     requestAnimationFrame(() => {
@@ -380,23 +417,35 @@ export function Timeline({
     const bounds = point === null ? null : pointBounds(clip, point)
     let destination = point
     const edge = handle === 'left' || handle === 'right' ? handle : 'move'
+    if (edge === 'move' && point === null && (e.shiftKey || e.ctrlKey || e.metaKey)) {
+      clips.toggle(clip)
+      return
+    }
+    const multiple =
+      edge === 'move' && point === null && clips.ids.has(clip.id) && clips.ids.size > 1
     const atStart = play.frame()
     if (point !== null) {
       openInspector(clip, 'content')
       play.seek(doc, clip.start + point)
     } else {
-      select(clip, true)
+      if (!multiple) select(clip, true)
       if (atStart < clip.start || atStart >= end(clip)) {
         if (clip.scene && edge === 'move')
           play.showPoster(scenePosterFrame(clip, doc.fps), clip.start)
         else play.seek(doc, clip.start)
       }
     }
-    if (clipLocked(doc, clip)) return
+    if (clipLocked(doc, clip) || (multiple && clips.locked)) return
     const strip = target.closest<HTMLElement>('.kv-strip')!
     const ratio = strip.offsetWidth / strip.getBoundingClientRect().width
     const sceneIndex =
-      point === null && clip.track === 'main' && edge === 'move' && magnetic && !e.altKey
+      !multiple &&
+      !clip.group &&
+      point === null &&
+      clip.track === 'main' &&
+      edge === 'move' &&
+      magnetic &&
+      !e.altKey
         ? scenes.findIndex((s) => s.first.shot === clip.shot && s.pieces === 1)
         : -1
     const cursor = play.frame()
@@ -414,7 +463,11 @@ export function Timeline({
     let next: VideoProject | null = null
     let lastIndex = sceneIndex
     let raf = 0
-    const atPointer = (x: number) => {
+    const set =
+      clip.group && !multiple
+        ? new Set(doc.clips.filter((c) => c.group === clip.group).map((c) => c.id))
+        : clips.ids
+    const atPointer = (x: number, y: number) => {
       const offset = (x - origin) * ratio + (scroll.current?.scrollLeft ?? left) - left
       if (point !== null && bounds) {
         const at = clamp(point + Math.round(offset / scale), bounds.min, bounds.max)
@@ -422,6 +475,8 @@ export function Timeline({
         destination = at
         return at === point ? doc : patch(doc, clip.id, { keyframes: movePoint(clip, point, at) })
       }
+      if (edge === 'move' && (multiple || clip.group))
+        return moveClips(doc, set, Math.round(offset / scale), snap ? 6 / scale : 0, cursor)
       if (sceneIndex >= 0 && scenes.length > 1) {
         const frame = ((x - strip.getBoundingClientRect().left) * ratio) / scale
         const index = clamp(
@@ -434,8 +489,17 @@ export function Timeline({
         return moveShot(doc, clip.shot!, index - sceneIndex)
       }
       const position = original + Math.round(offset / scale)
+      const lane =
+        edge === 'move'
+          ? (document
+              .elementsFromPoint(x, y)
+              .find((node) => node.classList.contains('kv-row') && strip.contains(node)) as
+              HTMLElement | undefined)
+          : undefined
+      const track = lane?.dataset.track as VideoTrack | undefined
+      const base = track && canTransfer(clip, track) ? transfer(doc, clip, track) : doc
       return trimClip(
-        doc,
+        base,
         clip,
         edge,
         position,
@@ -446,12 +510,12 @@ export function Timeline({
     }
     const move = (event: globalThis.PointerEvent) => {
       if (event.pointerId !== e.pointerId) return
-      if (!next && Math.abs(event.clientX - origin) < 3) return
+      if (!next && Math.hypot(event.clientX - origin, event.clientY - e.clientY) < 3) return
       setMoving(clip.id)
       cancelAnimationFrame(raf)
       raf = requestAnimationFrame(() => {
         raf = 0
-        const pending = atPointer(event.clientX)
+        const pending = atPointer(event.clientX, event.clientY)
         if (pending === next) return
         next = pending
         if (videoChangeProblem(doc, next)) {
@@ -459,6 +523,23 @@ export function Timeline({
           return
         }
         if (destination !== null) setMovingPoint(destination)
+        const edited = next.clips.find((c) => c.id === clip.id)!
+        const edges =
+          edge === 'left'
+            ? [edited.start]
+            : edge === 'right'
+              ? [end(edited)]
+              : [edited.start, end(edited)]
+        setGuideFrame(
+          snap
+            ? edges.find(
+                (n) =>
+                  n === cursor ||
+                  doc.markers?.includes(n) ||
+                  doc.clips.some((c) => c.id !== clip.id && (n === c.start || n === end(c))),
+              )
+            : undefined,
+        )
         play.seek(next, previewFrame(next))
         drag(next === doc ? null : next)
       })
@@ -472,7 +553,7 @@ export function Timeline({
     }
     const release = (event: globalThis.PointerEvent) => {
       if (event.pointerId !== e.pointerId) return
-      if (raf && event.type === 'pointerup') next = atPointer(event.clientX)
+      if (raf && event.type === 'pointerup') next = atPointer(event.clientX, event.clientY)
       finish(event.type === 'pointerup')
     }
     const finish = (commit: boolean) => {
@@ -486,6 +567,7 @@ export function Timeline({
       cancelGesture.current = null
       if (target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId)
       setMovingPoint(undefined)
+      setGuideFrame(undefined)
       setMoving('')
       drag(null)
       if (!next) return
@@ -526,7 +608,7 @@ export function Timeline({
             </Tool>
           </div>
           {rows.map(({ track, style }) => (
-            <TrackHeader key={track} track={track} style={style} />
+            <TrackHeader settings={settings} key={track} track={track} style={style} />
           ))}
         </div>
         <div
@@ -549,20 +631,29 @@ export function Timeline({
               if (e.button !== 0) return
               e.currentTarget.focus({ preventScroll: true })
               e.currentTarget.setPointerCapture(e.pointerId)
-              setScrubbing(true)
-              seek(e)
+              if (!marquee.start(e)) {
+                setScrubbing(true)
+                seek(e)
+              }
+            }}
+            onPointerUp={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId) && marquee.finish(e)) seek(e)
             }}
             onLostPointerCapture={(e) => {
-              if (e.currentTarget === e.target) setScrubbing(false)
+              if (e.currentTarget === e.target) {
+                marquee.cancel()
+                setScrubbing(false)
+              }
             }}
             onPointerMove={(e) => {
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) seek(e)
+              if (e.currentTarget.hasPointerCapture(e.pointerId) && !marquee.move(e)) seek(e)
             }}
           >
             <div
               className="kv-ruler"
               style={{ '--kv-tick': (step * scale) / 5 + 'px' } as CSSProperties}
             >
+              <Markers scale={scale} start={start} finish={finish} />
               {ticks.map((f) => (
                 <span key={f} style={{ left: f * scale }}>
                   {step < doc.fps ? videoTime(f, doc.fps) : videoTime(f, doc.fps).slice(0, -3)}
@@ -589,101 +680,111 @@ export function Timeline({
                       clip.prompt ||
                       t(clip.scene?.kind ?? 'blank')
                     return (
-                      <button
-                        key={clip.id}
-                        type="button"
-                        className="kv-clip"
-                        aria-label={label}
-                        data-id={clip.id}
-                        data-moving={moving === clip.id || undefined}
-                        aria-pressed={c?.id === clip.id}
-                        title={
-                          label +
-                          ' · ' +
-                          videoTime(clip.start, doc.fps) +
-                          ' – ' +
-                          videoTime(end(clip), doc.fps)
-                        }
-                        style={{
-                          ...(count > 1 && {
-                            top:
-                              'calc(' +
-                              ((lanes.get(clip.id) ?? 0) * 100) / count +
-                              '% + var(--spacing))',
-                            height: 'calc(' + 100 / count + '% - 2 * var(--spacing))',
-                            bottom: 'auto',
-                          }),
-                          left: clip.start * scale,
-                          width: Math.max(3, clip.duration * scale - 1),
-                        }}
-                        onPointerDown={(e) => begin(e, clip)}
-                        onDoubleClick={(event) => {
-                          if ((event.target as HTMLElement).dataset.frame !== undefined) return
-                          const bounds = event.currentTarget.getBoundingClientRect()
-                          const offset = Math.floor(
-                            ((event.clientX - bounds.left) * clip.duration) / bounds.width,
-                          )
-                          play.seek(doc, clamp(clip.start + offset, clip.start, end(clip) - 1))
-                        }}
-                        onClick={(e) => {
-                          if (!e.detail) select(clip)
-                        }}
-                      >
-                        {clip.scene ? (
-                          <span className="kv-clip-scene">
-                            <span className="kv-artwork" aria-hidden>
-                              <SceneArtwork scene={clip.scene} />
-                            </span>
-                            <span className="kv-clip-info">
-                              <span className="kv-clip-name truncate">{label}</span>
-                              <span className="kv-clip-detail">
-                                <span className="truncate">{t(clip.scene.kind)}</span>
-                                <span>{Number((clip.duration / doc.fps).toFixed(2))}s</span>
+                      <ClipMenu key={clip.id} clip={clip} magnetic={magnetic}>
+                        <button
+                          type="button"
+                          className="kv-clip"
+                          aria-label={label}
+                          data-id={clip.id}
+                          data-moving={moving === clip.id || undefined}
+                          aria-pressed={clips.ids.has(clip.id)}
+                          data-group={clip.group}
+                          title={
+                            label +
+                            ' · ' +
+                            videoTime(clip.start, doc.fps) +
+                            ' – ' +
+                            videoTime(end(clip), doc.fps)
+                          }
+                          style={{
+                            ...(count > 1 && {
+                              top:
+                                'calc(' +
+                                ((lanes.get(clip.id) ?? 0) * 100) / count +
+                                '% + var(--spacing))',
+                              height: 'calc(' + 100 / count + '% - 2 * var(--spacing))',
+                              bottom: 'auto',
+                            }),
+                            left: clip.start * scale,
+                            width: Math.max(3, clip.duration * scale - 1),
+                          }}
+                          onPointerDown={(e) => begin(e, clip)}
+                          onDoubleClick={(event) => {
+                            if ((event.target as HTMLElement).dataset.frame !== undefined) return
+                            const bounds = event.currentTarget.getBoundingClientRect()
+                            const offset = Math.floor(
+                              ((event.clientX - bounds.left) * clip.duration) / bounds.width,
+                            )
+                            play.seek(doc, clamp(clip.start + offset, clip.start, end(clip) - 1))
+                          }}
+                          onClick={(e) => {
+                            if (!e.detail) select(clip)
+                          }}
+                        >
+                          {clip.scene ? (
+                            <span className="kv-clip-scene">
+                              <span className="kv-artwork" aria-hidden>
+                                <SceneArtwork scene={clip.scene} />
+                              </span>
+                              <span className="kv-clip-info">
+                                <span className="kv-clip-name truncate">{label}</span>
+                                <span className="kv-clip-detail">
+                                  <span className="truncate">{t(clip.scene.kind)}</span>
+                                  <span>{Number((clip.duration / doc.fps).toFixed(2))}s</span>
+                                </span>
                               </span>
                             </span>
-                          </span>
-                        ) : asset &&
-                          posters[asset.id] &&
-                          (track === 'main' || track === 'overlay') ? (
-                          <Filmstrip
-                            asset={asset}
-                            number={clip.track === 'main' ? sceneNumbers.get(clip.shot) : undefined}
-                            clip={clip}
-                            scale={scale}
-                            start={start}
-                            finish={finish}
+                          ) : asset &&
+                            posters[asset.id] &&
+                            (track === 'main' || track === 'overlay') ? (
+                            <Filmstrip
+                              asset={asset}
+                              number={
+                                clip.track === 'main' ? sceneNumbers.get(clip.shot) : undefined
+                              }
+                              clip={clip}
+                              scale={scale}
+                              start={start}
+                              finish={finish}
+                            />
+                          ) : asset?.frames &&
+                            peaks[asset.id] &&
+                            (track === 'music' || track === 'voice') ? (
+                            <Waveform
+                              data={peaks[asset.id]}
+                              frames={asset.frames}
+                              clip={clip}
+                              width={clip.duration * scale}
+                            />
+                          ) : (
+                            <span className="truncate">{label}</span>
+                          )}
+                          <i
+                            data-handle="left"
+                            title={
+                              videoTime(clip.start, doc.fps) +
+                              (track === 'main' && magnetic ? ' · ' + t('magneticTrim') : '')
+                            }
                           />
-                        ) : asset?.frames &&
-                          peaks[asset.id] &&
-                          (track === 'music' || track === 'voice') ? (
-                          <Waveform
-                            data={peaks[asset.id]}
-                            frames={asset.frames}
-                            clip={clip}
-                            width={clip.duration * scale}
+                          <i
+                            data-handle="right"
+                            title={
+                              videoTime(end(clip), doc.fps) +
+                              (track === 'main' && magnetic ? ' · ' + t('magneticTrim') : '')
+                            }
                           />
-                        ) : (
-                          <span className="truncate">{label}</span>
-                        )}
-                        <i
-                          data-handle="left"
-                          title={track === 'main' && magnetic ? t('magneticTrim') : undefined}
-                        />
-                        <i
-                          data-handle="right"
-                          title={track === 'main' && magnetic ? t('magneticTrim') : undefined}
-                        />
-                        {!!clip.keyframes?.length && <PointMarkers clip={clip} />}
-                        {moving === clip.id && (
-                          <span className="kv-trim-clock">
-                            {movingPoint === undefined
-                              ? videoTime(clip.start, doc.fps) +
-                                ' – ' +
-                                videoTime(end(clip), doc.fps)
-                              : videoTime(clip.start + movingPoint, doc.fps)}
-                          </span>
-                        )}
-                      </button>
+                          {!!clip.keyframes?.length && <PointMarkers clip={clip} />}
+                          {moving === clip.id && (
+                            <span className="kv-trim-clock">
+                              {movingPoint === undefined
+                                ? videoTime(clip.start, doc.fps) +
+                                  ' – ' +
+                                  videoTime(end(clip), doc.fps)
+                                : videoTime(clip.start + movingPoint, doc.fps)}
+                            </span>
+                          )}
+                        </button>
+                      </ClipMenu>
                     )
                   })}
                 {track === 'main' && count === 1 && !doc.hidden?.includes(track) && (
@@ -697,6 +798,10 @@ export function Timeline({
               </div>
             ))}
             {measured && <Cursor scale={scale} play={play} dragging={!!moving} />}
+            <div ref={marquee.box} className="kv-marquee" hidden aria-hidden />
+            {guideFrame !== undefined && (
+              <div className="kv-snap-line" style={{ left: guideFrame * scale }} aria-hidden />
+            )}
             <div ref={guide} className="kv-insertion" hidden aria-hidden />
           </div>
         </div>

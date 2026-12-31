@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from 'react'
+import { memo, useMemo, type CSSProperties } from 'react'
 import {
   AbsoluteFill,
   Freeze,
@@ -27,6 +27,7 @@ import {
 } from '@shared/video/transitions'
 import { sceneEntrance } from '@shared/video/scenes'
 import { clamp, end, playbackRate } from '@shared/video/timing'
+import { transitionStyle } from './transition-style'
 import { SceneArtwork } from './scene-artwork'
 
 export type VideoInput = { project: VideoProject; sources: Record<string, string> }
@@ -160,6 +161,23 @@ function Layer({ clip, src, still }: { clip: VideoClip; src?: string; still: boo
   )
 }
 
+const HeldFrame = memo(function HeldFrame({
+  clip,
+  src,
+  still,
+}: {
+  clip: VideoClip
+  src?: string
+  still: boolean
+}) {
+  const silent = useMemo(() => ({ ...clip, muted: true }), [clip])
+  return (
+    <Freeze frame={clip.duration - 1}>
+      <Layer clip={silent} src={src} still={still} />
+    </Freeze>
+  )
+})
+
 function Transition({
   clip,
   transition,
@@ -178,25 +196,16 @@ function Transition({
   const progress = transitionProgress(transition, clip.start + frame)
   const asset = previous.asset ? assets.get(previous.asset) : undefined
   const src = asset && Object.hasOwn(sources, asset.id) ? sources[asset.id] : undefined
-  const remaining = (1 - progress) * 100
-  const style: CSSProperties =
-    kind === 'wipe'
-      ? { clipPath: `inset(0 ${remaining}% 0 0)` }
-      : kind === 'slide'
-        ? { transform: `translateX(${remaining}%)` }
-        : kind === 'iris'
-          ? { clipPath: `circle(${progress * 72}% at center)` }
-          : { opacity: progress }
+  const layers = transitionStyle(kind, progress, transition.direction, transition.intensity)
   return (
     <>
       {progress < 1 && (
-        <AbsoluteFill style={{ pointerEvents: 'none' }}>
-          <Freeze frame={previous.duration - 1}>
-            <Layer clip={{ ...previous, muted: true }} src={src} still={asset?.kind === 'image'} />
-          </Freeze>
+        <AbsoluteFill style={{ pointerEvents: 'none', ...layers.previous }}>
+          <HeldFrame clip={previous} src={src} still={asset?.kind === 'image'} />
         </AbsoluteFill>
       )}
-      <AbsoluteFill style={progress < 1 ? style : undefined}>{children}</AbsoluteFill>
+      <AbsoluteFill style={layers.incoming}>{children}</AbsoluteFill>
+      {layers.light && <AbsoluteFill style={{ pointerEvents: 'none', ...layers.light }} />}
     </>
   )
 }
@@ -222,8 +231,7 @@ export function VideoComposition({ project, sources }: VideoInput) {
       {clips.map((c) => {
         const asset = c.asset ? assets.get(c.asset) : undefined
         const transition = transitions.get(c.id)
-        const premountFor =
-          audioLead?.get(c.id) ?? (asset?.kind === 'video' || transition ? lead : 0)
+        const premountFor = audioLead?.get(c.id) ?? (asset || transition || c.scene ? lead : 0)
         const layer = (
           <Layer
             clip={c}

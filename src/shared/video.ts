@@ -2,6 +2,14 @@ import { templateInput, type TemplateOperation, type TemplateStamp } from './vid
 import { artifactPathProblem } from './artifact-files'
 import { ARTIFACT_ID } from './artifacts'
 import { isScenePatch, isVideoScene, type ScenePatch, type VideoScene } from './video/scenes'
+import {
+  DIRECTIONS,
+  TRANSITIONS,
+  TRANSITION_EASES,
+  TRANSITION_KEYS,
+  isTransition,
+  type TransitionFields,
+} from './video/transition-catalog'
 
 export const VIDEO_FPS = [24, 25, 30, 60] as const
 export const VIDEO_RATIOS = ['16:9', '9:16', '1:1', '3:4'] as const
@@ -22,7 +30,7 @@ export type VideoRatio = (typeof VIDEO_RATIOS)[number]
 export type VideoMedia = 'image' | 'video' | 'audio'
 export type VideoMotion = (typeof VIDEO_MOTIONS)[number]
 export const CURVES = ['linear', 'smooth', 'easeIn', 'easeOut', 'hold'] as const
-export const TRANSITIONS = ['none', 'dissolve', 'wipe', 'slide', 'iris'] as const
+export { TRANSITIONS }
 export const TRANSFORM_KEYS = ['x', 'y', 'scale', 'rotation', 'opacity'] as const
 export const MAX_KEYFRAMES = 128
 export type TransformKey = (typeof TRANSFORM_KEYS)[number]
@@ -39,13 +47,14 @@ export interface VideoAsset {
   frames?: number
   receipt?: string
 }
-export interface VideoClip {
+export interface VideoClip extends Partial<TransitionFields> {
   id: string
   track: VideoTrack
   start: number
   duration: number
   /** Main pieces share a shot id after a cut. Other tracks may follow a shot or stay absolute. */
   shot?: string
+  group?: string
   asset?: string
   trim?: number
   /** Source frames consumed during duration. Absent means native speed. */
@@ -56,8 +65,6 @@ export interface VideoClip {
   keyframes?: VideoPoint[]
   /** Local origin of the implicit linear segment before a property's first point. */
   keyframeOrigin?: number
-  transition?: (typeof TRANSITIONS)[number]
-  transitionFrames?: number
   text?: string
   prompt?: string
   narration?: string
@@ -96,6 +103,7 @@ export interface VideoProject {
   /** Hidden visual tracks and muted audio tracks are omitted from both playback and export. */
   hidden?: VideoTrack[]
   lockedShots?: string[]
+  markers?: number[]
 }
 
 export function emptyVideo(): VideoProject {
@@ -154,6 +162,7 @@ const ranges = {
   crop: [0, 49],
   strength: [0, 100],
   transitionFrames: [1, 600],
+  transitionIntensity: [0, 100],
   fadeIn: [0, 3600],
   fadeOut: [0, 3600],
   volume: [0, 100],
@@ -168,6 +177,8 @@ const options: Record<string, readonly string[]> = {
   fit: ['contain', 'cover'],
   motion: VIDEO_MOTIONS,
   transition: TRANSITIONS,
+  transitionEase: TRANSITION_EASES,
+  transitionDirection: DIRECTIONS,
   face: VIDEO_FACES,
   ink: VIDEO_INKS,
   align: ['left', 'center', 'right'],
@@ -218,6 +229,7 @@ export type KeyframeOperation = { op: 'keyframe'; clip: string; frame: number } 
 export type VideoOperation =
   | TemplateOperation
   | { op: 'preset'; preset: string; clip?: string }
+  | { op: 'transition'; clip?: string; set: TransitionFields }
   | KeyframeOperation
   | { op: 'scene'; clip: string; set: ScenePatch }
   | { op: 'set'; clip: string; set: Partial<VideoClip> }
@@ -243,6 +255,15 @@ function validSet(value: unknown) {
 }
 function validOperation(value: unknown): value is VideoOperation {
   if (!record(value)) return false
+  if (value.op === 'transition')
+    return (
+      only(value, ['op', 'clip', 'set']) &&
+      (value.clip === undefined || validId(value.clip)) &&
+      record(value.set) &&
+      only(value.set, [...TRANSITION_KEYS]) &&
+      isTransition(value.set.transition) &&
+      Object.entries(value.set).every(([key, v]) => validVideoField(key, v))
+    )
   if (value.op === 'preset')
     return (
       only(value, ['op', 'clip', 'preset']) &&
@@ -388,6 +409,7 @@ export function isTemplateStamp(value: unknown): value is TemplateStamp {
 }
 // Timing retained by cuts is stored in the document and derived by editing operations.
 function validStoredField(key: string, value: unknown, track: VideoTrack) {
+  if (key === 'group') return validId(value)
   if (key === 'template') return !isSound(track) && isTemplateStamp(value)
   if (key === 'keyframeOrigin') return !isSound(track) && int(value, -5184000, 5184000)
   if (key === 'motionWindow')
@@ -413,6 +435,7 @@ export function videoProblem(input: unknown): string | null {
       'locked',
       'hidden',
       'lockedShots',
+      'markers',
       'clips',
     ]) ||
     !VIDEO_RATIOS.some((x) => x === input.ratio) ||
@@ -449,6 +472,16 @@ export function videoProblem(input: unknown): string | null {
   const ids = new Set<string>()
   const shots = new Set<string>()
   const limit = 24 * 3600 * Number(input.fps)
+  if (input.markers !== undefined) {
+    if (
+      !Array.isArray(input.markers) ||
+      input.markers.length > MAX_CLIPS ||
+      input.markers.some(
+        (n, index, items) => !int(n, 0, limit - 1) || (index > 0 && n <= items[index - 1]),
+      )
+    )
+      return 'Use unique, increasing timeline marker frames.'
+  }
   for (const c of input.clips) {
     if (
       !record(c) ||
@@ -466,7 +499,7 @@ export function videoProblem(input: unknown): string | null {
     const track = c.track as VideoTrack
     const asset = validId(c.asset) ? assets.get(c.asset) : undefined
     if (c.keyframes !== undefined && isSound(track)) return 'Keyframes require a visual clip.'
-    if ((c.transition !== undefined || c.transitionFrames !== undefined) && track !== 'main')
+    if (track !== 'main' && TRANSITION_KEYS.some((key) => c[key] !== undefined))
       return 'Transitions require a main clip.'
     if (c.followEnd !== undefined && track !== 'music')
       return 'Only music can follow the video end.'

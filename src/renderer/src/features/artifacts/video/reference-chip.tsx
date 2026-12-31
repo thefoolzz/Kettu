@@ -25,6 +25,8 @@ function useVideoLabel(item: VideoReference) {
   }
   if ('operation' in item) {
     const op = item.operation
+    if (op.op === 'transition')
+      return [t('transitionLibrary'), t(`cuts.${op.set.transition}`)].join(' · ')
     if (op.op === 'preset')
       return [t(`presetNames.${op.preset}`), t(op.clip ? 'templateSelected' : 'templateAll')].join(
         ' · ',

@@ -19,6 +19,15 @@ const image = { id: 'lake', kind: 'image' as const, name: 'lake.png', path: 'ima
 const video: VideoProject = { ...emptyVideo(), assets: [image], clips: [main] }
 
 describe('video artifact guards', () => {
+  it('accepts ordered timeline markers and opaque clip groups only', () => {
+    const read = (markers: unknown, group: unknown) =>
+      parseVideo(JSON.stringify({ ...video, markers, clips: [{ ...main, group }] }))
+    expect(read([3, 19], 'set-1').clips[0].group).toBe('set-1')
+    for (const markers of [[-1], [1.5], [3, 3], [5, 1], ['3'], [5184001]])
+      expect(() => read(markers, 'set-1')).toThrow()
+    expect(() => read([], '../other')).toThrow()
+  })
+
   it('checks persisted template scenes and their provenance without executing project content', () => {
     const scene = {
       kind: 'line',
@@ -51,12 +60,23 @@ describe('video artifact guards', () => {
     expect(
       read({ keyframes: [point], transition: 'wipe', transitionFrames: 12 }).clips[0].keyframes,
     ).toEqual([point])
+    const transition = {
+      transition: 'whip',
+      transitionDirection: 'down',
+      transitionIntensity: 60,
+      transitionEase: 'easeOut',
+    }
+    expect(read(transition).clips[0]).toMatchObject(transition)
     for (const fields of [
       { keyframes: [point, point] },
       { keyframes: [{ ...point, scale: 501 }] },
       { keyframes: [{ ...point, script: 'code' }] },
       { transition: 'unknown' },
       { transitionFrames: 0 },
+      { transitionDirection: 'url(x)' },
+      { transitionIntensity: 101 },
+      { transitionEase: 'hold' },
+      { track: 'overlay', transitionDirection: 'up' },
       { keyframeOrigin: 0.5 },
       { keyframes: Array.from({ length: 129 }, (_, frame) => ({ frame, scale: 110 })) },
       { motionWindow: { offset: 10, duration: 0 } },

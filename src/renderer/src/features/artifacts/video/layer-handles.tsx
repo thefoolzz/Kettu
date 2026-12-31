@@ -44,7 +44,7 @@ export function LayerHandles({ screen }: { screen: RefObject<HTMLDivElement | nu
   if (!shown) return null
   return (
     <div ref={outline} aria-hidden className="kv-handles">
-      {['nw', 'ne', 'se', 'sw'].map((corner) => (
+      {['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((corner) => (
         <span key={corner} data-video-layer={selected.id} data-resize={corner} />
       ))}
     </div>

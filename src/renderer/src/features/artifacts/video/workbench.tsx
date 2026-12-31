@@ -5,6 +5,7 @@ import { useStore } from 'zustand'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   Film02Icon,
+  BlendIcon,
   FolderOpenIcon,
   LayoutGridIcon,
   SidebarRightIcon,
@@ -24,6 +25,12 @@ import { Choice, Tool } from './controls'
 import { shots } from '@shared/video/operations'
 
 export type View = 'story' | 'timeline'
+const libraries = {
+  media: { icon: FolderOpenIcon, label: 'media' },
+  templates: { icon: LayoutGridIcon, label: 'templates' },
+  transitions: { icon: BlendIcon, label: 'transitionLibrary' },
+} as const
+export type Library = keyof typeof libraries
 
 export function VideoToolbar({
   editing,
@@ -94,18 +101,14 @@ function CurrentShot() {
 
 export function StageBar({
   editing,
-  media,
-  toggleMedia,
-  templates,
-  toggleTemplates,
+  library,
+  toggle,
   inspect,
   inspecting,
 }: {
   editing: boolean
-  media: boolean
-  toggleMedia: () => void
-  templates: boolean
-  toggleTemplates: () => void
+  library: Library | null
+  toggle: (value: Library) => void
   inspect?: () => void
   inspecting: boolean
 }) {
@@ -114,27 +117,21 @@ export function StageBar({
   const size = videoSize(doc.ratio)
   return (
     <header className="kv-stage-bar">
-      {editing && (
-        <Tool
-          icon={FolderOpenIcon}
-          label={t('media')}
-          active={media}
-
-          action={toggleMedia}
-        >
-          <span className="kv-stage-word">{t('media')}</span>
-        </Tool>
-      )}
-      {editing && (
-        <Tool
-          icon={LayoutGridIcon}
-          label={t('templates')}
-          active={templates}
-          action={toggleTemplates}
-        >
-          <span className="kv-stage-word">{t('templates')}</span>
-        </Tool>
-      )}
+      {editing &&
+        (Object.keys(libraries) as Library[]).map((key) => {
+          const { icon, label } = libraries[key]
+          return (
+            <Tool
+              key={key}
+              icon={icon}
+              label={t(label)}
+              active={library === key}
+              action={() => toggle(key)}
+            >
+              <span className="kv-stage-word">{t(label)}</span>
+            </Tool>
+          )
+        })}
       {!editing && <b>{t('player')}</b>}
       <CurrentShot />
       <span className="flex-1" />
