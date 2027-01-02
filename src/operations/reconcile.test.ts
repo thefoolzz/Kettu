@@ -1,11 +1,134 @@
 import { localCheckout } from './checkout'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { it, expect } from 'vitest'
+import { bundledResources } from '@shared/video/catalog-defaults'
 import { testDatabase, postgresTests } from './test-database'
 import { Ledger } from './ledger'
 import { snapshot, restore, reconcile } from './reconcile'
+import { cloudStorage } from './sharing/storage'
+import { VideoAssets } from './video-assets'
+import { migrateVideoFiles, upload } from './video-files'
+
+const audio = 'resources/video-audio'
+const owner = { id: 'session', user: 'admin', role: 'owner' } as const
+const authorize = async () => owner
+
+async function soundFile(name: string) {
+  return upload('audio', await readFile(join(audio, name)), name)
+}
+
+async function createSound(library: VideoAssets, file: ReturnType<typeof upload>) {
+  const sound = bundledResources().find((item) => item.id === 'fast-swipe')!
+  const item = { ...sound, id: '', version: 0 }
+  await library.command(authorize, { action: 'save', item, revision: 0 }, { audio: file })
+  return (await library.listings(owner))[0]!
+}
+
+it.skipIf(!postgresTests)(
+  'migrates all video revisions atomically and preserves their original file references',
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'kettu-video-legacy-'))
+    const db = await testDatabase()
+    try {
+      const store = cloudStorage({ directory })
+      const legacy = new VideoAssets(db, { audio, store })
+      const first = await soundFile('fast-swipe.ogg')
+      const second = await soundFile('silk-pass.ogg')
+      const { item, revision } = await createSound(legacy, first)
+      await legacy.command(authorize, { action: 'save', item, revision }, { audio: second })
+      const count = () => db.number('SELECT COUNT(*) FROM video_asset_blobs')
+      expect(await count()).toBe(0)
+
+      await store.put(second.blob.id, Buffer.alloc(second.bytes.length))
+      await expect(migrateVideoFiles(db, directory, audio)).rejects.toThrow()
+      expect(await count()).toBe(0)
+      await store.put(second.blob.id, second.bytes)
+      const copy = await snapshot(db, directory, undefined, undefined, store)
+      const backup = cloudStorage({ directory: join(dirname(copy.file), 'video-assets') })
+      expect(await backup.get(first.blob.id)).toEqual(first.bytes)
+      expect(await count()).toBe(0)
+      expect(await migrateVideoFiles(db, directory, audio)).toBe(2)
+      await rm(directory, { recursive: true })
+      expect(await migrateVideoFiles(db, directory, audio)).toBe(0)
+      expect(await count()).toBe(2)
+
+      const shared = new VideoAssets(db, { audio })
+      const query = new URLSearchParams({ kind: item.kind, id: item.id, version: '1' })
+      await expect(shared.read(query, true)).resolves.toMatchObject({ item })
+      query.set('file', 'audio')
+      await expect(shared.read(query, true)).resolves.toEqual({
+        bytes: first.bytes,
+        mime: 'audio/ogg',
+      })
+      query.set('version', '2')
+      await expect(shared.read(query, true)).resolves.toEqual({
+        bytes: second.bytes,
+        mime: 'audio/ogg',
+      })
+    } finally {
+      await db.close()
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+)
+
+it.skipIf(!postgresTests)(
+  'shares one copy of repeated audio uploads across video services and restores private drafts',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'kettu-video-backup-'))
+    const db = await testDatabase()
+    const restored = await testDatabase(Date.now, false)
+    try {
+      const writer = new VideoAssets(db, { audio })
+      const reader = new VideoAssets(db, { audio })
+      const first = await soundFile('fast-swipe.ogg')
+      const { item, revision } = await createSound(writer, first)
+      const repeated = await soundFile('fast-swipe.ogg')
+      await writer.command(authorize, { action: 'save', item, revision }, { audio: repeated })
+      const query = new URLSearchParams({
+        kind: item.kind,
+        id: item.id,
+        version: '2',
+        file: 'audio',
+      })
+      const expected = { bytes: first.bytes, mime: 'audio/ogg' }
+      await expect(reader.read(query, false)).rejects.toMatchObject({ status: 404 })
+      await expect(reader.read(query, true)).resolves.toEqual(expected)
+      const count = 'SELECT COUNT(*) FROM video_asset_blobs'
+      expect(await db.number(count)).toBe(1)
+
+      await db.run(
+        "ALTER TABLE audit ADD CONSTRAINT fail_save CHECK (action <> 'videoSave') NOT VALID",
+      )
+      const latest = (await reader.listings(owner))[0]!
+      const save = { action: 'save', item: latest.item, revision: latest.revision }
+      const replacement = await soundFile('silk-pass.ogg')
+      await expect(writer.command(authorize, save, { audio: replacement })).rejects.toThrow()
+      expect(await db.number(count)).toBe(1)
+      expect(await db.number('SELECT COUNT(*) FROM video_asset_versions')).toBe(2)
+
+      const copy = await snapshot(db, root)
+      const incomplete = join(dirname(copy.file), 'incomplete.json')
+      const snapshotRows = JSON.parse(await readFile(copy.file, 'utf8'))
+      snapshotRows.video_asset_versions.pop()
+      await writeFile(incomplete, JSON.stringify(snapshotRows))
+      await expect(restore(restored, incomplete)).rejects.toThrow('invalid')
+      await restore(restored, copy.file)
+      const recovered = new VideoAssets(restored, { audio })
+      expect(await restored.number(count)).toBe(1)
+      await expect(recovered.read(query, false)).rejects.toMatchObject({ status: 404 })
+      await expect(recovered.read(query, true)).resolves.toEqual(expected)
+      query.set('version', '1')
+      await expect(recovered.read(query, true)).resolves.toEqual(expected)
+    } finally {
+      await restored.close()
+      await db.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+)
 
 it.skipIf(!postgresTests)(
   'restores a paid order with unissued credits once, without restoring sign-ins',

@@ -8,6 +8,7 @@ import { unsavedOf } from '@renderer/stores/artifact-unsaved'
 import { setPaneSelection, useArtifactsStore } from '@renderer/stores/artifacts'
 import { keepDoc } from '@renderer/stores/view'
 import { anchorOf, anchorsOfGroup } from '../anchors'
+import { keepsVideoQuote } from '../composers'
 import { ArtifactEditor, useEditorState } from '../editor'
 import type { ViewerSource } from './source'
 
@@ -101,9 +102,9 @@ export function useViewerEditor({ id, title, panel, type, artifact, mode }: View
   )
   useEffect(
     () => () => {
-      if (besidePanel && useArtifactsStore.getState().paneSelection?.artifactId === id) {
-        setPaneSelection(null)
-      }
+      const picked = useArtifactsStore.getState().paneSelection
+      if (!besidePanel || picked?.sessionId !== besidePanel || picked.artifactId !== id) return
+      if (!keepsVideoQuote(picked)) setPaneSelection(null)
     },
     [id, besidePanel],
   )

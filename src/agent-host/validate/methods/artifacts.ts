@@ -466,6 +466,16 @@ export function artifactsValidators(platform: Platform): ValidatorsOf<'artifacts
     'artifacts.canvasSave': artifact,
     'artifacts.saveFirst': artifact,
     'artifacts.videoModels': none,
+    'artifacts.transcribeVideo': (params) => {
+      const o = fields(params)
+      const clip = string(o, 'clip', 80)
+      if (
+        !/^[A-Za-z0-9_-]+$/.test(clip) ||
+        Object.keys(o).some((key) => !['id', 'version', 'clip'].includes(key))
+      )
+        throw invalidParams('Expected an audio or video clip in a saved project')
+      return { id: artifactId(o), version: version(o, 'version'), clip }
+    },
     'artifacts.stopVideoMedia': (params) => {
       const o = fields(params)
       return { id: artifactId(o), clip: string(o, 'clip', 80) }

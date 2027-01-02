@@ -2,14 +2,24 @@ import { CONTENT_ENTRIES } from '@shared/artifact-types'
 import { INLINE_FILE_BYTES } from '@shared/artifact-files'
 import {
   isVideoEdit,
+  isSound,
   parseVideo,
   MAX_VIDEO_OPERATIONS,
   videoLength,
   type VideoClip,
   type VideoProject,
 } from '@shared/video'
+import { changedEffectFrames } from '@shared/video/visual-catalog'
+import { changedAnimationFrames } from '@shared/video/visual-motion'
 import { videoIssues } from '@shared/video/diagnostics'
 import { applyVideoEdit } from '@shared/video/edit'
+import {
+  bundledSound,
+  catalogSound,
+  catalogTemplate,
+  resourceRef,
+  type VideoResource,
+} from '@shared/video/catalog'
 import { MAX_INSPECTION_FRAMES } from '@shared/video/frames'
 import { scenePosterFrame } from '@shared/video/scenes'
 import { transitionFrame, transitionSources } from '@shared/video/transitions'
@@ -17,7 +27,7 @@ import { TRANSITION_KEYS } from '@shared/video/transition-catalog'
 import { pairedTemplateClip } from '@shared/video/templates'
 import { ArtifactError, type FoundVersion } from './store'
 import type { ArtifactToolsDeps, Caller } from './tools'
-import { TEMPLATE_SCHEMA } from './video-templates'
+import { reportUse, TEMPLATE_SCHEMA, videoResources } from './video-templates'
 
 const clip = { type: 'string', maxLength: 80 }
 const frame = { type: 'integer', minimum: 0 }
@@ -27,7 +37,21 @@ export const VIDEO_EDIT_RESULT = {
   moreChangedClips: { type: 'integer', minimum: 0 },
   issues: { type: 'array', items: { type: 'object' } },
   templateClips: { type: 'array', items: { type: 'object' }, maxItems: 16 },
-  reviewFrames: { type: 'array', items: frame, maxItems: MAX_INSPECTION_FRAMES, uniqueItems: true },
+  audioClips: {
+    type: 'array',
+    items: { type: 'object' },
+    maxItems: 16,
+    description:
+      'Saved mix settings for up to 16 changed audio clips. Volume and duck are percentages. Recovery is in frames.',
+  },
+  reviewFrames: {
+    type: 'array',
+    items: frame,
+    maxItems: MAX_INSPECTION_FRAMES,
+    uniqueItems: true,
+    description:
+      'Inspect these visual changes only when nonempty. For audio-only edits, verify audioClips instead.',
+  },
 }
 export const VIDEO_EDIT_SCHEMA = {
   type: 'object',
@@ -52,6 +76,10 @@ export const VIDEO_EDIT_SCHEMA = {
               'sound',
               'soundCuts',
               'alignBeats',
+              'animate',
+              'filter',
+              'effect',
+              'captions',
               'set',
               'keyframe',
               'trim',
@@ -85,7 +113,13 @@ export const VIDEO_EDIT_SCHEMA = {
           sound: {
             ...clip,
             description:
-              'Built-in music or sfx id from list_video_templates. Use clip to replace existing audio or frame to insert.',
+              'Music or sfx id from list_video_templates. Use clip to replace existing audio or frame to insert.',
+          },
+          version: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 65535,
+            description: 'Version returned for op sound.',
           },
           volume: { type: 'integer', minimum: 0, maximum: 100 },
           asset: clip,
@@ -93,6 +127,7 @@ export const VIDEO_EDIT_SCHEMA = {
           index: frame,
           edge: { type: 'string', enum: ['left', 'right'] },
           ripple: { type: 'boolean' },
+          align: { type: 'boolean' },
           newId: clip,
           moveTo: frame,
           remove: { type: 'boolean' },
@@ -104,6 +139,23 @@ export const VIDEO_EDIT_SCHEMA = {
     shots: { type: 'array', items: { type: 'object' } },
   },
   additionalProperties: false,
+}
+
+function audioClip(c: VideoClip) {
+  return {
+    clip: c.id,
+    track: c.track,
+    sound: c.sound,
+    asset: c.asset,
+    start: c.start,
+    duration: c.duration,
+    volume: c.volume ?? 100,
+    muted: !!c.muted,
+    gain: c.gain ?? 0,
+    duck: c.duck,
+    recovery: c.recovery,
+    volumePointCount: c.volumePoints?.length,
+  }
 }
 
 function templateClip(project: VideoProject, c: VideoClip) {
@@ -159,6 +211,11 @@ export function videoUpdate(
       'Give 1-50 valid operations, clip and set, or shots to append. Check field names, values and scene parameters.',
     )
   const account = store.account()
+  const used = new Set<VideoResource>()
+  function check() {
+    if (store.account() !== account || deps.runningTurn(caller.sessionId) !== turn)
+      throw invalid('The conversation changed.')
+  }
   let summary:
     | {
         changedClips: string[]
@@ -166,15 +223,16 @@ export function videoUpdate(
         duration: number
         issues: ReturnType<typeof videoIssues>
         templateClips: ReturnType<typeof templateClip>[]
+        audioClips: ReturnType<typeof audioClip>[]
         reviewFrames: number[]
       }
     | undefined
   return {
-    summary: () => summary,
-    check() {
-      if (store.account() !== account || deps.runningTurn(caller.sessionId) !== turn)
-        throw invalid('The conversation changed.')
+    summary() {
+      for (const item of used) reportUse(deps, item)
+      return summary
     },
+    check,
     async file(head: FoundVersion) {
       const path = CONTENT_ENTRIES.video
       const file = head.files.find((f) => f.path === path)
@@ -185,23 +243,51 @@ export function videoUpdate(
           deleted: false,
         })
       const doc = parseVideo((await store.bytes(head, file)).toString('utf8'))
-      const next = applyVideoEdit(doc, edit)
+      const operations = 'operations' in edit ? edit.operations : []
+      const needsCatalog = operations.some(
+        (op) => op.op === 'sound' || op.op === 'soundCuts' || op.op === 'template',
+      )
+      const catalog = needsCatalog ? await videoResources(deps, invalid) : []
+      const audioKeys = new Map<string, string>()
+      for (const op of operations) {
+        if (op.op === 'template' && op.mode !== 'customize') {
+          const resource = catalogTemplate(catalog, op.template.id, op.template.version)
+          if (!resource) throw invalid('Choose a published template and version.')
+          used.add(resource)
+        }
+        if (op.op !== 'sound') continue
+        const sound = catalogSound(catalog, op.sound, op.version)
+        if (!sound) throw invalid('Choose a published sound and version.')
+        used.add(sound)
+        if (bundledSound(sound) || audioKeys.has(op.sound)) continue
+        check()
+        const audio = await deps.videoCatalog?.({ action: 'attach', id, ref: resourceRef(sound) })
+        if (!audio || !('key' in audio))
+          throw invalid('Could not attach the selected audio. Refresh the catalog and try again.')
+        audioKeys.set(op.sound, audio.key)
+      }
+      check()
+      const next = applyVideoEdit(doc, edit, { catalog, audioKeys })
       if (typeof next === 'string') throw invalid(next)
       const before = new Map(doc.clips.map((c) => [c.id, c]))
       const cuts = transitionSources(next)
       const frames = new Set<number>()
       const changedClips: string[] = []
+      const audioClips: ReturnType<typeof audioClip>[] = []
       const edited: VideoClip[] = []
       const shifted: VideoClip[] = []
       for (const c of next.clips) {
         const prior = before.get(c.id)
         if (prior !== c) {
           changedClips.push(c.id)
+          if (isSound(c.track) && audioClips.length < 16) audioClips.push(audioClip(c))
           const cut = cuts.get(c.id)
+          for (const frame of changedEffectFrames(c, prior)) frames.add(frame)
           if (cut?.start === c.start && prior && TRANSITION_KEYS.some((k) => prior[k] !== c[k]))
             frames.add(transitionFrame(c, cut.duration))
+          for (const frame of changedAnimationFrames(c, prior, next.fps)) frames.add(frame)
           // Inserting near the beginning can shift hundreds of older template clips.
-          if (c.template) {
+          if (c.template && c.track !== 'music') {
             const moved = prior && prior.start !== c.start && prior.scene === c.scene
             const list = moved ? shifted : edited
             if (list.length < 16) list.push(c)
@@ -212,10 +298,21 @@ export function videoUpdate(
       changedClips.push(...before.keys())
       const templateClips = [...edited, ...shifted].slice(0, 16).map((c) => templateClip(next, c))
       for (const clip of templateClips) frames.add(clip.reviewFrame)
+      for (const c of next.clips) {
+        if (frames.size >= MAX_INSPECTION_FRAMES) break
+        if (
+          !c.template &&
+          changedClips.includes(c.id) &&
+          !isSound(c.track) &&
+          !next.hidden?.includes(c.track)
+        )
+          frames.add(c.start + Math.floor(c.duration / 2))
+      }
       summary = {
         changedClips: changedClips.slice(0, 100),
         moreChangedClips: Math.max(0, changedClips.length - 100),
         templateClips,
+        audioClips,
         reviewFrames: [...frames].slice(0, MAX_INSPECTION_FRAMES),
         duration: videoLength(next),
         issues: videoIssues(next),

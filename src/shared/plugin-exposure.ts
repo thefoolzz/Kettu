@@ -731,6 +731,7 @@ export const HOST_METHODS_CLOSED = {
     'artifacts.edits',
     'artifacts.pictureJobs',
     'artifacts.videoModels',
+    'artifacts.transcribeVideo',
     'artifacts.generateVideoMedia',
     'artifacts.stopVideoMedia',
     'artifacts.writeVideo',

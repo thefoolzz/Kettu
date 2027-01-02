@@ -50,6 +50,7 @@ const rights: Record<StaffRole, string[]> = {
     'retry',
   ],
   operator: [
+    'videoAssets',
     'addChannel',
     'stopChannel',
     'changeChannel',

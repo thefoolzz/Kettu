@@ -62,7 +62,7 @@ export function ModeSegment({
   word: boolean
 }) {
   const { t } = useTranslation('artifacts')
-  const { videoModesTarget } = useShell()
+  const { videoModesTarget, where } = useShell()
   const why = (value: ViewerMode) =>
     value === 'view' ? null : (off ?? (value === 'edit' ? editOff : null))
   // Whether the press began on Comment while it was already chosen.
@@ -70,7 +70,9 @@ export function ModeSegment({
   if (kind === 'video') {
     const editing = mode === 'edit'
     const target = editing ? 'view' : 'edit'
-    const label = t(editing ? 'video.collapse' : 'video.expand')
+    const label = t(
+      editing ? 'video.collapse' : where === 'main' ? 'video.editInTab' : 'video.expand',
+    )
     const paused = why(target)
     return (
       <div data-bar="modes" className="kv-modes app-region-no-drag">

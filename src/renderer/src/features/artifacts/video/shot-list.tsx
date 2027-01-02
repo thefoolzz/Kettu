@@ -19,7 +19,7 @@ import { tabSensors } from '@renderer/components/tab-sensors'
 import { useInView } from '../use-in-view'
 import { SceneArtwork } from './scene-artwork'
 import { Tool } from './controls'
-import { useWorkspace } from './context'
+import { filmstripFrame, useWorkspace } from './context'
 
 export function ShotThumbnail({
   asset,
@@ -36,11 +36,7 @@ export function ShotThumbnail({
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
   const box = useRef<HTMLSpanElement>(null)
   const visible = useInView(box)
-  const frames = asset && stills[asset.id]
-  const poster =
-    frames && asset.frames
-      ? frames[Math.min(frames.length - 1, Math.floor((trim / asset.frames) * frames.length))]
-      : asset && posters[asset.id]
+  const poster = asset && (filmstripFrame(asset, stills[asset.id], trim) ?? posters[asset.id])
   const source = asset && sources[asset.id]
   // A visible shot can show its video while the host samples the filmstrip.
   return (
@@ -162,7 +158,7 @@ export function ShotList({
           <>
             <ShotThumbnail scene={c.scene} asset={a} index={index} trim={c.trim ?? 0} />
             <span className="w-full truncate tabular-nums">
-              {t('shotName', { n: index + 1 })} · {videoTime(c.start, doc.fps).slice(0, -3)}
+              {t('shotName', { n: index + 1 })} · {videoTime(c.start, doc.fps, false)}
             </span>
             <b className="w-full truncate font-medium">
               {c.scene?.title || c.prompt || a?.name || t(c.scene?.kind ?? 'blank')}

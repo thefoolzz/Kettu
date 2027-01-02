@@ -78,7 +78,7 @@ import { hostPath } from '@renderer/lib/host-paths'
 import { isMac, isMod, isWeb } from '@renderer/lib/platform'
 import { selectionPrompt } from '@renderer/features/artifacts/anchors'
 import { SelectionChip } from '@renderer/features/artifacts/selection-chip'
-import { noteComposer } from '@renderer/features/artifacts/composers'
+import { noteComposer, usePaneSelection } from '@renderer/features/artifacts/composers'
 import { usePane } from '@renderer/features/split/pane-context'
 import { useAccountStore } from '@renderer/stores/account'
 import { optionsOn, useAgentOptionsStore } from '@renderer/stores/agent-options'
@@ -127,7 +127,7 @@ import { useImageComposer } from '../../pictures/image-composer'
 import { setPaneSelection, useArtifactsStore } from '@renderer/stores/artifacts'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { showSending, suppressSuggestion, useThreadsStore } from '@renderer/stores/threads'
-import { artifactShown, isBotBoardPanel, openBotManage, useViewStore } from '@renderer/stores/view'
+import { isBotBoardPanel, openBotManage, useViewStore } from '@renderer/stores/view'
 import { isSwarmBoardCommand } from '@renderer/features/swarm/swarm-model'
 import { useSwarmModel, type SwarmModelLabel } from '@renderer/features/swarm/use-swarm-model'
 import { SwarmWorkerModelControl } from '@renderer/features/swarm/swarm-worker-bar'
@@ -993,15 +993,7 @@ function ComposerInner({
   const rejected = useThreadsStore((s) => endedOnRejection(s.replicas[sessionId]?.state))
   const asked = useThreadsStore((s) => awaitsAnswer(s.replicas[sessionId]?.state))
   // An element picked in the artifact beside this thread goes with the next message.
-  const picked = useArtifactsStore((s) =>
-    s.paneSelection?.sessionId === sessionId ? s.paneSelection : null,
-  )
-  const beside = useViewStore(
-    (s) =>
-      picked !== null &&
-      (picked.artifactId === null || artifactShown(s, sessionId, picked.artifactId)),
-  )
-  const selection = beside ? picked : null
+  const selection = usePaneSelection(sessionId)
   const video = selection && !selection.pictures ? selection.video : null
   useEffect(() => noteComposer(sessionId, () => root.current), [sessionId])
 

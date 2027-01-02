@@ -1,30 +1,60 @@
 import './template-panel.css'
-import { useEffect, useMemo, useState, type ReactNode, type Ref } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useReducedMotionConfig } from 'motion/react'
+import { videoLabels } from '@shared/video/resource-labels'
 import { useDraggable } from '@dnd-kit/react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon, Delete02Icon, MagicWand01Icon, PlayIcon } from '@hugeicons/core-free-icons'
-import { clipLocked, videoLength, type VideoProject } from '@shared/video'
-import { sceneTiming } from '@shared/video/scenes'
+import {
+  VIDEO_RATIOS,
+  clipLocked,
+  videoLength,
+  type VideoProject,
+  type VideoRatio,
+} from '@shared/video'
 import { shots, uid } from '@shared/video/operations'
-import { nextLoopFrame } from '@renderer/lib/beat'
-import { previewTemplate, useTemplateAction, type TemplatePreview } from './use-template-action'
+import {
+  previewTemplate,
+  suggestedSettings,
+  useTemplateAction,
+  type TemplatePreview,
+} from './use-template-action'
 import { templateParts } from '@shared/video/templates'
 import { videoChangeProblem } from '@shared/video/edit'
 import { TemplateStage } from './template-stage'
+import type { TemplateDraft } from './state/transport'
 import {
-  VIDEO_TEMPLATES,
+  FILM_STYLES,
+  filmStyle,
   sceneSource,
-  matchesTemplate,
   findTemplate,
-  templateName,
-  slotScene,
   templateSeconds,
+  type FilmMotion,
   type TemplateLocale,
-  type VideoTemplate,
 } from '@shared/video/template-catalog'
-import type { SlotInput, TemplateOperation } from '@shared/video/template-input'
+import {
+  catalogTemplate,
+  isTemplateResource,
+  resourceName,
+  templateLayout,
+  templatePreset,
+} from '@shared/video/catalog'
+import { categoryName, matchesResource } from '@shared/video/catalog-defaults'
+import type { ResourceFilter } from './state/resources'
+import {
+  Favorite,
+  LibrarySearch,
+  ResourcePreview,
+  ResourceLoading,
+  ResourceSelect,
+} from './resource-controls'
+import { useSampleTime } from './use-preview-timing'
+import {
+  templateFrames,
+  type FilmSettings,
+  type SlotInput,
+  type TemplateOperation,
+} from '@shared/video/template-input'
 import { STYLE_GROUPS, applyPreset, presetFields, type StyleId } from '@shared/video/presets'
 import { GlideList } from '@renderer/components/glide-list'
 import { SegmentedControl } from '@renderer/components/segmented-control'
@@ -41,51 +71,34 @@ import {
   type SavedTemplate,
 } from './saved-templates'
 import { useWorkspace } from './context'
+import { useInView } from '../use-in-view'
 import { Choice, Tool } from './controls'
 import { SceneArtwork } from './scene-artwork'
+import { TemplateSample } from './template-sample'
 
+type Layout = ReturnType<typeof templateLayout>
 type Tab = 'film' | 'scene' | 'style' | 'saved'
 
-function Sample({
+const Sample = memo(function Sample({
   item,
   locale,
   animate,
+  dragging,
 }: {
-  item: VideoTemplate
+  item: Layout
   locale: TemplateLocale
   animate: boolean
+  dragging: boolean
 }) {
-  const [elapsed, setElapsed] = useState(0)
-  const reduced = useReducedMotionConfig()
-  const play = animate && !reduced
-  useEffect(() => {
-    if (!play) return
-    const start = performance.now()
-    let cancel = nextLoopFrame(tick)
-    function tick(now: number) {
-      setElapsed(Math.floor((now - start) * 0.03) / 30)
-      cancel = nextLoopFrame(tick)
-    }
-    return () => cancel()
-  }, [play])
-  const length = templateSeconds(item)
-  let time = play ? elapsed % length : item.posterSeconds
-  let index = 0
-  while (index < item.slots.length - 1 && time >= item.slots[index].seconds) {
-    time -= item.slots[index].seconds
-    index++
-  }
-  const scene = slotScene(item, index, locale)
-  const duration = Math.min(
-    item.slots[index].seconds - 1 / 30,
-    sceneTiming(scene.kind).enterSeconds,
-  )
+  const box = useRef<HTMLDivElement>(null)
+  const visible = useInView(box)
+  const elapsed = useSampleTime(visible && animate && !dragging)
   return (
-    <div className="kv-media-visual">
-      <SceneArtwork scene={scene} progress={Math.min(1, time / duration)} />
+    <div ref={box} className="kv-media-visual" aria-hidden>
+      {(visible || dragging) && <TemplateSample item={item} locale={locale} elapsed={elapsed} />}
     </div>
   )
-}
+})
 
 function TemplateTile({
   item,
@@ -97,24 +110,30 @@ function TemplateTile({
   preview,
   choose,
 }: {
-  item: VideoTemplate
+  item: Layout
   label: string
   locale: TemplateLocale
   draggable: boolean
   active: boolean
-  draft?: PreviewDraft
+  draft?: TemplateDraft
   preview?: TemplatePreview | null
   choose: () => void
 }) {
+  const { doc, catalog } = useWorkspace()
   const [hover, setHover] = useState(false)
   const cover = preview?.parts[0]?.scene.scene
   const seconds = preview
-    ? Number(((preview.end - preview.start) / preview.project.fps).toFixed(2))
+    ? (preview.end - preview.start) / preview.project.fps
     : templateSeconds(item)
   const { ref, isDragging } = useDraggable({
-    id: 'template:' + item.id,
+    id: 'template:' + item.resource.id,
     data: {
-      template: draft?.operation.template ?? { id: item.id, version: item.version, locale },
+      template: draft?.operation.template ?? {
+        id: item.resource.id,
+        version: item.resource.version,
+        locale,
+        ...suggestedSettings(item.resource, doc, catalog),
+      },
       slot: draft?.slot,
     },
     disabled: !draggable,
@@ -139,26 +158,19 @@ function TemplateTile({
           <SceneArtwork scene={cover} />
         </div>
       ) : (
-        <Sample item={item} locale={locale} animate={hover && !isDragging && !active} />
+        <ResourcePreview item={item.resource} hover={hover && !isDragging}>
+          <Sample item={item} locale={locale} animate={hover} dragging={isDragging} />
+        </ResourcePreview>
       )}
       <span className="flex w-full items-baseline gap-1">
         <span className="flex-1 truncate">{label}</span>
-        <small className="text-secondary tabular-nums">{seconds}s</small>
+        <small className="text-secondary tabular-nums">{Number(seconds.toFixed(2))}s</small>
       </span>
     </button>
   )
 }
 
 type Mode = NonNullable<TemplateOperation['mode']>
-
-interface PreviewDraft {
-  base: VideoProject
-  instance: string
-  clip?: string
-  operation: TemplateOperation
-  overrides?: SlotInput[]
-  slot: number
-}
 
 function Templates({
   ref,
@@ -175,30 +187,96 @@ function Templates({
   query: string
   draggable: boolean
   done: () => void
-  header: ReactNode
+  header: (matches: number) => ReactNode
   choice: string
   choose: (id: string) => void
 }) {
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
-  const { doc, play, selected, referenceTemplate, clearTemplate } = useWorkspace()
-  const { commit, locale } = useTemplateAction()
-  const [draft, setDraft] = useState<PreviewDraft>()
+  const { doc, version, timelineView, play, selected, referenceTemplate, clearTemplate, catalog } =
+    useWorkspace()
+  const { commit, locale, resources } = useTemplateAction()
+  const labels = videoLabels(locale)
+  const [filter, setFilter] = useState<ResourceFilter>('all')
+  const [categoryId, setCategory] = useState('all')
+  const [motion, setMotion] = useState<FilmMotion | 'all'>('all')
+  const [ratio, setRatio] = useState<VideoRatio | 'all'>('all')
+  const [pending, setPending] = useState<{ base: VideoProject; draft: TemplateDraft } | undefined>(
+    () => {
+      const saved = timelineView.getState().template
+      return saved?.version === version ? { base: doc, draft: saved.draft } : undefined
+    },
+  )
+  function setDraft(draft?: TemplateDraft) {
+    setPending(draft && { base: doc, draft })
+  }
   const group = useMemo(() => selected?.template && templateParts(doc, selected), [doc, selected])
-  const items = VIDEO_TEMPLATES.filter((item) => item.kind === tab && matchesTemplate(item, query))
-  const current = items.find((item) => item.id === choice) ?? items[0]
+  const library = useMemo(
+    () => catalog.filter(isTemplateResource).filter((item) => item.kind === tab),
+    [catalog, tab],
+  )
+  const layouts = useMemo(
+    () => new Map(library.map((item) => [item, templateLayout(item, doc.fps)])),
+    [library, doc.fps],
+  )
+  const items = resources
+    .filter(library, filter)
+    .map((item) => layouts.get(item)!)
+    .filter(
+      (item) =>
+        (categoryId === 'all' || categoryId === item.resource.category) &&
+        (motion === 'all' || filmStyle(item, item.resource.params.slots?.[0]) === motion) &&
+        (ratio === 'all' || item.ratio === ratio) &&
+        matchesResource(item.resource, query),
+    )
+  const category = (
+    <div className="kv-template-group-filter">
+      <ResourceSelect filter={filter} pick={setFilter} library={library} />
+      <Choice
+        label={t('filmGroup')}
+        value={categoryId}
+        items={['all', ...new Set(library.map((item) => item.category))]}
+        display={(v) => (v === 'all' ? t('allGroups') : categoryName(tab, v, locale))}
+        onChange={setCategory}
+      />
+      {tab === 'film' && (
+        <>
+          <Choice
+            label={labels.motionStyle}
+            value={motion}
+            items={['all', ...FILM_STYLES] as const}
+            display={(v) => (v === 'all' ? labels.allMotions : labels.motionStyles[v])}
+            onChange={setMotion}
+          />
+          <Choice
+            label={labels.ratio}
+            value={ratio}
+            items={['all', ...VIDEO_RATIOS] as const}
+            display={(v) => (v === 'all' ? labels.allRatios : v)}
+            onChange={setRatio}
+          />
+        </>
+      )}
+    </div>
+  )
+  const current = items.find((item) => item.resource.id === choice) ?? items[0]
   const active =
-    draft?.base === doc &&
-    draft.clip === selected?.id &&
-    draft.operation.template.id === current?.id &&
-    draft.operation.template.locale === locale
-      ? draft
+    pending?.base === doc &&
+    pending.draft.clip === selected?.id &&
+    pending.draft.operation.template.id === current?.resource.id &&
+    pending.draft.operation.template.version === current?.resource.version &&
+    pending.draft.operation.template.locale === locale
+      ? pending.draft
       : undefined
-  if (draft && !active) setDraft(undefined)
+  if (pending && !active) setDraft()
+  useEffect(() => {
+    // A tab can unmount while chat has focus. Retain the inputs, never the media or project.
+    timelineView.setState({ template: active && { version, draft: active } })
+  }, [timelineView, active, version])
   const operation = active?.operation
   const instance = active?.instance
   const preview = useMemo(
-    () => operation && previewTemplate(doc, operation, instance),
-    [doc, operation, instance],
+    () => operation && previewTemplate(doc, operation, catalog, instance),
+    [doc, operation, catalog, instance],
   )
   const previewing = !!active
   useEffect(() => {
@@ -207,48 +285,72 @@ function Templates({
   const problem = useMemo(() => preview && videoChangeProblem(doc, preview.project), [doc, preview])
   const main = doc.clips.some((c) => c.track === 'main')
   const locked = doc.locked.includes('main')
-  const matches = (item: VideoTemplate) => group && selected?.template?.id === item.id
+  const matches = (item: Layout) =>
+    group &&
+    selected?.template?.id === item.id &&
+    (selected.template.resource?.id ?? selected.template.id) === item.resource.id
   function operationFor(
-    item: VideoTemplate,
+    item: Layout,
     mode: Mode,
     overrides?: SlotInput[],
+    settings: FilmSettings = mode === 'insert'
+      ? suggestedSettings(item.resource, doc, catalog)
+      : {},
   ): TemplateOperation {
-    const template = { id: item.id, version: item.version, locale }
+    const template = { id: item.resource.id, version: item.resource.version, locale }
     if (mode === 'fit') return { op: 'template', template, mode }
     if (selected && mode !== 'insert') {
       // Retain the full draft when changing modes, but send only fields the target can use.
       const slots = overrides?.map((slot, i) => {
         const fields = { ...slot }
-        delete fields.asset
         if (mode !== 'customize' || !group?.[i]?.main) {
+          delete fields.asset
           delete fields.seconds
           delete fields.narration
           delete fields.prompt
         }
         return fields
       })
-      return { op: 'template', template: { ...template, slots }, mode, clip: selected.id }
+      return {
+        op: 'template',
+        template: { ...template, ...(mode === 'customize' && settings), slots },
+        mode,
+        clip: selected.id,
+      }
     }
     const shot = item.kind === 'scene' ? shots(doc).findLast((s) => s.start <= play.frame()) : null
     return {
       op: 'template',
-      template: { ...template, slots: overrides },
+      template: { ...template, ...settings, slots: overrides },
       mode: 'insert',
       after: shot?.first.shot,
     }
   }
-  function open(item: VideoTemplate, mode: Mode = matches(item) ? 'customize' : 'insert') {
+  function open(item: Layout, mode: Mode = matches(item) ? 'customize' : 'insert') {
     play.pause()
     if (active && item === current && active.operation.mode === mode) {
       referenceTemplate(active.operation, 'browse', active.slot)
       return
     }
-    choose(item.id)
+    choose(item.resource.id)
     const prior = item === current ? active : undefined
     const overrides = prior?.overrides
-    const operation = operationFor(item, mode, overrides)
+    const settings =
+      prior?.operation.mode === mode
+        ? prior.settings
+        : mode === 'insert'
+          ? suggestedSettings(item.resource, doc, catalog)
+          : {}
+    const operation = operationFor(item, mode, overrides, settings)
     const slot = prior?.slot ?? (mode === 'customize' ? (selected?.template?.slot ?? 0) : 0)
-    setDraft({ base: doc, instance: uid(), clip: selected?.id, operation, overrides, slot })
+    setDraft({
+      instance: uid(),
+      clip: selected?.id,
+      operation,
+      settings,
+      overrides,
+      slot,
+    })
     referenceTemplate(operation, 'browse', slot)
   }
   function closePreview() {
@@ -267,14 +369,40 @@ function Templates({
       const existing = active.overrides?.[index] ?? {}
       return slot === index ? { ...existing, ...changes } : existing
     })
-    const operation = operationFor(current, active.operation.mode ?? 'insert', overrides)
-    setDraft({ ...active, operation, overrides, slot })
+    refresh(active, slot, overrides, active.settings)
+  }
+  function refresh(
+    draft: TemplateDraft,
+    slot: number,
+    overrides: SlotInput[] | undefined,
+    settings: FilmSettings,
+  ) {
+    const operation = operationFor(current, draft.operation.mode ?? 'insert', overrides, settings)
+    const parts = operation.mode === 'customize' ? group : undefined
+    if (
+      !templateFrames(
+        findTemplate(current.id)!,
+        templatePreset(current.resource, operation.template, operation.mode),
+        doc.fps,
+        parts?.map(({ main, scene }) => main ?? scene),
+        doc.assets,
+      )
+    ) {
+      toast(t('filmBudget'), undefined, { tone: 'warning' })
+      return
+    }
+    setDraft({ ...draft, operation, overrides, settings, slot })
     referenceTemplate(operation, 'sync', slot)
+  }
+  function configure(changes: FilmSettings) {
+    if (!active) return
+    refresh(active, active.slot, active.overrides, { ...active.settings, ...changes })
   }
   if (!current)
     return (
       <aside className="kv-media kv-templates">
-        {header}
+        {header(items.length)}
+        {category}
         <Empty>
           <EmptyTitle>{t('templateEmpty')}</EmptyTitle>
         </Empty>
@@ -306,15 +434,16 @@ function Templates({
   const unchanged = mode === 'customize' && preview?.project === doc
   return (
     <>
-      <aside className="kv-media kv-templates" data-preview={!!active || undefined}>
-        {header}
+      <aside className="kv-media kv-templates" data-preview={!!preview || undefined}>
+        {header(items.length)}
+        {category}
         <div className="kv-media-scroll">
           <GlideList rows=".kv-media-tile" className="kv-media-grid">
             {items.map((item) => (
               <TemplateTile
-                key={item.id}
+                key={item.resource.id}
                 item={item}
-                label={templateName(item, locale)}
+                label={resourceName(item.resource, locale)}
                 draggable={
                   draggable && !locked && (!active || item !== current || mode === 'insert')
                 }
@@ -329,7 +458,7 @@ function Templates({
         </div>
         <div className="kv-media-actions kv-template-actions">
           <div className="kv-heading w-full">
-            <b className="truncate">{templateName(current, locale)}</b>
+            <b className="truncate">{resourceName(current.resource, locale)}</b>
             <small className="text-secondary flex-1 truncate">
               {current.kind === 'scene'
                 ? t(source.kind === 'motion-guide' ? 'templateAdapted' : 'templateFrom', {
@@ -337,6 +466,10 @@ function Templates({
                   })
                 : t('templateShots', { count: current.slots.length })}
             </small>
+            <Favorite
+              saved={resources.favorites.includes(current.resource.id)}
+              toggle={() => resources.toggle(current.resource)}
+            />
             {!active && !editGroup && (
               <Tool icon={PlayIcon} label={t('templatePreview')} action={() => open(current)} />
             )}
@@ -355,7 +488,13 @@ function Templates({
           )}
           {blocked && (
             <small role="status" className="text-secondary w-full">
-              {t(preview === null || problem === 'invalid' ? 'templateMissing' : 'locked')}
+              {t(
+                preview === null || problem === 'invalid'
+                  ? op.template.totalSeconds
+                    ? 'filmLimit'
+                    : 'templateMissing'
+                  : 'locked',
+              )}
             </small>
           )}
           <div className="kv-template-buttons">
@@ -395,7 +534,10 @@ function Templates({
           preview={preview}
           mode={mode}
           initialSlot={active.slot}
+          slots={templatePreset(current.resource, op.template, mode).slots}
           update={update}
+          settings={active.settings}
+          configure={configure}
           close={closePreview}
         />
       )}
@@ -405,13 +547,14 @@ function Templates({
 
 function Styles({ query, done }: { query: string; done: () => void }) {
   const { doc, selected, apply, referenceTemplate } = useWorkspace()
-  const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
+  const { t, i18n } = useTranslation('artifacts', { keyPrefix: 'video' })
+  const resourceNames = videoLabels(i18n.language)
   const [all, setAll] = useState(!selected)
   const groups = Object.entries(STYLE_GROUPS)
     .map(([group, styles]) => ({
       group: group as keyof typeof STYLE_GROUPS,
       styles: (Object.keys(styles) as StyleId[]).filter((id) =>
-        (t(`presetNames.${id}`) + ' ' + id).toLowerCase().includes(query),
+        (resourceNames.presetNames[id] + ' ' + id).toLowerCase().includes(query),
       ),
     }))
     .filter((g) => g.styles.length)
@@ -447,17 +590,17 @@ function Styles({ query, done }: { query: string; done: () => void }) {
                   <button
                     className="min-w-0 flex-1 truncate rounded-md px-1 py-1.5 text-left focus-ring disabled:opacity-40"
                     disabled={!available}
-                    title={available ? t(`presetNames.${id}`) : t('templateNotApplicable')}
+                    title={available ? resourceNames.presetNames[id] : t('templateNotApplicable')}
                     onClick={() => {
                       const next = applyPreset(doc, id, all ? undefined : selected?.id)
                       if (typeof next !== 'string' && apply(next)) done()
                     }}
                   >
-                    {t(`presetNames.${id}`)}
+                    {resourceNames.presetNames[id]}
                   </button>
                   <Tool
                     icon={MagicWand01Icon}
-                    label={t('templateAI') + ' · ' + t(`presetNames.${id}`)}
+                    label={t('templateAI') + ' · ' + resourceNames.presetNames[id]}
                     disabled={!available}
                     action={() =>
                       referenceTemplate({
@@ -607,18 +750,31 @@ export function TemplatePanel({
   choose: (id: string) => void
 }) {
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
-  const { clearTemplate } = useWorkspace()
-  const [tab, change] = useState<Tab>(() => findTemplate(choice)?.kind ?? 'film')
+  const { clearTemplate, timelineView, catalog, catalogStatus } = useWorkspace()
+  const [chosenTab, change] = useState<Tab>()
+  const tab =
+    chosenTab ?? catalogTemplate(catalog, choice)?.kind ?? findTemplate(choice)?.kind ?? 'film'
   const [search, setSearch] = useState('')
   const account = useAccountStore((s) =>
     s.status?.state === 'signed-in' ? s.status.account.id : 'local',
   )
   const storageKey = 'kettu.video.templates.v1.' + account
   const query = search.trim().toLowerCase()
-  const header = (
+  const header = (matches?: number) => (
     <>
       <div className="kv-heading">
-        <b className="flex-1">{t('templates')}</b>
+        <div className="flex flex-1 items-baseline gap-2">
+          <b>{t('templates')}</b>
+          {tab === 'film' && matches !== undefined && (
+            <span
+              role="status"
+              aria-label={t('templateFilms')}
+              className="text-small text-secondary tabular-nums"
+            >
+              {matches}
+            </span>
+          )}
+        </div>
         <Tool
           icon={Cancel01Icon}
           label={t('close')}
@@ -628,14 +784,12 @@ export function TemplatePanel({
           }}
         />
       </div>
-      <div className="py-2">
-        <Input
-          type="search"
-          value={search}
-          maxLength={80}
+      <div className="pb-2">
+        <LibrarySearch
           placeholder={t('templateSearch')}
-          aria-label={t('templateSearch')}
-          onChange={(e) => setSearch(e.target.value)}
+          query={search}
+          search={setSearch}
+          online={tab === 'film' || tab === 'scene'}
         />
       </div>
       <div className="overflow-x-auto shrink-0">
@@ -652,6 +806,7 @@ export function TemplatePanel({
           ]}
           onChange={(v) => {
             clearTemplate()
+            timelineView.setState({ template: undefined })
             change(v)
             setSearch('')
           }}
@@ -659,6 +814,13 @@ export function TemplatePanel({
       </div>
     </>
   )
+  if ((tab === 'film' || tab === 'scene') && catalogStatus === 'loading')
+    return (
+      <aside className="kv-media kv-templates">
+        {header()}
+        <ResourceLoading />
+      </aside>
+    )
   if (tab === 'film' || tab === 'scene')
     return (
       <Templates
@@ -675,7 +837,7 @@ export function TemplatePanel({
     )
   return (
     <aside className="kv-media">
-      {header}
+      {header()}
       {tab === 'saved' ? (
         <Saved key={storageKey} storageKey={storageKey} query={query} done={done} />
       ) : (

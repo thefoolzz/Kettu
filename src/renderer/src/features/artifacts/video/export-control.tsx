@@ -4,7 +4,9 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Download04Icon } from '@hugeicons/core-free-icons'
 import { useWorkspace } from './context'
 import type { DocumentHistory } from './state/project-history'
-import { videoLength, videoSize } from '@shared/video'
+import { videoLength } from '@shared/video'
+import { clamp, end } from '@shared/video/timing'
+import { exportClips, type VideoExport } from '@shared/video/export'
 import type { VideoApi, VideoJob } from '@shared/video-api'
 import { Button } from '@renderer/components/ui/button'
 import {
@@ -15,7 +17,7 @@ import {
   DialogHeader,
   DialogFooter,
 } from '@renderer/components/ui/dialog'
-import { Choice, Field } from './controls'
+import { ExportSettings } from './export-settings'
 
 export function ExportControl({
   local,
@@ -26,16 +28,59 @@ export function ExportControl({
   history: DocumentHistory
   missing: boolean
 }) {
-  const { id, doc } = useWorkspace()
+  const { id, doc, play, clips, sources } = useWorkspace()
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
   const [open, show] = useState(false)
   const [job, update] = useState<VideoJob | null>(null)
   const [error, fail] = useState(false)
   const [busy, wait] = useState(false)
-  const [quality, setQuality] = useState<'standard' | 'high'>('standard')
   const running = job?.status === 'running'
-  const { width, height } = videoSize(doc.ratio)
   const length = videoLength(doc)
+  const [video, setVideo] = useState<Exclude<VideoExport, { format: 'png' }>>({
+    format: 'mp4',
+    quality: 'standard',
+    fps: doc.fps,
+    resolution: 1080,
+    from: 0,
+    to: length,
+  })
+  const [still, setStill] = useState<Extract<VideoExport, { format: 'png' }>>()
+  const [format, setFormat] = useState<VideoExport['format']>('mp4')
+  const [mode, setMode] = useState<'all' | 'clips' | 'manual'>('all')
+  const selected = open ? doc.clips.filter((c) => clips.ids.has(c.id)) : []
+  const range = mode === 'clips' && !selected.length ? 'all' : mode
+  const to =
+    range === 'all'
+      ? length
+      : range === 'clips'
+        ? Math.max(...selected.map(end))
+        : clamp(video.to, 1, length)
+  const from =
+    range === 'all'
+      ? 0
+      : range === 'clips'
+        ? Math.min(...selected.map((c) => c.start))
+        : clamp(video.from, 0, to - 1)
+  const options: VideoExport =
+    format === 'png'
+      ? {
+          format,
+          resolution: still?.resolution ?? video.resolution,
+          frame: clamp(still?.frame ?? play.frame(), 0, length - 1),
+          transparent: still?.transparent ?? false,
+        }
+      : { ...video, format, from, to }
+  function change(next: VideoExport) {
+    if (next.format === 'png') setStill(next)
+    else setVideo(next)
+  }
+  const active = open ? exportClips(doc, options) : []
+  const unavailable = missing && active.some((c) => c.asset && !sources[c.asset])
+  const estimate = job?.remainingSeconds
+  function choose(next: typeof mode) {
+    if (next === 'manual' && options.format !== 'png') change(options)
+    setMode(next)
+  }
   useEffect(() => {
     let live = true
     let timer: ReturnType<typeof setTimeout>
@@ -62,7 +107,9 @@ export function ExportControl({
     fail(false)
     try {
       if (!(await history.save())) throw new Error()
-      const next = await local.render(id, history.read()!.version, quality)
+      const saved = history.read()
+      if (!saved || saved.doc !== doc) throw new Error()
+      const next = await local.render(id, saved.version, options)
       if (next) {
         update(next)
         show(false)
@@ -80,7 +127,11 @@ export function ExportControl({
         disabled={!running && !length}
         className="kv-export tabular-nums"
         aria-label={t('export')}
-        onClick={() => show(true)}
+        onClick={() => {
+          play.pause()
+          if (still) setStill({ ...still, frame: play.frame() })
+          show(true)
+        }}
       >
         <HugeiconsIcon icon={Download04Icon} size={15} strokeWidth={1.9} />
         <span>
@@ -97,7 +148,7 @@ export function ExportControl({
       </Button>
       {open && (
         <Dialog open onOpenChange={show}>
-          <DialogContent showCloseButton size="confirm">
+          <DialogContent showCloseButton size="form">
             <DialogHeader>
               <DialogTitle>
                 {t('exportTitle')}
@@ -106,31 +157,26 @@ export function ExportControl({
               <DialogDescription>{t('exportHint')}</DialogDescription>
             </DialogHeader>
             {running ? (
-              <div role="status" className="flex items-center gap-2 text-ui tabular-nums">
+              <div role="status" className="flex flex-wrap items-center gap-2 text-ui tabular-nums">
                 {t('running')}{' '}
                 <progress className="min-w-0 flex-1" value={job.progress} max={100} />{' '}
                 {job.progress}%
+                {estimate !== undefined && (
+                  <small className="w-full text-secondary">
+                    {estimate >= 60
+                      ? t('exportETAMin', { minutes: Math.ceil(estimate / 60) })
+                      : t('exportETASec', { seconds: estimate })}
+                  </small>
+                )}
               </div>
             ) : (
               <>
-                <div className="flex flex-wrap items-center gap-2 text-ui tabular-nums">
-                  <b>MP4</b>
-                  <span>H.264 · AAC</span>
-                  <span>
-                    {width} × {height}
-                  </span>
-                  <span>{doc.fps} fps</span>
-                  <span>{(length / doc.fps).toFixed(2)}s</span>
-                </div>
-                <Field label={t('quality')}>
-                  <Choice
-                    label={t('quality')}
-                    value={quality}
-                    onChange={setQuality}
-                    display={(v) => t(v)}
-                    items={['standard', 'high'] as const}
+                {length > 0 && (
+                  <ExportSettings
+                    {...{ doc, length, options, change, range, choose, setFormat }}
+                    selection={!!selected.length}
                   />
-                </Field>
+                )}
                 {job && (
                   <div className="text-small text-secondary">
                     v{job.version} ·{' '}
@@ -141,12 +187,12 @@ export function ExportControl({
                         : t('exported')}
                   </div>
                 )}
-                {missing ? (
+                {unavailable ? (
                   <div className="text-warning">{t('missingHint')}</div>
                 ) : (
-                  doc.clips.some(
-                    (c) => c.track === 'main' && (!c.asset || doc.hidden?.includes('main')),
-                  ) && <div className="text-warning">{t('exportBlank')}</div>
+                  active.some((c) => c.track === 'main' && !c.scene && !c.asset) && (
+                    <div className="text-warning">{t('exportBlank')}</div>
+                  )
                 )}
               </>
             )}
@@ -170,7 +216,7 @@ export function ExportControl({
               ) : (
                 <Button
                   size="md"
-                  disabled={busy || missing || !length}
+                  disabled={busy || unavailable || !length}
                   onClick={() => void start()}
                 >
                   {t('destination')}

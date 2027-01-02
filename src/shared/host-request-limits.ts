@@ -721,6 +721,7 @@ export const HOST_REQUEST_LIMITS: Readonly<Record<HostMethod, number | null>> = 
   'artifacts.editCommentMessage': HOST_MS,
   'artifacts.editElement': AGENT_MS,
   'artifacts.videoModels': HOST_MS,
+  'artifacts.transcribeVideo': NONE,
   'artifacts.generateVideoMedia': NONE,
   'artifacts.stopVideoMedia': HOST_MS,
   'artifacts.writeVideo': AGENT_MS,

@@ -107,9 +107,11 @@ export function useViewerSource(place: ViewerPlace) {
     () => availableModes(supportedModes, atHead, offline),
     [supportedModes, atHead, offline],
   )
-  const mode: ViewerMode = modes.includes(state.mode)
-    ? state.mode
-    : offline && state.mode === 'edit' && modes.includes('comment')
+  // The library previews a video even when its editing tab is still open.
+  const requested = kind === 'video' && !panel ? 'view' : state.mode
+  const mode: ViewerMode = modes.includes(requested)
+    ? requested
+    : offline && requested === 'edit' && modes.includes('comment')
       ? 'comment'
       : 'view'
   // Deleted while it shows, it stays on screen, dimmed, until it is restored or left.

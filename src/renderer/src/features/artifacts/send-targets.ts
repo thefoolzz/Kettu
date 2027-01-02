@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import type { SessionSummary } from '@shared/agent-host'
-import type { VersionSummary } from '@shared/artifacts'
+import type { ArtifactSummary, VersionSummary } from '@shared/artifacts'
 import type { CommentBatchMessage } from '@shared/artifact-comments'
 import type { UserContent } from '@shared/thread'
 import { emitAppEvent } from '@renderer/app/events'
@@ -22,7 +22,9 @@ import {
   writeDraft,
 } from '@renderer/features/session/composer/drafts'
 import { sendSessionMessage } from '@renderer/features/session/send-with-switch'
+import { skipNextNewSessionAutoFocus } from '@renderer/features/session/new-session-focus'
 import { newSessionPaneDraft } from '@renderer/features/split/new-session-project'
+import { focusedPane } from '@renderer/features/split/layout'
 import { basename } from '@renderer/lib/format'
 import { botKey } from '@renderer/lib/host'
 import { hostOfPath, hostPath } from '@renderer/lib/host-paths'
@@ -34,8 +36,15 @@ import {
   projectOwnsPath,
   useProjectsStore,
 } from '@renderer/stores/projects'
-import { isScratchFolder, useSessionsStore } from '@renderer/stores/sessions'
-import { openNewSession } from '@renderer/stores/view'
+import { isScratchFolder, sessionArchived, useSessionsStore } from '@renderer/stores/sessions'
+import {
+  closeArtifact,
+  openArtifactTab,
+  openNewSession,
+  openSessionWithArtifact,
+  panelOf,
+  useViewStore,
+} from '@renderer/stores/view'
 import type { Presence } from './use-artifact'
 
 /** A new session, in place of one that wrote the artifact. */
@@ -102,18 +111,17 @@ function isNoProjectFolder(folder: string): boolean {
 }
 
 /**
- * Opens New session where `folder` belongs, once `fill` added to the draft it shows: in its Bot,
- * with No project in that scratch folder, or in its project, which is listed again when it was
- * archived or removed. A session only reaches the artifacts of its own folder.
+ * A session only reaches the artifacts of its own folder. Use its Bot or scratch folder,
+ * or list the project again if archived or removed.
  */
-async function draftInNewSession(folder: string, fill: (draft: string) => void): Promise<void> {
+async function newSessionForFolder(folder: string, scratch = isNoProjectFolder(folder)) {
   const botId = botOfFolder(folder)
   let draftKey: string
   let open: () => void
   if (botId) {
     draftKey = newSessionDraftId({ botId })
     open = () => openNewSession(null, null, false, undefined, { botId })
-  } else if (isNoProjectFolder(folder)) {
+  } else if (scratch) {
     const hostId = hostOfPath(folder)
     draftKey = newSessionDraftId({ noProject: true, hostId, scratchFolder: folder })
     open = () => openNewSession(null, null, true, hostId, { scratchFolder: folder })
@@ -130,18 +138,55 @@ async function draftInNewSession(folder: string, fill: (draft: string) => void):
     )
     open = () => openNewSession(path, null)
   }
+  return { draftKey, open }
+}
+
+async function draftInNewSession(folder: string, fill: (draft: string) => void): Promise<void> {
+  const { draftKey, open } = await newSessionForFolder(folder)
   fill(draftKey)
   open()
   emitAppEvent({ kind: 'draft-written', draft: draftKey })
 }
 
+function attachToDraft(draft: string, artifact: AttachedArtifact) {
+  // A draft not opened yet may have attachments saved, which attaching would replace.
+  hydrateDraftArtifactAttachments(draft)
+  attachArtifactToDraft(draft, artifact)
+}
+
 /** Opens New session where the artifact is, with the artifact attached to its message. */
 export function editInNewSession(folder: string, artifact: AttachedArtifact): Promise<void> {
-  return draftInNewSession(folder, (draft) => {
-    // A draft not opened yet may have attachments saved, which attaching would replace.
-    hydrateDraftArtifactAttachments(draft)
-    attachArtifactToDraft(draft, artifact)
-  })
+  return draftInNewSession(folder, (draft) => attachToDraft(draft, artifact))
+}
+
+/** Move a library preview into a persistent tab beside its conversation. */
+export async function openArtifactInChat(
+  artifact: ArtifactSummary,
+  session: SessionSummary | null,
+  attachment?: AttachedArtifact,
+): Promise<string | null> {
+  const target =
+    session &&
+    session.origin !== 'bot_main' &&
+    session.origin !== 'subagent' &&
+    !sessionArchived(useSessionsStore.getState().byId, session.id)
+      ? { session }
+      : await newSessionForFolder(artifact.project, artifact.scratch)
+  const { main } = useViewStore.getState()
+  if (main.kind !== 'artifact' || main.id !== artifact.id) return null
+  if (main.back.kind === 'artifacts') closeArtifact()
+  if ('session' in target) {
+    const { id, projectPath } = target.session
+    openSessionWithArtifact(id, projectPath, artifact.id)
+    return id
+  }
+  if (attachment) attachToDraft(target.draftKey, attachment)
+  skipNextNewSessionAutoFocus()
+  target.open()
+  const { layout, projectPath } = useViewStore.getState()
+  const panel = panelOf(focusedPane(layout).view, projectPath, useProjectsStore.getState().projects)
+  if (panel) openArtifactTab(panel, artifact.id)
+  return panel
 }
 
 /** What Copy reference copies: the artifact and the project, or the Bot's space, it is in. */

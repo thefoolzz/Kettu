@@ -126,7 +126,7 @@ export function Generation({
         setModels(m)
         setModel(m.images[0]?.id ?? '')
       },
-      () => setModels({ providers: [], images: [], speech: false }),
+      () => setModels({ providers: [], images: [], speech: false, transcription: false }),
     )
   }, [])
   const price = image ? (models?.images.find((m) => m.id === model)?.price ?? null) : null

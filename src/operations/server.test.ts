@@ -1,5 +1,13 @@
 import { testDatabase, postgresTests } from './test-database'
 import { createHash } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { VideoResource } from '@shared/video/catalog'
+import { bundledResources } from '@shared/video/catalog-defaults'
+import { VideoAssets } from './video-assets'
+import { cloudStorage } from './sharing/storage'
+import { snapshot, restore } from './reconcile'
 import { modelDraft, saveChannel } from './catalog'
 import { ProviderConnections } from './provider-connections'
 import type { Database } from './database'
@@ -99,7 +107,10 @@ async function provision(db: Database, providers: ProviderConnections) {
 }
 
 async function local(
-  options: Pick<Parameters<typeof operationsServer>[2], 'providerKey' | 'providerTransport'> & {
+  options: Pick<
+    Parameters<typeof operationsServer>[2],
+    'providerKey' | 'providerTransport' | 'video'
+  > & {
     live?: boolean
   } = {},
 ) {
@@ -110,6 +121,7 @@ async function local(
   const { server, access, ledger, gateway } = await operationsServer(db, '.', {
     providerKey,
     providerTransport: options.providerTransport,
+    video: options.video,
     saveInitialPassword: async (value) => {
       initialPassword = value
     },
@@ -179,6 +191,146 @@ async function local(
   }
 }
 describe.skipIf(!postgresTests)('operations authorization and stored records', () => {
+  it('keeps video drafts private and checks membership and integrity on every file read', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'video-assets-'))
+    const store = cloudStorage({ directory: join(directory, 'store') })
+    const { db, base, ledger, call, get, ownerLogin, operator, user, close } = await local({
+      video: { store, audio: 'resources/video-audio' },
+    })
+    const restored = await testDatabase(Date.now, false)
+    try {
+      const owner = await ownerLogin()
+      const member = await user('video')
+      const route = '/api/staff/video-assets'
+      const staff = (body: object) => call(route, owner, body)
+      const list = async () =>
+        (await get<StaffData>('/api/staff/data?view=videoAssets', owner)).videoAssets!
+      const published = async (token = '') =>
+        (await get<{ resources: VideoResource[] }>('/api/video-assets', token)).resources.find(
+          (item) => item.id === 'glass-relay',
+        )
+      expect((await call(route, member.token, { action: 'seed' })).status).toBe(401)
+      expect((await call(route, await operator(owner), { action: 'seed' })).status).toBe(403)
+      const visual = {
+        cycle: { kind: 'pulse' },
+        effects: [{ kind: 'grain', strength: 24 }],
+        grade: { contrast: 10 },
+      }
+      const bundled = bundledResources()
+      const draft = {
+        ...bundled.find((row) => row.kind === 'film' && row.id === 'science')!,
+        id: '',
+        version: 0,
+        params: { id: 'science', slots: [{ visual, layout: 'split', photo: 'ridge' }] },
+      }
+      expect((await staff({ action: 'save', revision: 0, item: draft })).status).toBe(200)
+      expect(await get('/api/video-assets')).toMatchObject({ resources: [] })
+      expect((await staff({ action: 'seed' })).status).toBe(200)
+      const rows = await list()
+      expect(rows).toHaveLength(bundled.length + 1)
+      expect(rows.find((row) => row.published === null)?.item.params).toEqual(draft.params)
+      const { resources } = await get<{ resources: VideoResource[] }>('/api/video-assets')
+      expect(resources).toHaveLength(bundled.length)
+      expect(resources.find((row) => row.id === 'photoWeekend')).toEqual(
+        bundled.find((row) => row.id === 'photoWeekend'),
+      )
+      const film = rows.find((r) => r.item.id === 'science')!
+      for (const params of [
+        { id: 'unknown' },
+        { id: 'orbit' },
+        { id: 'science', script: 'run' },
+        { id: 'science', slots: [{ photo: 'https://example.com/photo.webp' }] },
+        { id: 'science', slots: [{ layout: 'unknown' }] },
+        { id: 'photoWeekend', slots: [{ extraPhotos: ['lake', '../photo'] }] },
+        { id: 'science', slots: [{ visual: { asset: 'user' } }] },
+        { id: 'science', slots: [{ visual: { enter: { kind: 'unknown' } } }] },
+        { id: 'science', slots: [{ visual: { effects: [{ kind: 'glow', strength: 125 }] } }] },
+        { id: 'science', slots: [{ asset: 'user' }] },
+        { id: 'science', version: 2 },
+        { id: 'science', totalSeconds: 0.01 },
+      ]) {
+        expect(
+          (await staff({ action: 'save', revision: film.revision, item: { ...film.item, params } }))
+            .status,
+        ).toBe(400)
+      }
+      const { item, revision } = rows.find((r) => r.item.id === 'glass-relay')!
+      const original = item.files.audio!
+      const file = '/api/video-assets?kind=music&id=glass-relay&file=audio&version='
+      const bytes = await store.get(original.id)
+      const upload = new FormData()
+      upload.set('data', JSON.stringify({ action: 'save', item, revision }))
+      upload.set('audio', new Blob(['invalid'], { type: 'audio/ogg' }), 'song.ogg')
+      const bad = await fetch(base + route, {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + owner },
+        body: upload,
+      })
+      expect(bad.status).toBe(400)
+      const forged = { ...item, files: { audio: { ...original, id: 'a'.repeat(32) } } }
+      expect((await staff({ action: 'save', item: forged, revision })).status).toBe(400)
+      const save = () => staff({ action: 'save', item: { ...item, premium: true }, revision })
+      const replies = await Promise.all([save(), save()])
+      expect(replies.map((r) => r.status).sort()).toEqual([200, 409])
+      expect(await published()).toMatchObject({ version: 1, premium: false })
+      const ref = { kind: item.kind, id: item.id, version: 2 }
+      expect((await staff({ action: 'publish', revision, ref })).status).toBe(409)
+      expect((await staff({ action: 'publish', revision: revision + 1, ref })).status).toBe(200)
+      expect((await call(file + 1)).status).toBe(404)
+      expect((await call(file + 2, member.token)).status).toBe(404)
+      expect(await published(member.token)).toBeUndefined()
+      const order = await ledger.order(member.id, 'monthly', 1, 'video-member')
+      await ledger.payLocal(member.id, order.id)
+      expect(await published(member.token)).toMatchObject({ version: 2, premium: true })
+      expect(Buffer.from(await (await call(file + 2, member.token)).arrayBuffer())).toEqual(bytes)
+      for (const event of ['use', 'favorite'])
+        expect((await call('/api/video-assets', member.token, { event, ref })).status).toBe(200)
+      const backup = await snapshot(db, directory, undefined, store)
+      const target = cloudStorage({ directory: join(directory, 'restored') })
+      await restore(restored, backup.file, undefined, target)
+      expect(await restored.number('SELECT COUNT(*) FROM video_asset_versions')).toBe(
+        bundled.length + 2,
+      )
+      const copy = await restored.get<{ item: VideoResource }>(
+        "SELECT item FROM video_asset_versions WHERE id='glass-relay' AND version=2",
+      )
+      expect(await target.get(copy.item.files.audio!.id)).toEqual(bytes)
+      await store.put(original.id, Buffer.from('corrupt'))
+      expect((await call(file + 2, member.token)).status).toBe(503)
+      await store.put(original.id, bytes)
+      await db.run('UPDATE periods SET ends=? WHERE "user"=?', db.now() - 1, member.id)
+      expect((await call(file + 2, member.token)).status).toBe(404)
+      expect(await published(member.token)).toBeUndefined()
+      expect((await staff({ action: 'withdraw', revision: revision + 2, ref })).status).toBe(200)
+      const deployment = new VideoAssets(db, { store, audio: 'resources/video-audio' })
+      expect(await deployment.importBundled()).toEqual({ added: 0 })
+      expect(
+        await db.number("SELECT COUNT(*) FROM audit WHERE actor='system' AND action='videoSeed'"),
+      ).toBe(1)
+      expect((await staff({ action: 'seed' })).status).toBe(200)
+      expect(await published(member.token)).toBeUndefined()
+      expect((await call('/api/video-assets', member.token, { event: 'use', ref })).status).toBe(
+        404,
+      )
+      expect((await list()).find((r) => r.item.id === item.id)).toMatchObject({
+        uses: 1,
+        favorites: 1,
+        downloads: 1,
+        published: null,
+        item: { version: 2 },
+      })
+      const earlier = { ...ref, version: 1 }
+      expect(
+        (await staff({ action: 'publish', revision: revision + 3, ref: earlier })).status,
+      ).toBe(200)
+      expect(await published()).toMatchObject({ version: 1, premium: false })
+    } finally {
+      await restored.close()
+      await close()
+      await rm(directory, { recursive: true, force: true })
+    }
+  }, 20000)
+
   it('protects provider keys, discovers model IDs and dispatches only the approved live route', async () => {
     const calls: string[] = []
     const { db, ownerLogin, operator, get, call, ledger, user, close } = await local({

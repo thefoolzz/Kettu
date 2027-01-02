@@ -32,7 +32,7 @@ export function object(value: unknown): Record<string, unknown> {
 export const uid = (prefix: string) => prefix + '-' + randomUUID().replaceAll('-', '').slice(0, 20)
 export const DAY = 86_400_000
 
-type Value = string | number | null
+type Value = string | number | Buffer | null
 interface Connection {
   unsafe<T = unknown>(query: string, params?: Value[]): Promise<T[] & { count: number }>
 }
@@ -91,6 +91,11 @@ export class Database {
   async run(sql: string, ...values: Value[]) {
     const result = await this.connection.unsafe(parameters(sql), values)
     return { changes: result.count }
+  }
+  async bytes(sql: string, ...values: Value[]) {
+    // Read bytea directly. The JSON row adapter would hex-encode the entire file.
+    const [row] = await this.connection.unsafe<{ data: Buffer }>(parameters(sql), values)
+    return row?.data
   }
   async all<T>(sql: string, ...values: Value[]): Promise<T[]> {
     // JSON preserves numeric fields for int8 amounts, timestamps and aggregate results.

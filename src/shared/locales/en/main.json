@@ -2,7 +2,7 @@
   "video": {
     "missing": "Missing media “{{name}}”. Import it again.",
     "media": "Videos, images and audio",
-    "extension": "Choose an .mp4 filename.",
+    "extension": "Choose a filename ending in {{suffix}}.",
     "browser": "Install Chrome or Chromium to render locally.",
     "failed": "Render failed. Check the media and destination, then retry."
   },

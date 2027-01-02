@@ -1,16 +1,21 @@
-import { randomBytes, randomUUID } from 'node:crypto'
-import { realpath, rename, rm } from 'node:fs/promises'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { mkdir, realpath, rename, rm } from 'node:fs/promises'
 import { dirname, join, isAbsolute, resolve } from 'node:path'
 import { app, dialog, type BrowserWindow } from 'electron'
-import { builtInAudio, versionNumber, videoId, videoSources } from './sources'
+import { attachResource, builtInAudio, versionNumber, videoId, videoSources } from './sources'
 import { startVideoWorker, videoBundle } from './render'
 import { mediaUrl, type MediaType } from '@shared/media'
 import { mediaToken } from '@shared/media-signatures'
 import { sourceFrames, sourceLength } from '@shared/video/timing'
-import { isSound, videoLength, VIDEO_KEY } from '@shared/video'
+import { isSound, VIDEO_KEY } from '@shared/video'
 import { openingVisual } from '@shared/video/scenes'
 import { publicItem, type ResolvedMedia } from '@shared/video-library'
-import type { VideoInvokes, VideoJob, VideoSource } from '@shared/video-api'
+import {
+  isPreviewTarget,
+  type VideoInvokes,
+  type VideoJob,
+  type VideoSource,
+} from '@shared/video-api'
 import type { AgentHost } from '../agent-host'
 import type { MediaGrants } from '../media'
 import type { RenderTask } from './worker'
@@ -28,7 +33,7 @@ type Register = <K extends keyof VideoInvokes>(
 
 export function registerVideoIpc(
   handle: Register,
-  host: Pick<AgentHost, 'artifactContent'>,
+  host: Pick<AgentHost, 'artifactContent' | 'videoResources'>,
   grants: MediaGrants,
   dataPath: string,
 ) {
@@ -71,6 +76,15 @@ export function registerVideoIpc(
       ],
     })
   }
+  handle('video:catalog', 1, async (_, refresh) => host.videoResources.catalog(refresh))
+  handle('video:resource', 2, async (_, ref, slot) => {
+    const item = await host.videoResources.file(ref, slot)
+    return url(item.file, item.mime, item.name)
+  })
+  handle('video:attach', 2, async (_, raw, ref) =>
+    source(await attachResource(host, dataPath, raw, ref)),
+  )
+  handle('video:usage', 2, async (_, ref, event) => host.videoResources.usage(ref, event))
   handle('video:relink', 2, async ({ window }, raw, key) => {
     if (!window || typeof key !== 'string' || !VIDEO_KEY.test(key))
       throw new Error('Invalid media request')
@@ -143,15 +157,7 @@ export function registerVideoIpc(
       const { id, library } = await lookup(raw)
       return { id, library, file: { ...(await library.resolve(id, target)), managed: true } }
     }
-    if (
-      !target ||
-      typeof target !== 'object' ||
-      !('version' in target) ||
-      !('asset' in target) ||
-      typeof target.asset !== 'string' ||
-      target.asset.length > 80
-    )
-      throw new Error('Invalid video preview')
+    if (!isPreviewTarget(target)) throw new Error('Invalid video preview')
     const found = await documentAt(raw, versionNumber(target.version))
     const asset = found.doc.assets.find((item) => item.id === target.asset)
     if (!asset) throw new Error('Missing video asset')
@@ -159,17 +165,31 @@ export function registerVideoIpc(
   }
   handle('video:preview', 2, async (_, raw, target) => {
     const { id, library, file } = await previewSource(raw, target)
+    if (isPreviewTarget(target) && target.proxy) {
+      if (file.kind !== 'video') throw new Error('Proxy requires a video')
+      // Embedded files are immutable. Only store derived media in the account's library.
+      const base = file.managed
+        ? file.file
+        : join(library.root, createHash('sha256').update(file.file).digest('hex') + '.preview')
+      if (!file.managed) await mkdir(library.root, { recursive: true, mode: 0o700 })
+      const result = await analyze({ ...file, proxyRequest: { base, action: target.proxy } })
+      if (!result || (await lookup(id)).library.root !== library.root)
+        throw new Error('Proxy unavailable')
+      if (target.proxy === 'clear') return { peaks: [] }
+      const proxy = await derivedFile(base, target.proxy === 'quarter' ? '.quarter.mp4' : '.mp4')
+      if (!proxy) throw new Error('Invalid proxy')
+      return { peaks: [], proxy: url(proxy.file, proxy.mime, 'proxy.mp4') }
+    }
     const preview = await analyze(file)
     if (!preview) return { peaks: [] }
     const { library: current } = await lookup(id)
     if (current.root !== library.root) throw new Error('Account changed')
     const poster = file.managed && preview.poster ? await posterUrl(file.file) : preview.stills?.[0]
-    const proxy = file.managed && preview.proxy ? await derivedFile(file.file, '.mp4') : null
     return {
       peaks: preview.peaks,
       stills: preview.stills,
       ...(poster ? { poster } : {}),
-      ...(proxy ? { proxy: url(proxy.file, proxy.mime, 'proxy.mp4') } : {}),
+      ...(file.kind === 'video' && file.size > 20 * 1024 * 1024 && { suggestProxy: true }),
     }
   })
   handle('video:library', 1, async (_, raw) => (await lookup(raw)).library.list())
@@ -222,23 +242,27 @@ export function registerVideoIpc(
     if (cancel) job.cancel()
     return job.state
   })
-  handle('video:render', 3, async ({ window }, raw, v, quality) => {
-    if (!window || (quality !== 'high' && quality !== 'standard'))
-      throw new Error('Invalid video export')
+  handle('video:render', 3, async ({ window }, raw, v, options) => {
+    if (!window) throw new Error('Invalid video export')
     const version = versionNumber(v)
-    const { id, doc, media, title } = await project(raw, version, 'export')
-    if (!videoLength(doc)) throw new Error('Empty video')
+    const { id, doc, media, title, settings } = await project(raw, version, { export: options })
+    if (!settings) throw new Error('Invalid video export')
+    const { format } = settings
+    const suffix = '.' + format
     if (jobs.get(id)?.state.status === 'running') return jobs.get(id)!.state
     const selected = await dialog.showSaveDialog(window, {
-      defaultPath: title.replace(/[^\p{L}\p{N} _-]/gu, '_').slice(0, 80) + '.mp4',
-      filters: [{ name: 'MP4', extensions: ['mp4'] }],
+      defaultPath:
+        title.replace(/[^\p{L}\p{N} _-]/gu, '_').slice(0, 80) +
+        (format === 'png' ? '-' + settings.frame : '') +
+        suffix,
+      filters: [{ name: format.toUpperCase(), extensions: [format] }],
     })
     const dest = selected.filePath
     if (selected.canceled || !dest) return null
-    if (!/\.mp4$/i.test(dest)) throw new Error(t('video.extension'))
+    if (!dest.toLowerCase().endsWith(suffix)) throw new Error(t('video.extension', { suffix }))
     await lookup(id, version)
     if (jobs.get(id)?.state.status === 'running') return jobs.get(id)!.state
-    const output = join(dirname(dest), '.' + randomUUID() + '.mp4')
+    const output = join(dirname(dest), '.' + randomUUID() + suffix)
     const state: VideoJob = { version, status: 'running', progress: 0 }
     const worker = startVideoWorker()
     const task: RenderTask = {
@@ -246,8 +270,9 @@ export function registerVideoIpc(
       media,
       bundle: videoBundle(),
       output,
-      quality,
+      settings,
     }
+    let startedAt = 0
     let settled = false
     let cancelling = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -279,7 +304,20 @@ export function registerVideoIpc(
     app.once('before-quit', stop)
     worker.on('message', (message) => {
       if (message.done || message.error) void finish(Boolean(message.done), message.error)
-      else if (Number.isInteger(message.progress)) state.progress = message.progress
+      else if (
+        Number.isInteger(message.progress) &&
+        message.progress > state.progress &&
+        message.progress < 100
+      ) {
+        state.progress = message.progress
+        const now = Date.now()
+        if (!startedAt) startedAt = now
+        if (now - startedAt > 1500 && state.progress >= 3) {
+          state.remainingSeconds = Math.ceil(
+            ((now - startedAt) * (100 - state.progress)) / state.progress / 1000,
+          )
+        }
+      }
     })
     worker.on('exit', () => void finish(false))
     worker.postMessage(task)

@@ -1,3 +1,15 @@
+import {
+  VISUAL_KEYS,
+  validVisualField,
+  isVisualOperation,
+  REVEALS,
+  type Motions,
+  type VisualOperation,
+  type Grade,
+  type VideoEffect,
+  type Reveal,
+} from './video/visual-catalog'
+import { object as record } from './video/fields'
 import { templateInput, type TemplateOperation, type TemplateStamp } from './video/template-input'
 import { findSound, soundFrames, type SoundId } from './video/audio-catalog'
 import { artifactPathProblem } from './artifact-files'
@@ -12,7 +24,7 @@ import {
   type TransitionFields,
 } from './video/transition-catalog'
 
-export const VIDEO_FPS = [24, 25, 30, 60] as const
+export const VIDEO_FPS = [24, 25, 30, 50, 60, 90, 120] as const
 export const VIDEO_RATIOS = ['16:9', '9:16', '1:1', '3:4'] as const
 export const TRACKS = ['main', 'overlay', 'title', 'subtitle', 'voice', 'sfx', 'music'] as const
 export const VIDEO_MOTIONS = ['none', 'push', 'pull', 'pan', 'rise', 'fade'] as const
@@ -23,9 +35,22 @@ export const VIDEO_PALETTE = {
   dark: '#101014',
   gold: '#ffda79',
   orange: '#ff9248',
+  mint: '#68f5ca',
+  blue: '#78bfff',
+  rose: '#ff8fba',
+  violet: '#ba9cff',
   shade: 'rgba(0,0,0,0.58)',
 }
-export const VIDEO_INKS = ['light', 'dark', 'gold', 'orange'] as const
+export const VIDEO_INKS = [
+  'light',
+  'dark',
+  'gold',
+  'orange',
+  'mint',
+  'blue',
+  'rose',
+  'violet',
+] as const
 export type VideoTrack = (typeof TRACKS)[number]
 export type VideoRatio = (typeof VIDEO_RATIOS)[number]
 export type VideoMedia = 'image' | 'video' | 'audio'
@@ -35,7 +60,8 @@ export { TRANSITIONS }
 export const TRANSFORM_KEYS = ['x', 'y', 'scale', 'rotation', 'opacity'] as const
 export const MAX_KEYFRAMES = 128
 export type TransformKey = (typeof TRANSFORM_KEYS)[number]
-export type VideoPoint = { frame: number; ease?: (typeof CURVES)[number] } & Partial<
+export type Bezier = [number, number, number, number]
+export type VideoPoint = { frame: number; ease?: (typeof CURVES)[number] | Bezier } & Partial<
   Record<TransformKey, number>
 >
 export interface VideoAsset {
@@ -48,7 +74,7 @@ export interface VideoAsset {
   frames?: number
   receipt?: string
 }
-export interface VideoClip extends Partial<TransitionFields> {
+export interface VideoClip extends Partial<TransitionFields>, Motions {
   id: string
   track: VideoTrack
   start: number
@@ -76,7 +102,14 @@ export interface VideoClip extends Partial<TransitionFields> {
   keyframes?: VideoPoint[]
   /** Local origin of the implicit linear segment before a property's first point. */
   keyframeOrigin?: number
+  effects?: VideoEffect[]
+  grade?: Grade
   text?: string
+  highlight?: string
+  translation?: string
+  reveal?: Reveal
+  accent?: (typeof VIDEO_INKS)[number]
+  badge?: boolean
   prompt?: string
   narration?: string
   x?: number
@@ -141,11 +174,10 @@ export function isText(track: VideoTrack): boolean {
 export function textDefaults(track: VideoTrack) {
   return track === 'subtitle' ? { size: 52, y: 36 } : { size: 92, y: 0 }
 }
-export function videoTime(frame: number, fps: number): string {
+export function videoTime(frame: number, fps: number, withFrames = true): string {
   const pad = (n: number) => String(n).padStart(2, '0')
-  return [Math.floor(frame / fps / 60), Math.floor(frame / fps) % 60, frame % fps]
-    .map(pad)
-    .join(':')
+  const time = [Math.floor(frame / fps / 60), Math.floor(frame / fps) % 60].map(pad).join(':')
+  return withFrames ? time + ':' + String(frame % fps).padStart(fps > 100 ? 3 : 2, '0') : time
 }
 export const VIDEO_KEY = /^[a-f0-9]{32}$/
 export function embeddedVideoKind(path: string): VideoMedia | null {
@@ -160,8 +192,6 @@ const validId = (x: unknown): x is string =>
   typeof x === 'string' && ID.test(x) && !Object.hasOwn(Object.prototype, x)
 const int = (x: unknown, min: number, max: number): x is number =>
   typeof x === 'number' && Number.isSafeInteger(x) && x >= min && x <= max
-const record = (x: unknown): x is Record<string, unknown> =>
-  !!x && typeof x === 'object' && !Array.isArray(x)
 const only = (x: Record<string, unknown>, keys: string[]) =>
   Object.keys(x).every((k) => keys.includes(k))
 const ranges = {
@@ -197,16 +227,25 @@ const options: Record<string, readonly string[]> = {
   transitionDirection: DIRECTIONS,
   face: VIDEO_FACES,
   ink: VIDEO_INKS,
+  accent: VIDEO_INKS,
+  reveal: REVEALS,
   align: ['left', 'center', 'right'],
 }
 function validPointFields(point: Record<string, unknown>) {
   return (
-    (point.ease === undefined || CURVES.some((e) => e === point.ease)) &&
+    (point.ease === undefined ||
+      CURVES.some((e) => e === point.ease) ||
+      (Array.isArray(point.ease) &&
+        point.ease.length === 4 &&
+        point.ease.every((x) => typeof x === 'number' && x >= 0 && x <= 1))) &&
     TRANSFORM_KEYS.every((k) => point[k] === undefined || validVideoField(k, point[k]))
   )
 }
 
 export function validVideoField(key: string, v: unknown): boolean {
+  if (VISUAL_KEYS.some((field) => field === key)) return validVisualField(key, v)
+  if (key === 'highlight') return typeof v === 'string' && v.length <= 160
+  if (key === 'badge') return typeof v === 'boolean'
   if (key === 'volumePoints') {
     if (!Array.isArray(v) || v.length > MAX_KEYFRAMES) return false
     let last = -5184001
@@ -246,7 +285,11 @@ export function validVideoField(key: string, v: unknown): boolean {
   if (Object.hasOwn(options, key)) return typeof v === 'string' && options[key].includes(v)
   if (['muted', 'background', 'flipX', 'followEnd', 'loop', 'beats'].includes(key))
     return typeof v === 'boolean'
-  return ['text', 'prompt', 'narration'].includes(key) && typeof v === 'string' && v.length <= 4000
+  return (
+    ['text', 'translation', 'prompt', 'narration'].includes(key) &&
+    typeof v === 'string' &&
+    v.length <= 4000
+  )
 }
 export interface ShotDraft {
   prompt: string
@@ -259,10 +302,20 @@ export type KeyframeOperation = { op: 'keyframe'; clip: string; frame: number } 
   { set: Omit<VideoPoint, 'frame'> } | { moveTo: number } | { remove: true }
 )
 export type VideoOperation =
+  | VisualOperation
+  | { op: 'captions'; clip?: string; preset?: string; align?: boolean }
   | TemplateOperation
   | { op: 'preset'; preset: string; clip?: string }
   | { op: 'transition'; clip?: string; set: TransitionFields }
-  | { op: 'sound'; sound: SoundId; frame?: number; clip?: string; newId?: string; volume?: number }
+  | {
+      op: 'sound'
+      sound: string
+      version?: number
+      frame?: number
+      clip?: string
+      newId?: string
+      volume?: number
+    }
   | { op: 'soundCuts' }
   | { op: 'alignBeats'; clip: string }
   | KeyframeOperation
@@ -290,10 +343,21 @@ function validSet(value: unknown) {
 }
 function validOperation(value: unknown): value is VideoOperation {
   if (!record(value)) return false
+  if (value.op === 'effect' || value.op === 'filter' || value.op === 'animate')
+    return validId(value.clip) && isVisualOperation(value)
+  if (value.op === 'captions')
+    return (
+      only(value, ['op', 'clip', 'preset', 'align']) &&
+      (value.clip === undefined || validId(value.clip)) &&
+      (value.preset === undefined || validId(value.preset)) &&
+      (value.align === undefined || typeof value.align === 'boolean')
+    )
   if (value.op === 'sound')
     return (
-      only(value, ['op', 'sound', 'frame', 'newId', 'volume', 'clip']) &&
-      !!findSound(value.sound) &&
+      only(value, ['op', 'sound', 'version', 'frame', 'newId', 'volume', 'clip']) &&
+      (!!findSound(value.sound) ||
+        (typeof value.sound === 'string' && /^asset-[a-f0-9]{20}$/.test(value.sound))) &&
+      (value.version === undefined || int(value.version, 1, 65535)) &&
       (value.clip === undefined ||
         (validId(value.clip) && value.frame === undefined && value.newId === undefined)) &&
       (value.newId === undefined || validId(value.newId)) &&
@@ -447,7 +511,12 @@ function trackList(value: unknown): boolean {
 export function isTemplateStamp(value: unknown): value is TemplateStamp {
   return (
     record(value) &&
-    only(value, ['id', 'version', 'slot', 'instance']) &&
+    only(value, ['id', 'version', 'slot', 'instance', 'resource']) &&
+    (value.resource === undefined ||
+      (record(value.resource) &&
+        only(value.resource, ['id', 'version']) &&
+        validId(value.resource.id) &&
+        int(value.resource.version, 1, 65535))) &&
     validId(value.id) &&
     (value.instance === undefined || validId(value.instance)) &&
     int(value.version, 1, 65535) &&
@@ -458,7 +527,8 @@ export function isTemplateStamp(value: unknown): value is TemplateStamp {
 function validStoredField(key: string, value: unknown, track: VideoTrack) {
   if (key === 'sound') return findSound(value)?.track === track
   if (key === 'group') return validId(value)
-  if (key === 'template') return !isSound(track) && isTemplateStamp(value)
+  if (key === 'template')
+    return isTemplateStamp(value) && (!isSound(track) || (track === 'music' && !!value.instance))
   if (key === 'volumeOrigin') return int(value, -5184000, 5184000)
   if (key === 'keyframeOrigin') return !isSound(track) && int(value, -5184000, 5184000)
   if (key === 'motionWindow')
@@ -547,6 +617,13 @@ export function videoProblem(input: unknown): string | null {
     if (c.track === 'main') shots.add(String(c.shot))
     const track = c.track as VideoTrack
     const asset = validId(c.asset) ? assets.get(c.asset) : undefined
+    if (isSound(track) && VISUAL_KEYS.some((key) => c[key] !== undefined))
+      return 'Animation, effects and grading need a visual clip.'
+    if (
+      !isText(track) &&
+      ['translation', 'reveal', 'accent', 'highlight', 'badge'].some((key) => c[key] !== undefined)
+    )
+      return 'Text styling needs a title or subtitle.'
     if (c.keyframes !== undefined && isSound(track)) return 'Keyframes require a visual clip.'
     if (track !== 'main' && TRANSITION_KEYS.some((key) => c[key] !== undefined))
       return 'Transitions require a main clip.'

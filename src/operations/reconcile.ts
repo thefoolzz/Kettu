@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { copyVideoFiles } from './video-files'
 import { privateCopies, saveCopies, stageCopies } from './sharing/backup'
 import type { ObjectStore } from './sharing/storage'
 import { upgradeWallet } from './wallet-migration'
@@ -58,7 +59,15 @@ const tables = [
   'config',
 ]
 
-export async function snapshot(db: Database, directory: string, store?: ObjectStore) {
+const videoTables = ['video_assets', 'video_asset_versions']
+
+export async function snapshot(
+  db: Database,
+  directory: string,
+  store?: ObjectStore,
+  video?: ObjectStore,
+  legacyVideo?: ObjectStore,
+) {
   const saved = await db.transaction(async () => {
     const rows: Record<string, unknown[]> = {}
     for (const table of tables) {
@@ -73,11 +82,24 @@ export async function snapshot(db: Database, directory: string, store?: ObjectSt
       )
     }
     rows.privateCopies = await privateCopies(db)
+    // The catalog has its own write lock. Capture both tables in one snapshot.
+    if (await db.one("SELECT 1 WHERE to_regclass('video_assets') IS NOT NULL")) {
+      Object.assign(
+        rows,
+        await db.get(`SELECT
+        (SELECT COALESCE(jsonb_agg(a),'[]') FROM video_assets a) video_assets,
+        (SELECT COALESCE(jsonb_agg(v),'[]') FROM video_asset_versions v) video_asset_versions`),
+      )
+    }
     return { rows, report: await reconcile(db) }
   })
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const dest = await mkdtemp(join(directory, 'snapshot-'))
   const file = join(dest, 'operations.json')
+  await copyVideoFiles(db, saved.rows.video_asset_versions ?? [], dest, {
+    store: video,
+    legacy: legacyVideo,
+  })
   await saveCopies(
     saved.rows.privateCopies as Awaited<ReturnType<typeof privateCopies>>,
     dest,
@@ -98,8 +120,20 @@ export async function migrateWallet(db: Database) {
   })
 }
 
-export async function restore(db: Database, file: string, store?: ObjectStore) {
+export async function restore(
+  db: Database,
+  file: string,
+  store?: ObjectStore,
+  video?: ObjectStore,
+) {
   const rows = object(JSON.parse(await readFile(file, 'utf8')))
+  if (!('video_assets' in rows) && !('video_asset_versions' in rows)) {
+    rows.video_assets = []
+    rows.video_asset_versions = []
+  }
+  const versions = rows.video_asset_versions
+  check(Array.isArray(versions))
+  const staged: string[] = []
   const copies = await stageCopies(rows.privateCopies, file, store)
   try {
     return await db.transaction(async () => {
@@ -110,7 +144,8 @@ export async function restore(db: Database, file: string, store?: ObjectStore) {
         'notEmpty',
       )
       await db.initialize(false)
-      for (const table of tables) {
+      await copyVideoFiles(db, versions, dirname(file), { store: video, staged })
+      for (const table of [...tables, ...videoTables]) {
         check(Array.isArray(rows[table]))
         const { columns } = await db.get<{ columns: string }>(
           "SELECT string_agg(quote_ident(column_name),',' ORDER BY ordinal_position) AS columns FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=? AND is_identity='NO'",
@@ -133,6 +168,13 @@ export async function restore(db: Database, file: string, store?: ObjectStore) {
           ),
         )
       }
+      // Version numbers are unique and contiguous. A missing revision would hide assets on read.
+      check(
+        !(await db.one(`SELECT 1 FROM video_assets a LEFT JOIN video_asset_versions v USING(kind,id)
+          GROUP BY a.kind,a.id HAVING a.latest<1 OR count(v.version)<>a.latest
+          OR min(v.version)<>1 OR max(v.version)<>a.latest OR a.published NOT BETWEEN 1 AND a.latest
+          LIMIT 1`)),
+      )
       await copies.insert(db)
       await db.run("DELETE FROM config WHERE name LIKE 'parent:%' OR name LIKE 'live:%'")
       await upgradeWallet(db)
@@ -141,6 +183,7 @@ export async function restore(db: Database, file: string, store?: ObjectStore) {
       return { report }
     })
   } catch (error) {
+    await Promise.allSettled(staged.map((id) => video?.remove(id)))
     await copies.cleanup()
     throw error
   }

@@ -102,6 +102,20 @@
   background: var(--bg-subtle);
   overflow: hidden;
 }
+.kv-picture[data-pan] {
+  cursor: grab;
+  touch-action: none;
+}
+.kv-picture[data-pan]:active {
+  cursor: grabbing;
+}
+.kv-picture[data-pan] .kv-screen {
+  pointer-events: none;
+}
+.kv-view-settings {
+  padding-inline: var(--kv-gap);
+  gap: var(--spacing);
+}
 .kv-screen {
   background: var(--night);
   box-shadow: var(--card-shadow);
@@ -150,7 +164,7 @@
   background: var(--bg-hover);
   color: var(--video-accent);
 }
-@container player (width < 565px) {
+@container player (width < 44em) {
   .kv-transport button:first-child,
   .kv-transport button:last-child {
     display: none;
@@ -275,7 +289,7 @@
   font-size: var(--text-small);
   color: var(--text-secondary);
 }
-@container player (width < 540px) {
+@container player (width < 42em) {
   .kv-current-name,
   .kv-resolution {
     display: none;

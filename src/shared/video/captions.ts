@@ -1,4 +1,6 @@
-import type { VideoClip, VideoProject } from '../video'
+import type { VideoClip, VideoOperation, VideoProject } from '../video'
+import { presetFields, TEXT_PRESETS } from './presets'
+import { shots } from './timing'
 import { add, clamp, end, uid } from './operations'
 
 export function shotCaptions(project: VideoProject, shot: string) {
@@ -75,6 +77,126 @@ export function alignCaptions(project: VideoProject, clip: VideoClip, duration: 
     cursor = finish
   }
   return { ...project, clips: project.clips.map((c) => aligned.get(c.id) ?? c) }
+}
+
+/** Use the voice take as the timing source when available. Do not replace translations. */
+export function applyCaptions(
+  p: VideoProject,
+  op: Extract<VideoOperation, { op: 'captions' }>,
+): VideoProject | string {
+  if (op.preset && !TEXT_PRESETS.some((id) => id === op.preset)) return 'Choose a text preset.'
+  const target = op.clip ? p.clips.find((c) => c.id === op.clip) : undefined
+  if (op.clip && !target?.shot) return 'Choose a linked shot.'
+  let next = p
+  for (const shot of shots(p)) {
+    if (target && target.shot !== shot.first.shot) continue
+    const clip = shot.first
+    const cues = shotCaptions(next, clip.shot!)
+    if (!clip.narration?.trim() && !cues.length) continue
+    if (clip.narration?.trim())
+      next = syncNarration(next, { ...clip, duration: shot.end - shot.start })
+    const voice = next.clips.filter((c) => c.shot === clip.shot && c.track === 'voice')
+    if (voice.length && op.align !== false) {
+      const start = Math.min(...voice.map((c) => c.start))
+      next = alignCaptions(next, { ...clip, start }, Math.max(...voice.map(end)) - start)
+    }
+  }
+  if (op.preset) {
+    const preset = op.preset
+    const clips = next.clips.map((c) =>
+      c.track === 'subtitle' && (!target || c.shot === target.shot)
+        ? { ...c, ...presetFields(c, preset) }
+        : c,
+    )
+    if (clips.some((c, i) => c !== next.clips[i])) next = { ...next, clips }
+  }
+  return next === p ? 'No changed narration or subtitle cues.' : next
+}
+/** Transcripts from speech recognition have no word timestamps. Allocate the take
+ * by text length, sharing rounded boundaries so adjacent cues cannot overlap. */
+export function transcriptCues(doc: VideoProject, source: VideoClip, text: string) {
+  const limit = doc.ratio === '16:9' ? 36 : 22
+  const parts: string[] = []
+  let line = ''
+  for (const token of text.match(/\p{Script=Han}|[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*|./gu) ?? []) {
+    if (line.length + token.length > limit && line.trim()) {
+      parts.push(line.trim())
+      line = ''
+    }
+    line += token
+    if (/[。！？.!?]/u.test(token) && line.trim().length >= limit / 3) {
+      parts.push(line.trim())
+      line = ''
+    }
+  }
+  if (line.trim()) parts.push(line.trim())
+  const count = Math.min(source.duration, parts.length)
+  if (!count) return doc
+  const previous = doc.clips
+    .filter(
+      (c) =>
+        c.track === 'subtitle' &&
+        c.shot === source.shot &&
+        c.start >= source.start &&
+        end(c) <= end(source),
+    )
+    .sort((a, b) => a.start - b.start)
+  const replaced = new Set(previous)
+  const clips = doc.clips.filter((c) => !replaced.has(c))
+  const total = parts.reduce((n, s) => n + s.length, 0)
+  let consumed = 0,
+    cursor = 0
+  for (let i = 0; i < count; i++) {
+    const copy = i === count - 1 ? parts.slice(i).join(' ') : parts[i]
+    consumed += copy.length
+    const finish = clamp(
+      Math.round((source.duration * consumed) / total),
+      cursor + 1,
+      source.duration - (count - i - 1),
+    )
+    const prior = previous[i]
+    clips.push({
+      ...prior,
+      id: prior?.id ?? uid(),
+      track: 'subtitle',
+      shot: source.shot,
+      text: copy,
+      start: source.start + cursor,
+      duration: finish - cursor,
+    })
+    cursor = finish
+  }
+  return { ...doc, clips }
+}
+
+export function toSrt(p: VideoProject) {
+  const pad = (n: number, length = 2) => String(n).padStart(length, '0')
+  const timestamp = (frame: number) => {
+    const ms = Math.round((frame * 1000) / p.fps)
+    return (
+      pad(Math.floor(ms / 3600000)) +
+      ':' +
+      pad(Math.floor(ms / 60000) % 60) +
+      ':' +
+      pad(Math.floor(ms / 1000) % 60) +
+      ',' +
+      pad(ms % 1000, 3)
+    )
+  }
+  return p.clips
+    .filter((c) => c.track === 'subtitle' && (c.text?.trim() || c.translation?.trim()))
+    .sort((a, b) => a.start - b.start)
+    .map((c, i) =>
+      [
+        i + 1,
+        timestamp(c.start) + ' --> ' + timestamp(end(c)),
+        c.text?.trim(),
+        c.translation?.trim(),
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    )
+    .join('\n\n')
 }
 
 export function captions(p: VideoProject, srt: string): VideoProject {

@@ -2,7 +2,7 @@ import './editor.css'
 import './workbench.css'
 import { DragDropProvider } from '@dnd-kit/react'
 import { pressSensors } from '@renderer/components/tab-sensors'
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Message01Icon,
@@ -17,14 +17,16 @@ import { Skeleton } from '@renderer/components/ui/skeleton'
 import { Empty, EmptyTitle } from '@renderer/components/ui/empty'
 import { toast } from '@renderer/components/ui/toast'
 import { isMod } from '@renderer/lib/platform'
+import { useUiScale } from '@renderer/lib/ui-scale'
+import { setViewerState, useViewerState } from '@renderer/stores/artifact-viewer'
 import { isEditable } from '../keys'
 import { Tool } from './controls'
 import { StageBar, VideoToolbar, Workbench, type Library, type View } from './workbench'
 import { StoryFields } from './story-fields'
-import { createTimelineView } from './state/transport'
 import { toggleMarker, useClipSet } from './state/clip-selection'
 import type { DocumentHistory, Snapshot } from './state/project-history'
 import { useVideoSelection } from './state/use-video-selection'
+import { useVideoCatalog } from './state/use-video-catalog'
 import { useProject } from './use-project'
 import { useSources } from './use-sources'
 import { WorkspaceContext, type Workspace } from './context'
@@ -37,12 +39,14 @@ import {
   split,
 } from '@shared/video/operations'
 import { editClip } from '@shared/video/edit'
-import { captions } from '@shared/video/captions'
-import { Timeline } from './timeline'
+import { hostAt } from '@renderer/lib/host'
+import { captions, transcriptCues } from '@shared/video/captions'
 import { Inspector, type InspectorTab } from './inspector'
 import { ShotList } from './shot-list'
 import { ShotGallery } from './shot-gallery'
 import { Preview } from './player'
+import { VisualPanel } from './visual-panel'
+import { TextPanel } from './text-panel'
 import { AudioPanel } from './audio-panel'
 import { TransitionPanel } from './transition-panel'
 import { TemplatePanel } from './template-panel'
@@ -56,6 +60,7 @@ interface Props {
   id: string
   title: string
   version: number
+  sums: ReadonlyMap<string, string> | null
   agentVersion?: number
   editing: boolean
   editable: boolean
@@ -91,6 +96,8 @@ export default function VideoEditor(props: Props) {
 function Studio({
   id,
   title,
+  sums,
+  version: shownVersion,
   editing,
   editable,
   panel,
@@ -109,33 +116,53 @@ function Studio({
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
   const { doc, status, version } = state
   const draft = status === 'saved' || status === 'saving' ? null : status
-  const { local, sources, posters, stills, peaks, remember, ready, failed, retry } = useSources(
-    id,
-    version,
-    doc,
-  )
+  // The file list arrives before video.json on an agent edit. Keep displaying the
+  // current version's media until the matching timeline has loaded.
+  const [previousSums, rememberSums] = useState(version < shownVersion ? null : sums)
+  const mediaSums = version < shownVersion ? previousSums : sums
+  if (previousSums !== mediaSums) rememberSums(mediaSums)
+  const { local, sources, posters, stills, peaks, remember, ready, failed, retry, previewMedia } =
+    useSources(id, version, doc, mediaSums)
   const srt = useRef<HTMLInputElement>(null)
-  const [timelineView] = useState(createTimelineView)
   const [showInspector, inspect] = useState(true)
+  const [comparing, compare] = useState<string>()
   const [section, setSection] = useState<{ clip: string; tab: InspectorTab }>()
-  const [library, setLibrary] = useState<Library | null>(null)
-  const [templateId, chooseTemplate] = useState('')
   const exitPreview = useRef<(() => void) | null>(null)
-  const media = library !== null
-  const showMedia = useCallback((open: boolean) => setLibrary(open ? 'media' : null), [])
   const [script, writeScript] = useState(false)
   const [importing, busy] = useState(false)
   const [drag, dragging] = useState<VideoProject | null>(null)
   const [requests, generate] = useState<RequestMedia[]>([])
   const queue = useRef(Promise.resolve())
   const [room, resize] = useState<'compact' | 'single' | 'wide'>('wide')
+  const scale = useUiScale()
   const compact = room === 'compact'
   const root = useRef<HTMLDivElement>(null)
 
   const project = drag ?? doc
   const inStudio = editing && editable
+  const resources = useVideoCatalog(window.kettu.video, inStudio)
+  const focusEditor = useViewerState(
+    id,
+    (s) => s.focusVideo?.panel === panel && s.focusVideo.target === 'editor',
+  )
+  useEffect(() => {
+    if (!inStudio && !focusEditor) return
+    if (focusEditor) setViewerState(id, { focusVideo: undefined })
+    const active = document.activeElement
+    if (
+      focusEditor ||
+      active === document.body ||
+      active?.closest('.kv-modes, [data-kettu-slot="tab"]')
+    ) {
+      root.current?.focus({ preventScroll: true })
+    }
+  }, [id, inStudio, focusEditor])
   const {
     play,
+    timelineView,
+    library,
+    setLibrary,
+    showMedia,
     view,
     setView,
     picked,
@@ -147,6 +174,7 @@ function Studio({
     clearTemplate,
   } = useVideoSelection({
     id,
+    catalog: resources.catalog,
     title,
     panel,
     session,
@@ -160,8 +188,13 @@ function Studio({
     compact,
     wide: room === 'wide',
     inspect,
-    showMedia,
   })
+  const media = library !== null
+  const [templateId, chooseTemplate] = useState(() =>
+    library === 'templates'
+      ? timelineView.getState().template?.draft.operation.template.id
+      : undefined,
+  )
   const absent =
     ready && local
       ? doc.assets.find(
@@ -175,7 +208,7 @@ function Studio({
   useEffect(() => {
     let previous: boolean | undefined
     const observer = new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width
+      const width = entry.contentRect.width / scale
       const narrow = width < 700
       resize(narrow ? 'compact' : width < 850 ? 'single' : 'wide')
       if (narrow !== previous) inspect(!narrow)
@@ -183,7 +216,7 @@ function Studio({
     })
     if (root.current) observer.observe(root.current)
     return () => observer.disconnect()
-  }, [])
+  }, [scale])
   function warn(message: string) {
     toast(message, undefined, { tone: 'warning' })
   }
@@ -206,7 +239,7 @@ function Studio({
     setLibrary(library === next ? null : next)
     if (compact) inspect(false)
   }
-  const clips = useClipSet(project, picked, selectOne, apply)
+  const clips = useClipSet(timelineView, project, picked, selectOne, apply)
   const select: Workspace['select'] = (clip, keep) => {
     clips.clear()
     selectOne(clip, keep)
@@ -337,7 +370,11 @@ function Studio({
     e.stopPropagation()
   }
   const context: Workspace = {
+    ...resources,
+    rememberSources: remember,
     id,
+    version,
+    timelineView,
     doc: project,
     play,
     sources,
@@ -352,6 +389,12 @@ function Studio({
     reference,
     referenceTemplate,
     clearTemplate,
+    compare,
+    inspectVisual: (clip, tab) => {
+      if (room !== 'wide') showMedia(false)
+      setSection({ clip, tab })
+      inspect(true)
+    },
     inspectTransition: (clip) => {
       setSection({ clip, tab: 'motion' })
       if (view === 'timeline' && !compact) inspect(true)
@@ -360,6 +403,22 @@ function Studio({
       if (picked)
         apply(editClip(doc, picked, fields), undefined, group ? picked.id + ':' + group : undefined)
     },
+    transcribe: local
+      ? async (clip) => {
+          if (!(await history.save()) || history.read()?.doc !== doc) {
+            warn(t('changed'))
+            return
+          }
+          const { transcript } = await hostAt(null, 'artifacts.transcribeVideo', {
+            id,
+            clip: clip.id,
+            version: history.read()!.version,
+          })
+          const result = transcriptCues(doc, clip, transcript)
+          const cue = result.clips.find((c) => c.track === 'subtitle' && !doc.clips.includes(c))
+          if (apply(result, cue?.id) && cue) play.seek(result, cue.start)
+        }
+      : undefined,
     normalize: local
       ? async (clip) => {
           if (!(await history.save()) || history.read()?.doc !== doc) {
@@ -534,38 +593,42 @@ function Studio({
           )}
           <Workbench
             timeline={
-              timeline && (
-                <Timeline
-                  committed={doc}
-                  historyControls={historyControls}
-                  settings={timelineView}
-                  openInspector={(clip, tab) => {
-                    select(clip, true)
-                    if (room !== 'wide') showMedia(false)
-                    inspect(true)
-                    setSection({ clip: clip.id, tab })
-                    const group = tab === 'content' ? '.kv-keyframes' : '.kv-transition-fields'
-                    requestAnimationFrame(() => {
-                      root.current?.querySelector(group)?.scrollIntoView({ block: 'nearest' })
-                    })
-                  }}
-                  drag={dragging}
-                  script={() => writeScript(true)}
-                />
-              )
+              timeline && {
+                committed: doc,
+                historyControls,
+                openInspector: (clip, tab) => {
+                  select(clip, true)
+                  if (room !== 'wide') showMedia(false)
+                  inspect(true)
+                  setSection({ clip: clip.id, tab })
+                  const group = tab === 'content' ? '.kv-keyframes' : '.kv-transition-fields'
+                  requestAnimationFrame(() => {
+                    root.current?.querySelector(group)?.scrollIntoView({ block: 'nearest' })
+                  })
+                },
+                drag: dragging,
+                script: () => writeScript(true),
+              }
             }
           >
             {inStudio && library === 'templates' && (
               <TemplatePanel
                 ref={exitPreview}
-                choice={templateId || picked?.template?.id || ''}
+                choice={templateId || picked?.template?.resource?.id || picked?.template?.id || ''}
                 choose={chooseTemplate}
                 draggable={timeline}
                 close={() => showMedia(false)}
                 done={() => {
                   if (room !== 'wide' || storyboard) showMedia(false)
+                  root.current?.focus({ preventScroll: true })
                 }}
               />
+            )}
+            {inStudio && (library === 'effects' || library === 'filters') && (
+              <VisualPanel key={library} kind={library} close={() => showMedia(false)} />
+            )}
+            {inStudio && library === 'text' && (
+              <TextPanel close={() => showMedia(false)} importSrt={() => srt.current?.click()} />
             )}
             {inStudio && library === 'audio' && (
               <AudioPanel timeline={timeline} close={() => showMedia(false)} />
@@ -587,15 +650,26 @@ function Studio({
             )}
             <div className="kv-viewer">
               <Preview
-                project={project}
+                project={
+                  comparing && comparing === picked?.id
+                    ? {
+                        ...project,
+                        clips: project.clips.map((c) =>
+                          c.id === comparing ? { ...c, grade: undefined, effects: undefined } : c,
+                        ),
+                      }
+                    : project
+                }
                 ready={ready}
                 editing={inStudio}
                 drag={timeline ? dragging : undefined}
                 editable={editable}
                 script={() => writeScript(true)}
                 edit={onEdit}
-                header={
+                previewMedia={previewMedia}
+                header={(tools) => (
                   <StageBar
+                    tools={tools}
                     editing={inStudio}
                     library={library}
                     toggle={toggleLibrary}
@@ -609,16 +683,12 @@ function Studio({
                         : undefined
                     }
                   />
-                }
+                )}
               />
               {storyboard && <StoryFields />}
             </div>
             {storyboard && !media && (
-              <ShotList
-                historyControls={historyControls}
-
-                newScript={() => writeScript(true)}
-              />
+              <ShotList historyControls={historyControls} newScript={() => writeScript(true)} />
             )}
             {showProps && (
               <div className="kv-side">

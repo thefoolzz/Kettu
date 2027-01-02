@@ -123,15 +123,22 @@ export class VideoLibrary {
   async importFile(id: string, source: string, receipt?: string) {
     return this.store(id, source, receipt)
   }
+  async importAudio(id: string, source: string, digest: string, title: string) {
+    return this.store(id, source, undefined, digest, title)
+  }
   private async store(
     id: string,
     source: string,
     receipt?: string,
     expectedHash?: string,
+    title?: string,
   ): Promise<ResolvedMedia> {
     if (!ARTIFACT_ID.test(id)) throw new Error('Invalid video id')
-    const name = basename(source).slice(-256)
+    const name = title
+      ? title + '.' + basename(source).split('.').at(-1)
+      : basename(source).slice(-256)
     const type = await videoFileType(source, name)
+    if (title && type.kind !== 'audio') throw new Error('Invalid audio resource')
     await mkdir(this.root, { recursive: true, mode: 0o700 })
     const temp = join(this.root, randomUUID() + '.part')
     const file = await open(source, 'r')

@@ -1,10 +1,9 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { useDragDropMonitor, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/react'
 import { clipLocked, videoLength, type VideoTrack } from '@shared/video'
-import { isTransition } from '@shared/video/transition-catalog'
+import { catalogTemplate, catalogSound, sameResource, isResourceRef } from '@shared/video/catalog'
 import { transitionWindow } from '@shared/video/transitions'
 import { mainClips } from '@shared/video/timing'
-import { findSound } from '@shared/video/audio-catalog'
 import { useAudio } from './use-audio'
 import { useCut } from './use-cut'
 import { findTemplate } from '@shared/video/template-catalog'
@@ -15,31 +14,28 @@ import { clamp, insertionPoint } from '@shared/video/operations'
 
 /** The same hit test places the guide and commits the drop, even on a scrolled timeline. */
 export function useTimelineDrop(scroll: RefObject<HTMLDivElement | null>, scale: number) {
-  const { doc, placeAsset, sources } = useWorkspace()
+  const { doc, placeAsset, sources, catalog } = useWorkspace()
   const { commit } = useTemplateAction()
   const cut = useCut()
   const audio = useAudio()
   const guide = useRef<HTMLDivElement>(null)
   const [dropTracks, setDropTracks] = useState<VideoTrack[]>([])
   const draggingMedia = dropTracks.length > 0
-  useLayoutEffect(() => {
-    const viewport = scroll.current
-    if (!viewport || !dropTracks.length) return
-    const lane = viewport.querySelector<HTMLElement>(`.kv-row[data-track="${dropTracks[0]}"]`)
-    if (!lane) return
-    const top = lane.offsetTop
-    const bottom = top + lane.offsetHeight
-    if (bottom > viewport.scrollTop + viewport.clientHeight || top < viewport.scrollTop + 24)
-      viewport.scrollTo({ top: Math.max(0, top - (viewport.clientHeight - lane.offsetHeight) / 2) })
-  }, [dropTracks, scroll])
+  function soundFor(ref: unknown) {
+    return isResourceRef(ref) ? catalogSound(catalog, ref.id, ref.version) : undefined
+  }
   function locate(event: DragMoveEvent | DragEndEvent, point: { x: number; y: number }) {
     if (!scroll.current) return
     const id = event.operation.source?.data.assetId
     const asset = doc.assets.find((entry) => entry.id === id)
-    const template = findTemplate(event.operation.source?.data.template?.id)
-    const transition = event.operation.source?.data.transition
-    const sound = findSound(event.operation.source?.data.sound)
-    if (!sound && !template && !isTransition(transition) && (!asset || !sources[asset.id])) return
+    const data = event.operation.source?.data
+    const template = catalogTemplate(catalog, data?.template?.id, data?.template?.version)
+    const ref = data?.transition
+    const transition = isResourceRef(ref)
+      ? cut.items.find((item) => sameResource(item, ref))
+      : undefined
+    const sound = soundFor(data?.sound)
+    if (!sound && !template && !transition && (!asset || !sources[asset.id])) return
     const lane = document
       .elementsFromPoint(point.x, point.y)
       .find(
@@ -61,7 +57,7 @@ export function useTimelineDrop(scroll: RefObject<HTMLDivElement | null>, scale:
     if (
       (template && track !== 'main') ||
       (sound
-        ? sound.track !== track
+        ? sound.kind !== track
         : (asset?.kind === 'audio') !==
           (track === 'voice' || track === 'music' || track === 'sfx')) ||
       doc.locked.includes(track)
@@ -70,7 +66,7 @@ export function useTimelineDrop(scroll: RefObject<HTMLDivElement | null>, scale:
     const rect = lane.getBoundingClientRect()
     const x = ((point.x - rect.left) * lane.offsetWidth) / rect.width
     const at = clamp(Math.round(x / scale), 0, videoLength(doc))
-    if (isTransition(transition)) {
+    if (transition) {
       if (track !== 'main') return
       const main = mainClips(doc)
       const candidates = main.filter(
@@ -95,9 +91,9 @@ export function useTimelineDrop(scroll: RefObject<HTMLDivElement | null>, scale:
   useDragDropMonitor({
     onDragStart(event) {
       const data = event.operation.source?.data
-      const sound = findSound(data?.sound)
+      const sound = soundFor(data?.sound)
       if (sound) {
-        setDropTracks([sound.track])
+        setDropTracks([sound.kind])
         return
       }
       const asset = doc.assets.find((a) => a.id === data?.assetId)
@@ -122,13 +118,14 @@ export function useTimelineDrop(scroll: RefObject<HTMLDivElement | null>, scale:
       if (event.canceled) return
       const target = locate(event, event.operation.position.current)
       if (target?.transition) {
-        cut.set({ transition: target.transition }, target.clip)
+        cut.set(target.transition, target.clip)
       } else if (target?.sound) {
-        audio.insert(target.sound.id, target.frame)
+        void audio.insert(target.sound, target.frame)
       } else if (target?.template) {
         const { template, slot } = event.operation.source!.data
         if (!templateInput(template) || template.id !== target.template.id) return
-        const index = Number.isInteger(slot) && target.template.slots[slot] ? slot : 0
+        const index =
+          Number.isInteger(slot) && findTemplate(target.template.params.id)?.slots[slot] ? slot : 0
         commit({ op: 'template', frame: target.frame, template }, undefined, index)
       } else if (target?.asset) placeAsset(target.asset, target.track, target.frame)
     },

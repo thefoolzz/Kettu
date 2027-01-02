@@ -2868,7 +2868,7 @@ export class AgentHost {
       runningTurn: (sessionId) => this.sessions.runningTurn(sessionId),
       inputPictures: (sessionId, indices) => this.sessions.inputPictures(sessionId, indices),
       generatedPicture: (sessionId, index) => this.sessions.generatedPicture(sessionId, index),
-      videoFrames: options.isDesktopApp ? this.videoFrames.render : undefined,
+      ...(options.isDesktopApp && this.videoFrames.tools),
       creatingVideo: (sessionId, title) => {
         const ports = this.sessions.audience(sessionId)
         const account = this.artifacts.account()
@@ -12922,6 +12922,7 @@ export class AgentHost {
       ...unsavedHandlers(artifacts, this.artifactTypes),
       ...videoMedia({
         store: artifacts,
+        env: this.env,
         providers: this.providerLibrary,
         root: this.options.userDataPath,
         image: () => this.agentProviders?.platformModels.image() ?? null,

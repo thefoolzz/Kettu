@@ -1,4 +1,6 @@
 import { isOutOfReach } from '@renderer/lib/covered'
+import { type PaneSelection, useArtifactsStore } from '@renderer/stores/artifacts'
+import { artifactShown, useViewStore } from '@renderer/stores/view'
 
 // The composers on the page that take what is picked in an artifact beside them. A session's side
 // panel may show an artifact while its composer does not: the panel covers it, or the session is
@@ -22,4 +24,28 @@ export function composerInSight(sessionId: string): boolean {
     const at = element()
     return !!at?.isConnected && !isOutOfReach(at)
   })
+}
+
+/** An explicit video request can fold its tab away to make room for the composer. */
+export function keepsVideoQuote(picked: PaneSelection, view = useViewStore.getState()): boolean {
+  const panel = picked.sessionId
+  return (
+    !picked.pictures &&
+    !!picked.video?.inChat &&
+    !view.sidePane[panel] &&
+    view.sideLast[panel] === 'artifact' &&
+    view.sideDoc[panel] === 'artifact:' + picked.artifactId
+  )
+}
+
+export function usePaneSelection(panel: string) {
+  const picked = useArtifactsStore((s) =>
+    s.paneSelection?.sessionId === panel ? s.paneSelection : null,
+  )
+  const available = useViewStore((s) => {
+    if (!picked) return false
+    const { artifactId } = picked
+    return artifactId === null || artifactShown(s, panel, artifactId) || keepsVideoQuote(picked, s)
+  })
+  return available ? picked : null
 }

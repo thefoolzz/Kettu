@@ -6,13 +6,16 @@ import { fileURLToPath } from 'node:url'
 import { migrateWallet, restore, snapshot } from './reconcile'
 import { Database, int, str } from './database'
 import { worksEndpoint } from './sharing/api'
-import { configuredStore, trustedOrigin } from './sharing/storage'
+import { cloudStorage, configuredStore, trustedOrigin } from './sharing/storage'
 import { readerServer } from './sharing/reader'
 import { Works } from './sharing/works'
 import { operationsServer } from './server'
+import { VideoAssets } from './video-assets'
+import { migrateVideoFiles, videoStore } from './video-files'
 
 process.umask(0o077)
 const data = resolve(process.env.KETTU_OPS_DATA || join(homedir(), '.kettu-operations'))
+const legacyVideo = join(data, 'video-assets')
 await mkdir(data, { recursive: true, mode: 0o700 })
 const env = process.env
 const passwordFile = env.KETTU_OPS_PASSWORD_FILE || join(data, 'pgpassword')
@@ -30,10 +33,28 @@ if (command === 'backup' || command === 'restore' || command === 'migrate-wallet
       command === 'migrate-wallet'
         ? await migrateWallet(db)
         : command === 'backup'
-          ? await snapshot(db, join(data, 'backups'), await configuredStore(env))
-          : await restore(db, str(process.argv[3], 4096), await configuredStore(env))
+          ? await snapshot(
+              db,
+              join(data, 'backups'),
+              await configuredStore(env),
+              await videoStore(env),
+              cloudStorage({ directory: legacyVideo }),
+            )
+          : await restore(
+              db,
+              str(process.argv[3], 4096),
+              await configuredStore(env),
+              await videoStore(env),
+            )
     console.log(JSON.stringify(result, null, 2))
     process.exitCode = result.report.differences ? 1 : 0
+  } finally {
+    await db.close()
+  }
+} else if (command === 'import-video-assets') {
+  try {
+    const assets = new VideoAssets(db, await videoStorage())
+    console.log(JSON.stringify(await assets.importBundled()))
   } finally {
     await db.close()
   }
@@ -60,7 +81,17 @@ async function platformOptions() {
     if (error.code !== 'ENOENT' || env.KETTU_OPS_PROVIDER_KEY_FILE) throw error
     return undefined
   })
-  return { providerKey }
+  return { providerKey, video: await videoStorage() }
+}
+
+async function videoStorage() {
+  const store = await videoStore(env)
+  const audio = fileURLToPath(new URL('./video-audio/', import.meta.url))
+  if (!store) {
+    const count = await migrateVideoFiles(db, legacyVideo, audio)
+    if (count) console.log('Migrated video files to PostgreSQL: ' + count)
+  }
+  return { store, audio }
 }
 
 async function start() {

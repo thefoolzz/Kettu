@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { cp } from 'node:fs/promises'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -12,7 +13,14 @@ export default defineConfig(({ mode }) => {
     // The Operations container mounts the bundle and Bun without node_modules.
     ssr: { noExternal: true },
     plugins: server
-      ? []
+      ? [
+          {
+            name: 'operations-video-audio',
+            async writeBundle() {
+              await cp('resources/video-audio', 'out/operations/video-audio', { recursive: true })
+            },
+          },
+        ]
       : [
           react(),
           tailwindcss(),

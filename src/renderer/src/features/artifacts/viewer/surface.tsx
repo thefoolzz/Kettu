@@ -150,6 +150,7 @@ export function ViewerSurface({
           key={id + (source.atHead ? '' : ':' + shown.version)}
           id={id}
           version={shown.version}
+          sums={shown.sums}
           atHead={source.atHead}
           agentVersion={artifact.versions?.[0]?.author ? artifact.versions[0].version : undefined}
           editable={modes.includes('edit')}

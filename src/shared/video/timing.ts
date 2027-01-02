@@ -1,4 +1,4 @@
-import { type VideoClip, type VideoProject } from '../video'
+import type { VideoClip, VideoProject } from '../video'
 import { findSound, soundFrames } from './audio-catalog'
 
 export function sourceLength(doc: VideoProject, c: VideoClip) {
@@ -70,8 +70,48 @@ export function availableDuration(c: VideoClip, frames: number) {
   return Math.floor(((frames - (c.trim ?? 0)) * c.duration) / sourceFrames(c))
 }
 
+function filmBounds(doc: VideoProject) {
+  const bounds = new Map<string, { start: number; end: number }>()
+  for (const clip of doc.clips) {
+    const instance = clip.template?.instance
+    if (clip.track !== 'main' || !instance) continue
+    const span = bounds.get(instance)
+    if (!span) bounds.set(instance, { start: clip.start, end: end(clip) })
+    else {
+      span.start = Math.min(clip.start, span.start)
+      span.end = Math.max(end(clip), span.end)
+    }
+  }
+  return bounds
+}
+
+/** Keep a film's music within its own shots until it is moved, trimmed or split by hand. */
+function retimeFilmMusic(before: VideoProject, after: VideoProject) {
+  if (!before.clips.some((c) => c.track === 'music' && c.template?.instance)) return after
+  const previous = filmBounds(before)
+  const next = filmBounds(after)
+  const clips: VideoClip[] = []
+  for (const c of after.clips) {
+    const instance = c.track === 'music' && c.loop && !c.shot && c.template?.instance
+    const old = instance && previous.get(instance)
+    if (!instance || !old || old.start !== c.start || old.end !== end(c)) {
+      clips.push(c)
+      continue
+    }
+    const span = next.get(instance)
+    if (span)
+      clips.push(
+        span.start === old.start && span.end === old.end
+          ? c
+          : { ...c, start: span.start, duration: span.end - span.start },
+      )
+  }
+  return { ...after, clips }
+}
+
 /** An unlinked bed that exactly spans the cut follows its end, up to the available source. */
 export function fitSoundtrack(before: VideoProject, after: VideoProject): VideoProject {
+  after = retimeFilmMusic(before, after)
   const oldEnd = mainEnd(before)
   const through = mainEnd(after)
   if (!oldEnd || !through || through === oldEnd) return after
@@ -186,7 +226,7 @@ export function retimeBoundaries(
       edits.set(item.id, { ...layer, start: layer.start + start - c.start })
     }
   }
-  return { ...doc, clips: doc.clips.map((c) => edits.get(c.id) ?? c) }
+  return retimeFilmMusic(doc, { ...doc, clips: doc.clips.map((c) => edits.get(c.id) ?? c) })
 }
 
 /** A ripple cut changes one main piece, refits its shot and shifts all later shots together. */

@@ -9,27 +9,33 @@ import {
   type Ref,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Player } from '@remotion/player'
 import { useStore } from 'zustand'
 import {
   ArrowLeft01Icon,
   Cancel01Icon,
+  LockIcon,
   PauseIcon,
   PlayIcon,
   Settings02Icon,
+  SquareUnlock02Icon,
   VideoReplayIcon,
   VolumeHighIcon,
   VolumeOffIcon,
 } from '@hugeicons/core-free-icons'
-import { clipLocked, videoLength, videoSize, videoTime } from '@shared/video'
-import { end } from '@shared/video/operations'
-import { scenePosterFrame } from '@shared/video/scenes'
+import { clipLocked, videoSize, videoTime } from '@shared/video'
+import { availableDuration } from '@shared/video/timing'
+import type { TemplateLocale } from '@shared/video/template-catalog'
+import { SOUNDS } from '@shared/video/audio-catalog'
 import {
-  templateName,
-  type TemplateLocale,
-  type VideoTemplate,
-} from '@shared/video/template-catalog'
-import type { SlotInput, TemplateOperation } from '@shared/video/template-input'
+  bundledSound,
+  catalogSound,
+  resourceName,
+  type templateLayout,
+} from '@shared/video/catalog'
+import { videoLabels } from '@shared/video/resource-labels'
+import { Switch } from '@renderer/components/ui/switch'
+import { usePlaybackSources, useSoundSources } from './use-sources'
+import type { FilmSettings, SlotInput, TemplateOperation } from '@shared/video/template-input'
 import type { TemplatePart } from '@shared/video/templates'
 import { GlideList } from '@renderer/components/glide-list'
 import { MediaRange } from '@renderer/components/media-range'
@@ -37,7 +43,8 @@ import { Textarea } from '@renderer/components/ui/textarea'
 import { isEditable } from '../keys'
 import { useWorkspace } from './context'
 import { Choice, Field, NumberField, Tool } from './controls'
-import { VideoComposition } from './composition'
+import { PreviewPlayer } from './preview-player'
+import { usePreviewRate } from './use-preview-timing'
 import { SceneArtwork } from './scene-artwork'
 import { SceneParameters } from './scene-controls'
 import { transport, useFrame, type Transport } from './state/transport'
@@ -87,13 +94,138 @@ function PreviewControls({ play, preview }: { play: Transport; preview: Template
   )
 }
 
+const musicIds = SOUNDS.filter((s) => s.track === 'music').map((s) => s.id)
+
+function DurationField({
+  label,
+  value,
+  min,
+  max,
+  fixed,
+  disabled,
+  change,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  fixed?: boolean
+  disabled: boolean
+  change: (seconds?: number) => void
+}) {
+  const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
+  return (
+    <div className="kv-heading">
+      <div className="min-w-0 flex-1">
+        <NumberField {...{ label, value, min, max, disabled, change }} step={0.1} />
+      </div>
+      {fixed !== undefined && (
+        <Tool
+          icon={fixed ? LockIcon : SquareUnlock02Icon}
+          label={t(fixed ? 'filmUnlockTime' : 'filmLockTime')}
+          disabled={disabled}
+          active={fixed}
+          action={() => change(fixed ? undefined : value)}
+        />
+      )}
+    </div>
+  )
+}
+
+function FilmFields({
+  preview,
+  settings,
+  configure,
+  mode,
+}: {
+  preview: TemplatePreview
+  settings: FilmSettings
+  configure: (changes: FilmSettings) => void
+  mode: Mode
+}) {
+  const { t, i18n } = useTranslation('artifacts', { keyPrefix: 'video' })
+  const labels = videoLabels(i18n.language)
+  const { catalog } = useWorkspace()
+  const names = new Map(
+    musicIds.flatMap((id) => {
+      const item = catalogSound(catalog, id)
+      return item && bundledSound(item) ? [[id, resourceName(item, i18n.language)] as const] : []
+    }),
+  )
+  const { project, parts } = preview
+  const id = parts[0]?.main?.template?.instance
+  const beds = id
+    ? project.clips.filter((c) => c.template?.instance === id && c.track === 'music')
+    : []
+  const current = musicIds.find((s) => s === beds[0]?.sound)
+  const title = current
+    ? (names.get(current) ?? labels.sounds[current])
+    : project.assets.find((asset) => asset.id === beds[0]?.asset)?.name
+  const duration = parts.reduce((sum, part) => sum + (part.end - part.start), 0)
+  const seconds = Number((duration / project.fps).toFixed(3))
+  return (
+    <details className="kv-film-options">
+      <summary className="focus-ring">
+        {t('filmSetup')} · {seconds}s{title && ' · ' + title}
+      </summary>
+      <DurationField
+        label={t('filmDuration')}
+        min={parts.length / project.fps}
+        max={600}
+        fixed={settings.totalSeconds !== undefined}
+        value={seconds}
+        disabled={project.locked.includes('main')}
+        change={(totalSeconds) => configure({ totalSeconds })}
+      />
+      <Field label={t('filmMusic')}>
+        <Choice
+          label={t('filmMusic')}
+          items={['none', ...names.keys()] as const}
+          value={current ?? (title ? 'attached' : 'none')}
+          disabled={!id || beds.length > 1 || project.locked.includes('music')}
+          display={(song) => {
+            if (song === 'attached') return title ?? t('filmMusicOff')
+            return song === 'none' ? t('filmMusicOff') : (names.get(song) ?? labels.sounds[song])
+          }}
+          onChange={(song) => {
+            if (song !== 'attached') configure({ music: song === 'none' ? null : song })
+          }}
+        />
+      </Field>
+      {beds.length > 1 && <small className="text-secondary">{t('filmNoScore')}</small>}
+      <Field label={t(mode === 'customize' ? 'audioAuto' : 'filmCues')}>
+        <Switch
+          aria-label={t('filmCues')}
+          size="sm"
+          checked={!!settings.soundCuts}
+          disabled={project.locked.includes('sfx')}
+          onCheckedChange={(soundCuts) => configure({ soundCuts })}
+        />
+      </Field>
+      <Field label={t('filmCaptions')}>
+        <Switch
+          aria-label={t('filmCaptions')}
+          size="sm"
+          checked={!!settings.captions}
+          disabled={project.locked.includes('subtitle')}
+          onCheckedChange={(captions) => configure({ captions })}
+        />
+      </Field>
+    </details>
+  )
+}
+
 function SlotFields({
   part: { scene, main },
   mode,
+  fixed,
   update,
+  children,
 }: {
+  children?: React.ReactNode
   part: TemplatePart
   mode: Mode
+  fixed?: boolean
   update: (changes: SlotInput) => void
 }) {
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
@@ -103,35 +235,40 @@ function SlotFields({
   const visualLocked = clipLocked(doc, scene)
   const shotLocked = !!shot && clipLocked(doc, shot)
   const source = media.find((a) => a.id === shot?.asset)
-  const available = source?.frames ? source.frames - (shot?.trim ?? 0) : 600 * doc.fps
+  const original = mode === 'customize' && doc.clips.find((c) => c.id === shot?.id)
+  const mediaIds = media.map((a) => a.id)
+  if (!original || !original.asset) mediaIds.unshift('')
+  const available = source?.frames && shot ? availableDuration(shot, source.frames) : 600 * doc.fps
   return (
     <div className="kv-properties">
+      {children}
       {shot && (
         <section>
-          <NumberField
+          <DurationField
             label={t('duration')}
             value={Number((shot.duration / doc.fps).toFixed(3))}
             min={1 / doc.fps}
             max={Math.min(600, available / doc.fps)}
-            step={0.1}
+            fixed={fixed}
             disabled={shotLocked}
-            change={(seconds) => update({ seconds: Math.round(seconds * doc.fps) / doc.fps })}
+            change={(seconds) =>
+              update({
+                seconds:
+                  seconds === undefined ? undefined : Math.round(seconds * doc.fps) / doc.fps,
+              })
+            }
           />
-          {mode === 'insert' && media.length > 0 && (
+          {media.length > 0 && (
             <Field label={t('templateFootage')}>
               <Choice
                 label={t('templateFootage')}
                 value={source?.id ?? ''}
-                items={['', ...media.map((a) => a.id)]}
+                items={mediaIds}
                 display={(id) => media.find((a) => a.id === id)?.name ?? t('templateNoMedia')}
-                disabled={shotLocked}
-                onChange={(id) => {
-                  const frames = media.find((a) => a.id === id)?.frames
-                  update({
-                    asset: id || undefined,
-                    ...(frames && frames < shot.duration ? { seconds: frames / doc.fps } : {}),
-                  })
-                }}
+                disabled={shotLocked || (!!shot.scene && doc.locked.includes('overlay'))}
+                onChange={(id) =>
+                  update({ asset: original && id === original.asset ? undefined : id || undefined })
+                }
               />
             </Field>
           )}
@@ -177,48 +314,52 @@ export function TemplateStage({
   preview,
   mode,
   initialSlot,
+  slots,
+  settings,
+  configure,
   update,
   close,
 }: {
   ref: Ref<() => void>
-  item: VideoTemplate
+  item: ReturnType<typeof templateLayout>
   locale: TemplateLocale
   preview: TemplatePreview
   mode: Mode
   initialSlot: number
+  slots?: SlotInput[]
+  settings: FilmSettings
+  configure: (changes: FilmSettings) => void
   update: (slot: number, changes?: SlotInput) => void
   close: () => void
 }) {
   useImperativeHandle(ref, () => close, [close])
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
-  const { sources } = useWorkspace()
+  const { id, sources: available } = useWorkspace()
   const { project, parts, start } = preview
   const { fps } = project
   const size = videoSize(project.ratio)
-  const props = useMemo(() => ({ project, sources }), [project, sources])
+  const initial = parts[initialSlot]
+  const [play] = useState(() => transport(initial?.poster ?? start, initial?.start))
+  const sources = usePlaybackSources(play, project, available)
+  const { sounds, failed } = useSoundSources(id, project, 0, sources)
+  const playback = useMemo(() => ({ ...sources, ...sounds }), [sources, sounds])
+  const { fps: previewFps } = usePreviewRate(id, fps)
   const [editing, edit] = useState(false)
-  const [play] = useState(() => {
-    const scene = parts[initialSlot]?.scene
-    return scene ? transport(scenePosterFrame(scene, fps), scene.start) : transport(start)
-  })
-  const { attach, frame } = play
   const index = useStore(play.store, ({ frame }) =>
-    parts.findIndex(({ scene }) => scene.start <= frame && frame < end(scene)),
+    parts.findIndex((part) => part.start <= frame && frame < part.end),
   )
   const part = parts[index]
   const shown = useRef(project)
   useLayoutEffect(() => {
     if (shown.current === project) return
     shown.current = project
-    const scene = parts[initialSlot]?.scene
-    const frame = scene ? scenePosterFrame(scene, fps) : start
-    play.showPoster(frame, scene?.start ?? start)
-  }, [play, project, parts, initialSlot, fps, start])
+    play.showPoster(initial?.poster ?? start, initial?.start ?? start)
+  }, [play, project, initial, start])
   const active = useRef<HTMLButtonElement>(null)
   const followShot = useEffectEvent(() => {
     if (!part || index === initialSlot) return
     const frame = play.frame()
-    if (part.scene.start <= frame && frame < end(part.scene)) update(index)
+    if (part.start <= frame && frame < part.end) update(index)
   })
   useEffect(() => {
     followShot()
@@ -263,11 +404,11 @@ export function TemplateStage({
       <section className="kv-stage kv-template-stage" aria-label={t('templatePreview')}>
         <header className="kv-stage-bar">
           <Tool icon={ArrowLeft01Icon} label={t('templateExit')} action={close} />
-          <b className="truncate">{templateName(item, locale)}</b>
+          <b className="truncate">{resourceName(item.resource, locale)}</b>
           <span className="text-secondary truncate">{t('templatePreview')}</span>
           <span className="flex-1" />
           <span className="kv-resolution">
-            {project.ratio} · {fps} fps
+            {project.ratio} · {previewFps} fps
           </span>
           {part && (
             <span className="kv-template-inspect">
@@ -290,26 +431,21 @@ export function TemplateStage({
               width: `min(100%, ${(size.width / size.height) * 100}cqh)`,
             }}
           >
-            <Player
-              ref={attach}
-              component={VideoComposition}
-              inputProps={props}
-              compositionWidth={size.width}
-              compositionHeight={size.height}
-              durationInFrames={videoLength(project)}
-              fps={fps}
-              numberOfSharedAudioTags={0}
-              inFrame={start}
-              outFrame={preview.end - 1}
-              initialFrame={Math.min(frame(), preview.end - 1)}
-              moveToBeginningWhenEnded={false}
-              style={{ width: '100%', height: '100%' }}
-              clickToPlay
-              doubleClickToFullscreen={false}
-              errorFallback={() => <div className="kv-info">{t('decode')}</div>}
+            <PreviewPlayer
+              play={play}
+              project={project}
+              sources={playback}
+              fps={previewFps}
+              start={start}
+              end={preview.end}
             />
           </div>
         </div>
+        {failed && (
+          <small className="text-warning" role="status">
+            {t('filmTrackFailed')}
+          </small>
+        )}
         <PreviewControls play={play} preview={preview} />
         {parts.length > 1 && (
           <GlideList
@@ -317,7 +453,7 @@ export function TemplateStage({
             className="kv-template-strip"
             aria-label={t('templateStory')}
           >
-            {parts.map(({ scene }, i) => (
+            {parts.map(({ scene, start, end, poster }, i) => (
               <button
                 type="button"
                 className="kv-template-shot focus-ring"
@@ -325,7 +461,7 @@ export function TemplateStage({
                 ref={i === index ? active : undefined}
                 aria-pressed={i === index}
                 title={scene.scene.title}
-                onClick={() => play.showPoster(scenePosterFrame(scene, fps), scene.start)}
+                onClick={() => play.showPoster(poster, start)}
               >
                 <div className="kv-media-visual" aria-hidden>
                   <SceneArtwork scene={scene.scene} />
@@ -335,7 +471,7 @@ export function TemplateStage({
                     {t(`templateRoles.${item.slots[i].role}`)}
                   </span>
                   <small className="tabular-nums">
-                    {Number((scene.duration / fps).toFixed(2))}s
+                    {Number(((end - start) / fps).toFixed(2))}s
                   </small>
                 </span>
               </button>
@@ -356,11 +492,21 @@ export function TemplateStage({
               </span>
             </div>
             <SlotFields
-              key={item.id + index}
+              key={item.resource.id}
               part={part}
               mode={mode}
+              fixed={item.kind === 'film' ? slots?.[index]?.seconds !== undefined : undefined}
               update={(changes) => update(index, changes)}
-            />
+            >
+              {item.kind === 'film' && (
+                <FilmFields
+                  preview={preview}
+                  mode={mode}
+                  settings={settings}
+                  configure={configure}
+                />
+              )}
+            </SlotFields>
           </div>
         </aside>
       )}

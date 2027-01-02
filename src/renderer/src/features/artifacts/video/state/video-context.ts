@@ -1,7 +1,14 @@
 import type { VideoClip } from '@shared/video'
 import { end, shots } from '@shared/video/operations'
 import { pairedTemplateClip, templateParts } from '@shared/video/templates'
+import { templateFrames } from '@shared/video/template-input'
 import { findTemplate } from '@shared/video/template-catalog'
+import {
+  catalogSound,
+  catalogTemplate,
+  templatePreset,
+  type VideoResource,
+} from '@shared/video/catalog'
 import { setPaneSelection, useArtifactsStore } from '@renderer/stores/artifacts'
 import type { Snapshot } from './project-history'
 import type { TemplateAction, VideoSelection } from '../reference'
@@ -45,6 +52,7 @@ export function clipSelection(
 
 export function templateSelection(
   id: string,
+  catalog: VideoResource[],
   panel: string,
   state: Snapshot,
   operation: TemplateAction,
@@ -52,12 +60,27 @@ export function templateSelection(
   focusedSlot?: number,
 ): VideoSelection | null {
   const { doc } = state
-  const base = { ...target(id, panel, state), operation, ratio: doc.ratio, browsing, pinned: false }
+  const resource =
+    operation.op === 'template'
+      ? catalogTemplate(catalog, operation.template.id, operation.template.version)
+      : undefined
+  const label =
+    operation.op === 'sound' ? catalogSound(catalog, operation.sound, operation.version) : resource
+  const base = {
+    ...target(id, panel, state),
+    operation,
+    ratio: doc.ratio,
+    browsing,
+    pinned: false,
+    ...(label && { resourceName: { name: label.name, nameZh: label.nameZh } }),
+  }
   const clip = 'clip' in operation && doc.clips.find((c) => c.id === operation.clip)
   if ('clip' in operation && operation.clip && !clip) return null
   if (operation.op !== 'template') return base
-  const item = findTemplate(operation.template.id)
-  if (!item || item.version !== operation.template.version) return null
+  if (!resource) return null
+  const input = templatePreset(resource, operation.template, operation.mode)
+  const item = findTemplate(input.id)
+  if (!item) return null
   if (operation.mode === 'fit') return doc.clips.some((c) => c.track === 'main') ? base : null
   if (
     'after' in operation &&
@@ -68,15 +91,21 @@ export function templateSelection(
   const parts = operation.mode === 'customize' && clip ? templateParts(doc, clip) : null
   if (operation.mode === 'customize' && (!parts || !clip || clip.template?.id !== item.id))
     return null
-  const slots = item.slots.map(({ kind, role, seconds }, index) => {
+  const frames = templateFrames(
+    item,
+    input,
+    doc.fps,
+    parts?.map(({ main, scene }) => main ?? scene),
+    doc.assets,
+  )
+  if (!frames) return null
+  const slots = item.slots.map(({ kind, role }, index) => {
     const part = parts?.[index]
-    const duration =
-      part?.main?.duration ?? part?.scene.duration ?? (clip ? clip.duration : undefined)
+    const duration = !parts && clip ? clip.duration : frames[index]
     return {
       kind,
       role,
-      seconds:
-        operation.template.slots?.[index]?.seconds ?? (duration ? duration / doc.fps : seconds),
+      seconds: duration / doc.fps,
       clip: part?.scene.id,
       main: part?.main?.id,
     }
@@ -96,7 +125,12 @@ export function offeredTemplate(id: string, panel: string | null) {
   return video && 'operation' in video ? video : null
 }
 
-export function offerVideo(title: string, video: VideoSelection) {
+export function offerVideo(
+  title: string,
+  frame: () => number,
+  video: VideoSelection,
+  inChat = false,
+) {
   setPaneSelection({
     sessionId: video.panel,
     artifactId: video.id,
@@ -110,6 +144,13 @@ export function offerVideo(title: string, video: VideoSelection) {
       text: '',
       missing: false,
     },
-    video,
+    video: {
+      ...video,
+      inChat,
+      // Sample at send time without subscribing the chat composer to playback ticks.
+      get playhead() {
+        return frame()
+      },
+    },
   })
 }

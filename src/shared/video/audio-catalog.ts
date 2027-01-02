@@ -93,13 +93,14 @@ export const SOUNDS = [
 ] as const
 export type Sound = (typeof SOUNDS)[number]
 export type SoundId = Sound['id']
+export type MusicId = Extract<Sound, { track: 'music' }>['id']
 const sounds = new Map<string, Sound>(SOUNDS.map((sound) => [sound.id, sound]))
 
 export function findSound(value: unknown) {
   return typeof value === 'string' ? sounds.get(value) : undefined
 }
 
-export function soundFrames(sound: Sound, fps: number) {
+export function soundFrames(sound: { seconds: number }, fps: number) {
   return Math.max(1, Math.round(sound.seconds * fps))
 }
 

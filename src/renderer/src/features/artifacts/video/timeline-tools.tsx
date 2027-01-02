@@ -100,12 +100,14 @@ export function TimelineTools({
   settings,
   shotCount,
   setZoom,
+  fit,
 }: {
   historyControls: ReactNode
   script: () => void
   settings: ReturnType<typeof createTimelineView>
   shotCount: number
   setZoom: (zoom: number) => void
+  fit: () => void
 }) {
   const { doc, selected: c, play, apply, change, clips } = useWorkspace()
   const original = c && originalAudio(doc, c)
@@ -273,7 +275,7 @@ export function TimelineTools({
         <button
           type="button"
           className="min-w-10 rounded-md text-small text-secondary tabular-nums focus-ring"
-          onClick={() => setZoom(1)}
+          onClick={fit}
           title={t('fitTimeline')}
           aria-label={t('fitTimeline')}
         >

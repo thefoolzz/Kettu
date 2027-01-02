@@ -5,7 +5,9 @@ import {
   Delete02Icon,
 } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
-import { CURVES, MAX_KEYFRAMES, TRANSITIONS, type VideoClip } from '@shared/video'
+import { videoLabels } from '@shared/video/resource-labels'
+import { CURVES, MAX_KEYFRAMES, type VideoClip } from '@shared/video'
+import { resourceName } from '@shared/video/catalog'
 import {
   canRecordPoint,
   curve,
@@ -24,6 +26,7 @@ import {
   TRANSITION_EASES,
   defaultDirection,
 } from '@shared/video/transition-catalog'
+import { BezierControl } from './bezier-control'
 import { Button } from '@renderer/components/ui/button'
 import { useCut } from './use-cut'
 import { Choice, Field, Tool, NumberField } from './controls'
@@ -120,13 +123,28 @@ export function Keyframes({ clip, frame }: { clip: VideoClip; frame: number }) {
             />
           </svg>
           <Choice
-            items={CURVES}
-            value={segment.ease ?? 'linear'}
+            items={[...CURVES, 'fxBezier'] as const}
+            value={Array.isArray(segment.ease) ? 'fxBezier' : (segment.ease ?? 'linear')}
             label={t('curve')}
             display={(e) => t(e)}
-            onChange={(ease) => change({ keyframes: putPoint(clip, { ...segment, ease }) })}
+            onChange={(ease) =>
+              change({
+                keyframes: putPoint(clip, {
+                  ...segment,
+                  ease: ease === 'fxBezier' ? [0.35, 0, 0.65, 1] : ease,
+                }),
+              })
+            }
           />
         </Field>
+      )}
+      {segment && (
+        <BezierControl
+          ease={segment.ease}
+          change={(ease) =>
+            change({ keyframes: putPoint(clip, { ...segment, ease }) }, 'ease:' + segment.frame)
+          }
+        />
       )}
     </div>
   )
@@ -134,8 +152,9 @@ export function Keyframes({ clip, frame }: { clip: VideoClip; frame: number }) {
 
 export function TransitionFields({ clip }: { clip: VideoClip }) {
   const { doc, change, play, referenceTemplate } = useWorkspace()
-  const { set } = useCut()
-  const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
+  const { set, items, current: matching } = useCut()
+  const { t, i18n } = useTranslation('artifacts', { keyPrefix: 'video' })
+  const resourceNames = videoLabels(i18n.language)
   const main = mainClips(doc)
   const { enabled, duration, max } = transitionWindow(
     main,
@@ -143,6 +162,7 @@ export function TransitionFields({ clip }: { clip: VideoClip }) {
     doc.fps,
   )
   const current = clip.transition ?? 'none'
+  const chosen = matching(clip)
   if (!enabled && current === 'none') return null
   function preview(fields: Partial<VideoClip>, group?: string) {
     change(fields, group)
@@ -153,11 +173,18 @@ export function TransitionFields({ clip }: { clip: VideoClip }) {
     <section className="kv-transition-fields">
       <Field label={t('transition')}>
         <Choice
-          items={enabled ? TRANSITIONS : ['none']}
+          items={enabled ? ['none', ...items.map((item) => item.id)] : ['none']}
           label={t('transition')}
-          value={current}
-          display={(e) => t(`cuts.${e}`)}
-          onChange={(transition) => set({ transition }, clip)}
+          value={chosen?.id ?? current}
+          display={(id) => {
+            const item = items.find((entry) => entry.id === id)
+            return item
+              ? resourceName(item, i18n.language)
+              : resourceNames.cuts[id === 'none' ? 'none' : current]
+          }}
+          onChange={(id) =>
+            set(items.find((item) => item.id === id) ?? { transition: 'none' }, clip)
+          }
         />
       </Field>
       {current !== 'none' && (

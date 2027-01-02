@@ -9,15 +9,18 @@ import {
 } from 'react'
 import { exitCompareMode, returnToLatestVersion } from '@shared/artifact-compare'
 import { isPending } from '@shared/artifact-comments'
+import { toast } from '@renderer/components/ui/toast'
 import { useNarrowWindow, usePhoneWindow } from '@renderer/features/shell/narrow'
 import { isMod } from '@renderer/lib/platform'
+import { sendErrorMessage } from '@renderer/lib/send-once'
 import { setViewerState, viewerStateOf, type ViewerMode } from '@renderer/stores/artifact-viewer'
 import { useSessionsStore } from '@renderer/stores/sessions'
 import { getUnsavedGuardSnapshot } from '@renderer/stores/unsaved-guard'
-import { openSessionWithArtifact, useViewStore } from '@renderer/stores/view'
+import { guardViewChange, openSessionWithArtifact, useViewStore } from '@renderer/stores/view'
 import type { ModeKey } from '@shared/artifact-runtime/page-messages'
 import { isEditable, modeKey } from '../keys'
 import { guardArtifactLeave } from '../unsaved'
+import { openArtifactInChat } from '../send-targets'
 import { HeldCard } from '../edit-panel'
 import type { RightContent } from '../viewer-shell'
 import { tierOf } from '../viewer-shell-context'
@@ -26,6 +29,7 @@ import type { CommentThread } from '@shared/artifact-comments'
 import type { ViewerDiscussion } from './discussion'
 import type { ViewerFollow } from '../viewer-follow'
 import type { ViewerEditor } from './editing'
+import type { ViewerAgents } from './agents'
 
 export type ViewerInteraction = ReturnType<typeof useViewerInteraction>
 
@@ -123,6 +127,7 @@ function useRightCard(
 /** Shell buttons, page key messages and keyboard shortcuts share the same mode guard. */
 export function useViewerInteraction({
   source,
+  chatSession,
   sheets,
   follow,
   tools,
@@ -131,6 +136,7 @@ export function useViewerInteraction({
   threads,
 }: {
   source: ViewerSource
+  chatSession: ViewerAgents['chatSession']
   sheets: ViewerSheets
   follow: ViewerFollow
   tools: ViewerDiscussion['tools']
@@ -139,6 +145,7 @@ export function useViewerInteraction({
   threads: readonly CommentThread[] | null
 }) {
   const { id, where, kind, type, latest, mode, modes, state, panel } = source
+  const { summary } = source.artifact
   const { followingNow, stopFollow } = follow
   const { rightKey, closeRight, shellRight } = useRightCard(source, sheets, follow, tools)
   const narrow = useNarrowWindow()
@@ -146,6 +153,24 @@ export function useViewerInteraction({
   const setMode = useCallback(
     (next: ViewerMode) => {
       if (!modes.includes(next)) return false
+      if (kind === 'video' && where === 'main' && next === 'edit') {
+        if (!summary) return false
+        guardViewChange(() => {
+          void openArtifactInChat(summary, chatSession)
+            .then((targetPanel) => {
+              if (targetPanel)
+                setViewerState(id, {
+                  mode: 'edit',
+                  right: null,
+                  focusVideo: { panel: targetPanel, target: 'editor' },
+                })
+            })
+            .catch((error: unknown) =>
+              toast(sendErrorMessage(error), undefined, { tone: 'warning' }),
+            )
+        })
+        return true
+      }
       tools.leftComment(next)
       const roomy = tierOf(frame.current?.querySelector('.avs')?.clientWidth ?? 0) === 'wide'
       setViewerState(id, (s) => ({
@@ -162,7 +187,7 @@ export function useViewerInteraction({
       }))
       return true
     },
-    [frame, id, tools, modes],
+    [frame, id, tools, modes, kind, where, summary, chatSession],
   )
   const toggleHistory = () =>
     setViewerState(id, (s) =>

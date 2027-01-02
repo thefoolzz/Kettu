@@ -88,7 +88,7 @@ async function sampleFrames(file: string, seconds: number, coverAt?: number) {
     const { stdout } = await promisify(execFile)(
       ffmpeg,
       [
-        ...(seek ? ['-ss', String(coverAt ?? (seconds * i) / count)] : []),
+        ...(seek ? ['-ss', String(coverAt ?? (seconds * (i + 0.5)) / count)] : []),
         ...input(file),
         '-an',
         '-vf',
@@ -147,22 +147,73 @@ async function levels(file: string, range: NonNullable<PreviewInput['measure']>)
   if (Number.isFinite(lufs) && Number.isFinite(peak)) return { lufs, peak }
 }
 
+async function encodeProxy(file: string, proxy: string, limit: 960 | 480) {
+  try {
+    if ((await realpath(proxy)) === proxy && (await stat(proxy)).size > 0) return
+  } catch {
+    // A cache miss is expected the first time this size is requested.
+  }
+  const tmp = proxy + '.' + randomUUID() + '.mp4'
+  try {
+    await promisify(execFile)(
+      ffmpeg,
+      [
+        ...input(file),
+        '-vf',
+        `scale='min(iw,${limit})':'min(ih,${limit})':force_original_aspect_ratio=decrease:force_divisible_by=2`,
+        '-threads',
+        '1',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        // Short GOPs keep timeline scrubbing and incoming cuts cheap to decode.
+        '-g',
+        '15',
+        '-bf',
+        '0',
+        '-pix_fmt',
+        'yuv420p',
+        '-crf',
+        '23',
+        '-c:a',
+        'aac',
+        '-movflags',
+        '+faststart',
+        tmp,
+      ],
+      { ...options, timeout: 1800000 },
+    )
+    await rename(tmp, proxy)
+  } finally {
+    await rm(tmp, { force: true })
+  }
+}
+
 async function make(media: PreviewInput) {
   const { file, kind } = media
   if ((await realpath(file)) !== file) throw new Error('Missing source')
-  if (media.measure)
-    return { peaks: [], poster: false, proxy: false, levels: await levels(file, media.measure) }
+  if (media.proxyRequest) {
+    const { base, action } = media.proxyRequest
+    if (action === 'clear') {
+      await Promise.all(['.mp4', '.quarter.mp4'].map((ext) => rm(base + ext, { force: true })))
+    } else {
+      const low = action === 'quarter'
+      await encodeProxy(file, base + (low ? '.quarter.mp4' : '.mp4'), low ? 480 : 960)
+    }
+    return { peaks: [], poster: false }
+  }
+  if (media.measure) return { peaks: [], poster: false, levels: await levels(file, media.measure) }
   const stills =
     kind === 'video' && media.seconds
       ? await sampleFrames(file, media.seconds, media.coverAt).catch(() => [])
       : undefined
-  if (media.coverAt !== undefined) return { peaks: [], stills, poster: false, proxy: false }
+  if (media.coverAt !== undefined) return { peaks: [], stills, poster: false }
   if (!media.managed) {
     const peaks = kind === 'audio' || kind === 'video' ? await waveform(file).catch(() => []) : []
-    return { peaks, stills, poster: false, proxy: false }
+    return { peaks, stills, poster: false }
   }
   const cache = file + '.preview.json'
-  const proxy = file + '.mp4'
   const temporary = file + '.' + randomUUID()
   try {
     if ((await realpath(cache)) === cache && (await stat(cache)).size < 200000) {
@@ -173,17 +224,15 @@ async function make(media: PreviewInput) {
         data.peaks.every(
           (p: unknown) => typeof p === 'number' && Number.isInteger(p) && p >= 0 && p <= 255,
         ) &&
-        (kind === 'audio' || (data.poster && (await realpath(file + '.jpg')) === file + '.jpg')) &&
-        (!data.proxy || (await realpath(proxy)) === proxy)
+        (kind === 'audio' || (data.poster && (await realpath(file + '.jpg')) === file + '.jpg'))
       )
-        return { peaks: data.peaks, poster: !!data.poster, proxy: !!data.proxy, stills }
+        return { peaks: data.peaks, poster: !!data.poster, stills }
     }
   } catch {
     /* Rebuild a missing cache. */
   }
   const peaks = kind === 'image' ? [] : await waveform(file).catch(() => [])
   let poster = false
-  let reduced = false
   try {
     if (kind !== 'audio') {
       const image = file + '.jpg'
@@ -217,38 +266,10 @@ async function make(media: PreviewInput) {
       await rename(temporary + '.jpg', image)
       poster = true
     }
-    if (kind === 'video' && media.size > 20 * 1024 * 1024) {
-      await promisify(execFile)(
-        ffmpeg,
-        [
-          ...input(file),
-          '-vf',
-          'scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2',
-          '-threads',
-          '1',
-          '-c:v',
-          'libx264',
-          '-preset',
-          'veryfast',
-          '-pix_fmt',
-          'yuv420p',
-          '-crf',
-          '23',
-          '-c:a',
-          'aac',
-          '-movflags',
-          '+faststart',
-          temporary + '.mp4',
-        ],
-        { ...options, timeout: 1800000 },
-      )
-      await rename(temporary + '.mp4', proxy)
-      reduced = true
-    }
   } catch {
-    await Promise.all(['.mp4', '.jpg'].map((ext) => rm(temporary + ext, { force: true })))
+    await rm(temporary + '.jpg', { force: true })
   }
-  const result = { peaks, poster, proxy: reduced }
+  const result = { peaks, poster }
   await writeFile(temporary, JSON.stringify(result), { flag: 'wx', mode: 0o600 })
   await rename(temporary, cache)
   return { ...result, stills }

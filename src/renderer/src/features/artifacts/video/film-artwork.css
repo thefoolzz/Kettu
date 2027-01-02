@@ -1,0 +1,61 @@
+.kv-film-pair {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: 'copy art' 100% / 50% 50%;
+}
+
+.kv-film-copy {
+  grid-area: copy;
+  position: relative;
+  margin: 10% 6% 10% 14%;
+}
+
+.kv-film-art {
+  grid-area: art;
+  position: relative;
+  align-self: center;
+  justify-self: center;
+  width: min(38cqw, 68cqh);
+  aspect-ratio: 1;
+  container-type: size;
+}
+
+.kv-film-pair[data-layout='split'] .kv-film-art {
+  width: 100%;
+  height: 100%;
+}
+
+.kv-film-pair[data-layout='disc'] .kv-film-art {
+  width: min(42cqw, 78cqh);
+}
+
+.kv-film-pair[data-layout='notes'],
+.kv-film-pair[data-layout='dial'],
+.kv-film-pair[data-layout='keys'] {
+  grid-template-areas: 'art copy';
+}
+
+.kv-film-pair[data-layout='notes'] .kv-film-copy,
+.kv-film-pair[data-layout='dial'] .kv-film-copy,
+.kv-film-pair[data-layout='keys'] .kv-film-copy {
+  margin-inline: 4% 14%;
+}
+
+@container (max-aspect-ratio: 6 / 5) {
+  .kv-film-pair[data-layout] {
+    grid-template: 'art' 57% 'copy' 43% / 100%;
+  }
+
+  .kv-film-pair[data-layout] .kv-film-copy {
+    margin: 0 9% 5%;
+  }
+
+  .kv-film-pair[data-layout] .kv-film-art {
+    width: min(80cqw, 45cqh);
+  }
+
+  .kv-film-pair[data-layout='split'] .kv-film-art {
+    width: 100%;
+  }
+}

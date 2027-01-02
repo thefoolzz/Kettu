@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { CLOUD_ID } from '@shared/cloud-works'
 import { check, Fault, str } from '../database'
 
@@ -29,15 +29,19 @@ function blobName(id: string) {
   return 'objects/' + id.slice(0, 2) + '/' + id
 }
 
-export function cloudStorage(options: { directory: string } | { s3: S3Config }): ObjectStore {
+export function cloudStorage(
+  options: { directory: string } | { s3: S3Config },
+  prefix = '',
+): ObjectStore {
+  const path = (id: string) => prefix + blobName(id)
   if ('directory' in options) {
     const root = options.directory
     return {
-      get: (id) => readFile(join(root, blobName(id))),
+      get: (id) => readFile(join(root, path(id))),
       async put(id, data) {
-        const dest = join(root, blobName(id))
+        const dest = join(root, path(id))
         const temporary = dest + '.' + identifier() + '.tmp'
-        await mkdir(join(root, 'objects', id.slice(0, 2)), { recursive: true, mode: 0o700 })
+        await mkdir(dirname(dest), { recursive: true, mode: 0o700 })
         try {
           await writeFile(temporary, data, { mode: 0o600, flag: 'wx', flush: true })
           await rename(temporary, dest)
@@ -45,7 +49,7 @@ export function cloudStorage(options: { directory: string } | { s3: S3Config }):
           await rm(temporary, { force: true })
         }
       },
-      remove: (id) => rm(join(root, blobName(id)), { force: true }),
+      remove: (id) => rm(join(root, path(id)), { force: true }),
     }
   }
   const { Bun } = globalThis as typeof globalThis & {
@@ -54,13 +58,13 @@ export function cloudStorage(options: { directory: string } | { s3: S3Config }):
   const client = new Bun.S3Client(options.s3)
   return {
     async get(id) {
-      return Buffer.from(await client.file(blobName(id)).arrayBuffer())
+      return Buffer.from(await client.file(path(id)).arrayBuffer())
     },
     async put(id, data) {
-      await client.write(blobName(id), data)
+      await client.write(path(id), data)
     },
     async remove(id) {
-      await client.delete(blobName(id))
+      await client.delete(path(id))
     },
   }
 }
@@ -77,23 +81,30 @@ export function trustedOrigin(value: unknown) {
   return url
 }
 
-export async function configuredStore(env: NodeJS.ProcessEnv): Promise<ObjectStore | undefined> {
+export async function configuredStore(
+  env: NodeJS.ProcessEnv,
+  prefix = '',
+): Promise<ObjectStore | undefined> {
   if (env.KETTU_WORKS_BUCKET) {
     check(!env.KETTU_WORKS_DIR)
     const endpoint = trustedOrigin(env.KETTU_WORKS_ENDPOINT)
     check(endpoint.protocol === 'https:')
     const credential = async (path?: string) => str(await readFile(str(path, 4096), 'utf8'), 2048)
-    return cloudStorage({
-      s3: {
-        endpoint: endpoint.origin,
-        region: env.KETTU_WORKS_REGION || 'us-east-1',
-        bucket: str(env.KETTU_WORKS_BUCKET),
-        accessKeyId: await credential(env.KETTU_WORKS_ACCESS_FILE),
-        secretAccessKey: await credential(env.KETTU_WORKS_SECRET_FILE),
+    return cloudStorage(
+      {
+        s3: {
+          endpoint: endpoint.origin,
+          region: env.KETTU_WORKS_REGION || 'us-east-1',
+          bucket: str(env.KETTU_WORKS_BUCKET),
+          accessKeyId: await credential(env.KETTU_WORKS_ACCESS_FILE),
+          secretAccessKey: await credential(env.KETTU_WORKS_SECRET_FILE),
+        },
       },
-    })
+      prefix,
+    )
   }
-  if (env.KETTU_WORKS_DIR) return cloudStorage({ directory: str(env.KETTU_WORKS_DIR, 4096) })
+  if (env.KETTU_WORKS_DIR)
+    return cloudStorage({ directory: str(env.KETTU_WORKS_DIR, 4096) }, prefix)
   return undefined
 }
 
@@ -103,11 +114,17 @@ export interface StoredFile {
   digest: string
   path: string
 }
-export async function verified(store: ObjectStore, file: StoredFile) {
+export function verifiedBytes(file: Pick<StoredFile, 'bytes' | 'digest'>, bytes?: Buffer) {
+  check(
+    bytes && bytes.length === file.bytes && fingerprint(bytes) === file.digest,
+    'unavailable',
+    503,
+  )
+  return bytes
+}
+export async function verified(store: ObjectStore, file: Omit<StoredFile, 'path'>) {
   try {
-    const bytes = await store.get(file.id)
-    check(bytes.length === file.bytes && fingerprint(bytes) === file.digest, 'unavailable', 503)
-    return bytes
+    return verifiedBytes(file, await store.get(file.id))
   } catch {
     throw new Fault('unavailable', 503)
   }

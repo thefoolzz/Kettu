@@ -25,6 +25,10 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), noCircularChunks(), viewerParts()],
   build: {
     outDir: source('out/viewers'),
+    // Sandboxed web viewers can load images from data and blob URLs only.
+    assetsInlineLimit(file) {
+      if (file.replaceAll('\\', '/').includes('/video/film-photos/')) return true
+    },
     emptyOutDir: true,
     minify: true,
     cssCodeSplit: true,

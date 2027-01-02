@@ -24,8 +24,11 @@ import {
   trimClip,
 } from './operations'
 import { applyTemplate } from './templates'
+import { applyCaptions } from './captions'
+import { PHASES, TEXT_FIELDS, visualFields } from './visual-catalog'
 import { applyPreset } from './presets'
 import { addSound, alignToBeats, cutSounds } from './audio'
+import type { VideoResource } from './catalog'
 import { applyTransition } from './transitions'
 import { isVideoScene } from './scenes'
 import { trimmedDuration } from './timing'
@@ -56,7 +59,12 @@ export function editClip(
       gain: undefined,
       ...fields,
     }
-  if (fields.motion !== undefined && clip.motionWindow)
+  if (
+    (fields.motion !== undefined ||
+      fields.reveal !== undefined ||
+      PHASES.some((k) => Object.hasOwn(fields, k))) &&
+    clip.motionWindow
+  )
     fields = { ...fields, motionWindow: undefined }
   if (fields.fadeIn !== undefined && clip.fadeInOffset)
     fields = { ...fields, fadeInOffset: undefined }
@@ -81,7 +89,7 @@ function unsupportedField(p: VideoProject, c: VideoClip, fields: Partial<VideoCl
   return Object.keys(fields).find((key) => {
     if (['id', 'shot', 'track', 'asset', 'start', 'duration', 'fadeIn', 'fadeOut'].includes(key))
       return false
-    if (['text', 'size', 'face', 'ink', 'stroke', 'align', 'background'].includes(key)) return !text
+    if (TEXT_FIELDS.some((k) => k === key)) return !text
     if (key === 'trim') return !timed && !c.scene && !fields.scene
     if (['sourceDuration', 'muted', 'volume', 'volumePoints', 'gain'].includes(key)) return !timed
     if (['followEnd', 'duck', 'recovery', 'bpm', 'beats', 'beatOffset'].includes(key))
@@ -108,14 +116,25 @@ function insert(p: VideoProject, c: VideoClip) {
   return bad ? bad + ' does not apply to this clip.' : insertClip(p, c)
 }
 
-function applyOperation(p: VideoProject, op: VideoOperation): VideoProject | string {
-  if (op.op === 'sound') return addSound(p, op)
+interface EditResources {
+  catalog: VideoResource[]
+  audioKeys: ReadonlyMap<string, string>
+}
+
+function applyOperation(
+  p: VideoProject,
+  op: VideoOperation,
+  resources?: EditResources,
+): VideoProject | string {
+  if (op.op === 'captions') return applyCaptions(p, op)
+  if (op.op === 'sound')
+    return addSound(p, op, resources?.catalog, resources?.audioKeys.get(op.sound))
   if (op.op === 'soundCuts') {
-    const next = cutSounds(p)
+    const next = cutSounds(p, undefined, resources?.catalog)
     return next === p ? 'No new transition cues to add.' : next
   }
   if (op.op === 'template') {
-    const next = applyTemplate(p, op)
+    const next = applyTemplate(p, op, undefined, resources?.catalog)
     return next === p ? 'Supply changed fields in template.slots or palette.' : next
   }
   if (op.op === 'preset') return applyPreset(p, op.preset, op.clip)
@@ -137,6 +156,13 @@ function applyOperation(p: VideoProject, op: VideoOperation): VideoProject | str
   if (!clip) return 'The clip does not exist in this version.'
   if (clipLocked(p, clip)) return 'The clip is locked.'
   switch (op.op) {
+    case 'filter':
+    case 'effect':
+    case 'animate': {
+      if (isSound(clip.track)) return 'Choose a visual clip.'
+      const fields = visualFields(clip, op)
+      return typeof fields === 'string' ? fields : editClip(p, clip, fields)
+    }
     case 'alignBeats': {
       const next = alignToBeats(p, clip)
       return next === p ? 'Choose a music clip with a known tempo and movable cuts.' : next
@@ -183,7 +209,11 @@ function applyOperation(p: VideoProject, op: VideoOperation): VideoProject | str
 }
 
 /** Validate every step, including indirect changes to locked layers, before any write. */
-export function applyVideoEdit(project: VideoProject, edit: VideoEdit): VideoProject | string {
+export function applyVideoEdit(
+  project: VideoProject,
+  edit: VideoEdit,
+  resources?: EditResources,
+): VideoProject | string {
   const locked = 'A track or shot affected by this edit is locked.'
   if ('shots' in edit) {
     const next = appendShots(project, edit.shots)
@@ -194,7 +224,7 @@ export function applyVideoEdit(project: VideoProject, edit: VideoEdit): VideoPro
     'operations' in edit ? edit.operations : [{ op: 'set', clip: edit.clip, set: edit.set }]
   let current = project
   for (const [index, op] of steps.entries()) {
-    const next = applyOperation(current, op)
+    const next = applyOperation(current, op, resources)
     const prefix = 'Operation ' + (index + 1) + ' (' + op.op + '): '
     if (typeof next === 'string') return prefix + next
     if (changesLockedTrack(current, next)) return prefix + locked

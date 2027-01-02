@@ -7400,6 +7400,21 @@ describe('worktree requests', () => {
 })
 
 describe('artifact export requests', () => {
+  it('only transcribes a named clip on a specific saved video version', () => {
+    const request = posix['artifacts.transcribeVideo']
+    const input = { id: 'art_01J9Z3K4V5W6X7Y8Z9A0B1C2D3', clip: 'voice-1', version: 2 }
+    expect(request(input)).toEqual(input)
+    for (const bad of [
+      { clip: '../other' },
+      { clip: 'a'.repeat(81) },
+      { id: 'bad' },
+      { version: 0 },
+      { path: 'recording.wav' },
+      { provider: 'unknown' },
+    ])
+      rejects(() => request({ ...input, ...bad }))
+  })
+
   it('bounds paid image batches and accepts only versioned board sources', () => {
     const jobs = posix['artifacts.pictureJobs']
     const input = {

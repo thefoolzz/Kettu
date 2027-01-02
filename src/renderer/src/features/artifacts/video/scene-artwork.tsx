@@ -1,6 +1,8 @@
-import type { CSSProperties } from 'react'
-import { Easing, interpolate } from 'remotion'
-import { ORBIT_COLORS, ORBIT_PHASES, SCENE_COLORS, type VideoScene } from '@shared/video/scenes'
+import { memo, type CSSProperties } from 'react'
+import { ORBIT_PHASES, sceneColors, type VideoScene } from '@shared/video/scenes'
+import { FilmArtwork } from './film-artwork'
+import { FilmGraphic } from './film-graphics'
+import { reveal, typeSize, sceneNumber } from './scene-motion'
 
 const center: CSSProperties = {
   display: 'flex',
@@ -12,43 +14,18 @@ const center: CSSProperties = {
   textAlign: 'center',
 }
 
-function reveal(t: number, from = 0, to = 1) {
-  return interpolate(t, [from, to], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: Easing.out(Easing.cubic),
-  })
-}
-
-// Keep the same type scale in a portrait composition and in a small storyboard preview.
-function typeSize(text: string, size: number, width: number, lines = 1) {
-  const units = Array.from(text).reduce(
-    (length, char) => length + (/[0-9.,: -]/.test(char) ? 0.69 : /[a-z]/.test(char) ? 0.7 : 1.04),
-    0,
-  )
-  return 'min(' + size + 'cqmin,' + (width * lines) / Math.max(1, units) + 'cqw)'
-}
-
-function number(value: number, progress: number) {
-  const digits = Math.min(4, String(value).split('.')[1]?.length ?? 0)
-  return (value * progress).toLocaleString('en-US', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  })
-}
-
 type SceneProps<K extends VideoScene['kind']> = {
   scene: Extract<VideoScene, { kind: K }>
   progress: number
 }
 
 function AnimatedBarChart({ scene, progress }: SceneProps<'bars'>) {
-  const colors = SCENE_COLORS[scene.palette]
+  const colors = sceneColors(scene)
   const peak = Math.max(...scene.rows.map((r) => r.value)) || 1
   const longest = scene.rows.reduce((a, b) => (a.label.length >= b.label.length ? a : b)).label
   const label = typeSize(longest, 4.2, 21, 2)
   const longestValue = scene.rows
-    .map((row) => number(row.value, 1))
+    .map((row) => sceneNumber(row.value, 1))
     .reduce((a, b) => (a.length >= b.length ? a : b))
   const valueSize = typeSize(longestValue, 4.6, 20)
   return (
@@ -124,7 +101,7 @@ function AnimatedBarChart({ scene, progress }: SceneProps<'bars'>) {
                 />
               </div>
               <div style={{ fontSize: valueSize, textAlign: 'right', fontWeight: 700 }}>
-                {number(row.value, amount)}
+                {sceneNumber(row.value, amount)}
               </div>
             </div>
           )
@@ -135,7 +112,7 @@ function AnimatedBarChart({ scene, progress }: SceneProps<'bars'>) {
 }
 
 function AnimatedCounter({ scene, progress }: SceneProps<'counter'>) {
-  const colors = SCENE_COLORS[scene.palette]
+  const colors = sceneColors(scene)
   const amount = reveal(progress)
   return (
     <div style={center}>
@@ -182,12 +159,12 @@ function AnimatedCounter({ scene, progress }: SceneProps<'counter'>) {
             alignItems: 'baseline',
             gap: '1.6cqmin',
             lineHeight: 1.08,
-            fontSize: typeSize(number(scene.value, 1) + scene.unit, 19, 80),
+            fontSize: typeSize(sceneNumber(scene.value, 1) + scene.unit, 19, 80),
             fontWeight: 750,
             color: colors.accent,
           }}
         >
-          {number(scene.value, amount)}
+          {sceneNumber(scene.value, amount)}
           <div style={{ fontSize: '0.48em' }}>{scene.unit}</div>
         </div>
       </div>
@@ -196,7 +173,7 @@ function AnimatedCounter({ scene, progress }: SceneProps<'counter'>) {
 }
 
 function KineticTitle({ scene, progress }: SceneProps<'kinetic'>) {
-  const colors = SCENE_COLORS[scene.palette]
+  const colors = sceneColors(scene)
   const enter = reveal(progress, 0, 0.76)
   const sub = reveal(progress, 0.24)
   return (
@@ -241,7 +218,7 @@ function KineticTitle({ scene, progress }: SceneProps<'kinetic'>) {
 
 // Adapted for variable frame sizes and scene timing from https://github.com/RenderComp/free-remotion-templates (MIT, see LICENSES.txt).
 function LineChart({ scene, progress }: SceneProps<'line'>) {
-  const colors = SCENE_COLORS[scene.palette]
+  const colors = sceneColors(scene)
   const peak = Math.max(...scene.rows.map((r) => r.value)) || 1
   const points = scene.rows.map((row, i) => ({
     x: scene.rows.length === 1 ? 50 : (100 * i) / (scene.rows.length - 1),
@@ -312,11 +289,11 @@ function LineChart({ scene, progress }: SceneProps<'line'>) {
                     position: 'absolute',
                     width: '100%',
                     bottom: '2.4cqmin',
-                    fontSize: typeSize(number(point.value, 1), 3.6, column),
+                    fontSize: typeSize(sceneNumber(point.value, 1), 3.6, column),
                     fontWeight: 650,
                   }}
                 >
-                  {number(point.value, 1)}
+                  {sceneNumber(point.value, 1)}
                 </div>
                 <div
                   style={{
@@ -351,8 +328,8 @@ function LineChart({ scene, progress }: SceneProps<'line'>) {
 }
 
 // Remotion adaptation of https://github.com/nexu-io/openmotion/tree/main/library/templates/catalog/motion-orbit-launch (Apache-2.0, see LICENSES.txt).
-function OrbitLaunch({ scene, progress }: SceneProps<'orbit'>) {
-  const colors = scene.palette === 'ocean' ? ORBIT_COLORS : SCENE_COLORS[scene.palette]
+function OrbitLaunch({ scene, progress, seconds }: SceneProps<'orbit'> & { seconds: number }) {
+  const colors = sceneColors(scene)
   const time = progress * ORBIT_PHASES.support[1]
   const rings = reveal(time, ...ORBIT_PHASES.rings)
   const signal = reveal(time, ...ORBIT_PHASES.signal)
@@ -438,14 +415,20 @@ function OrbitLaunch({ scene, progress }: SceneProps<'orbit'>) {
             }}
           />
         </div>
-        <div
-          style={{
-            position: 'absolute',
-            inset: '48%',
-            borderRadius: '50%',
-            background: colors.ink,
-          }}
-        />
+        {scene.layout === 'windows' ? (
+          <div style={{ position: 'absolute', inset: '12%', containerType: 'size' }}>
+            <FilmGraphic scene={scene} progress={progress} seconds={seconds} />
+          </div>
+        ) : (
+          <div
+            style={{
+              position: 'absolute',
+              inset: '48%',
+              borderRadius: '50%',
+              background: colors.ink,
+            }}
+          />
+        )}
       </div>
       <div
         style={{
@@ -493,7 +476,7 @@ function OrbitLaunch({ scene, progress }: SceneProps<'orbit'>) {
 
 type TextScene = Extract<VideoScene, { subtitle: string }>
 function TextArtwork({ scene, progress }: { scene: TextScene; progress: number }) {
-  const colors = SCENE_COLORS[scene.palette]
+  const colors = sceneColors(scene)
   const intro = reveal(progress, 0, 0.75)
   const second = reveal(progress, 0.28, 1)
   const heading: CSSProperties = {
@@ -672,10 +655,18 @@ function TextArtwork({ scene, progress }: { scene: TextScene; progress: number }
   )
 }
 
-function Artwork({ scene, progress }: { scene: VideoScene; progress: number }) {
+function Artwork({
+  scene,
+  progress,
+  seconds,
+}: {
+  scene: VideoScene
+  progress: number
+  seconds: number
+}) {
   switch (scene.kind) {
     case 'orbit':
-      return <OrbitLaunch scene={scene} progress={progress} />
+      return <OrbitLaunch scene={scene} progress={progress} seconds={seconds} />
     case 'line':
       return <LineChart scene={scene} progress={progress} />
     case 'bars':
@@ -689,9 +680,17 @@ function Artwork({ scene, progress }: { scene: VideoScene; progress: number }) {
   }
 }
 
-export function SceneArtwork({ scene, progress = 1 }: { scene: VideoScene; progress?: number }) {
-  const colors =
-    scene.kind === 'orbit' && scene.palette === 'ocean' ? ORBIT_COLORS : SCENE_COLORS[scene.palette]
+export const SceneArtwork = memo(function SceneArtwork({
+  scene,
+  progress = 1,
+  seconds = 2,
+}: {
+  scene: VideoScene
+  progress?: number
+  seconds?: number
+}) {
+  const colors = sceneColors(scene)
+  const artwork = <Artwork scene={scene} progress={progress} seconds={seconds} />
   const light = scene.kind === 'counter' ? 'center' : 'top right'
   return (
     <div
@@ -722,7 +721,13 @@ export function SceneArtwork({ scene, progress = 1 }: { scene: VideoScene; progr
         textAlign: 'left',
       }}
     >
-      <Artwork scene={scene} progress={progress} />
+      {scene.layout || scene.photo ? (
+        <FilmArtwork scene={scene} progress={progress} seconds={seconds}>
+          {artwork}
+        </FilmArtwork>
+      ) : (
+        artwork
+      )}
     </div>
   )
-}
+})
