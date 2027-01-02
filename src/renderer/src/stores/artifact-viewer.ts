@@ -44,6 +44,8 @@ export interface ViewerCamera {
  */
 export interface ViewerState {
   mode: ViewerMode
+  /** Which side takes the keyboard when opening a video from the library or quoting it. */
+  focusVideo?: { panel: string; target: 'editor' | 'composer' }
   /** The left card as the user left it; null follows the width tier. */
   left: boolean | null
   right: RightCard | null

@@ -19,6 +19,7 @@ export type Page =
   | 'entries'
   | 'reviews'
   | 'models'
+  | 'videoAssets'
   | 'settings'
   | 'events'
 export interface Route {

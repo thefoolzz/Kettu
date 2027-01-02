@@ -9,6 +9,20 @@ import {
 } from '../video'
 
 export function curve(t: number, ease: VideoPoint['ease']) {
+  if (Array.isArray(ease)) {
+    if (t === 0 || t === 1) return t
+    const [x1, y1, x2, y2] = ease
+    const cubic = (u: number, a: number, b: number) =>
+      3 * (1 - u) ** 2 * u * a + 3 * (1 - u) * u * u * b + u ** 3
+    let low = 0,
+      high = 1
+    for (let i = 0; i < 14; i++) {
+      const mid = (low + high) / 2
+      if (cubic(mid, x1, x2) < t) low = mid
+      else high = mid
+    }
+    return cubic((low + high) / 2, y1, y2)
+  }
   switch (ease) {
     case 'hold':
       return t < 1 ? 0 : 1
@@ -115,7 +129,15 @@ export function recordTransform(c: VideoClip, frame: number, fields: Partial<Vid
 }
 
 export function motionWindow(clip: VideoClip, offset: number) {
-  if (isSound(clip.track) || !clip.motion || clip.motion === 'none') return undefined
+  if (
+    isSound(clip.track) ||
+    ((!clip.motion || clip.motion === 'none') &&
+      !clip.enter &&
+      !clip.exit &&
+      !clip.cycle &&
+      (!clip.reveal || clip.reveal === 'none'))
+  )
+    return undefined
   return {
     offset: Math.max(0, (clip.motionWindow?.offset ?? 0) + offset),
     duration: clip.motionWindow?.duration ?? clip.duration,
@@ -128,8 +150,12 @@ export function offsetPoints(c: VideoClip, offset: number) {
   const audio = volumePoints?.length
     ? { volumePoints, volumeOrigin: (c.volumeOrigin ?? 0) - offset }
     : {}
-  if (!c.keyframes?.length) return audio
+  const effects = c.effects?.length
+    ? { effects: c.effects.map((effect) => ({ ...effect, from: (effect.from ?? 0) - offset })) }
+    : {}
+  if (!c.keyframes?.length) return { ...audio, ...effects }
   return {
+    ...effects,
     ...audio,
     keyframeOrigin: (c.keyframeOrigin ?? 0) - offset,
     keyframes: c.keyframes.map((p) => ({ ...p, frame: p.frame - offset })),

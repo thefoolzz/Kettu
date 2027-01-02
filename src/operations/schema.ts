@@ -14,6 +14,18 @@ export const schema = `
       id TEXT PRIMARY KEY, "user" TEXT NOT NULL, device TEXT NOT NULL,
       hash TEXT UNIQUE NOT NULL, scope TEXT NOT NULL, created BIGINT NOT NULL, expires BIGINT NOT NULL);
     ${workSchema}
+    CREATE TABLE IF NOT EXISTS video_assets(
+      kind TEXT NOT NULL, id TEXT NOT NULL, latest INTEGER NOT NULL, published INTEGER,
+      revision INTEGER NOT NULL, uses BIGINT NOT NULL DEFAULT 0,
+      favorites BIGINT NOT NULL DEFAULT 0, downloads BIGINT NOT NULL DEFAULT 0,
+      PRIMARY KEY(kind,id));
+    CREATE TABLE IF NOT EXISTS video_asset_versions(
+      kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL,
+      item JSONB NOT NULL, actor TEXT NOT NULL, created BIGINT NOT NULL,
+      PRIMARY KEY(kind,id,version), FOREIGN KEY(kind,id) REFERENCES video_assets);
+    CREATE TABLE IF NOT EXISTS video_asset_blobs(
+      digest TEXT PRIMARY KEY, data BYTEA NOT NULL,
+      CHECK (digest=encode(sha256(data),'hex')));
     CREATE INDEX IF NOT EXISTS userSessions ON sessions("user",expires);
     CREATE TABLE IF NOT EXISTS desktop_codes(
       hash TEXT PRIMARY KEY, "user" TEXT NOT NULL REFERENCES members(id),

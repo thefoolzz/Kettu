@@ -75,11 +75,13 @@ import {
 import {
   CREATE_TEMPLATE_SCHEMA,
   VIDEO_TEMPLATE_TOOLS,
+  reportUse,
   videoTemplates,
   videoTemplateFiles,
 } from './video-templates'
 import { INSPECT_FRAMES, inspectVideoFrames, type InspectFrames } from './video-frames'
 import { videoUpdate, VIDEO_EDIT_SCHEMA, VIDEO_EDIT_RESULT } from './video-edit'
+import type { VideoCatalogRequest, VideoCatalogResult } from '@shared/video-api'
 import { readSource, SourceError } from './sources'
 import { HostError } from '../errors'
 import { CanvasUnsavedError } from './live-canvas'
@@ -175,6 +177,7 @@ export interface ArtifactToolsDeps {
    */
   documentCreated?(id: string): Promise<string | null>
   videoFrames?: InspectFrames
+  videoCatalog?(request: VideoCatalogRequest): Promise<VideoCatalogResult>
   creatingVideo?(sessionId: string, title: string): (id: string | null) => void
   /** Shows a write's place to the artifact's viewers while it runs; `settle` says how it ended. */
   writers?: { called(sessionId: string, tool: string, input: unknown): (ok: boolean) => void }
@@ -1241,17 +1244,14 @@ export class ArtifactTools {
         return this.resolveThread(caller, args(input, ['id', 'thread']))
       case 'list_video_templates':
       case 'get_video_template':
-        return Promise.resolve(
-          videoTemplates(
-            name,
-            args(
-              input,
-              name === 'list_video_templates'
-                ? ['kind', 'query', 'locale']
-                : ['id', 'locale', 'fps'],
-            ),
-            invalid,
+        return videoTemplates(
+          name,
+          args(
+            input,
+            name === 'list_video_templates' ? ['kind', 'query', 'locale'] : ['id', 'locale', 'fps'],
           ),
+          invalid,
+          this.deps,
         )
       case 'list_artifact_types':
         args(input, [])
@@ -2349,7 +2349,8 @@ export class ArtifactTools {
   }
 
   private async createFromType(caller: Caller, o: Args): Promise<CallToolResult> {
-    if (o.video_template != null) o = { ...o, files: videoTemplateFiles(o, invalid) }
+    const video = o.video_template != null ? await videoTemplateFiles(o, invalid, this.deps) : null
+    if (video) o = { ...o, files: video.files }
     const template = await this.templateOf(o)
     const name = template ? template.type : this.typeOf(o)
     const input = { title: title(o), note: note(o) }
@@ -2393,6 +2394,7 @@ export class ArtifactTools {
           ...(editor ? { editor } : {}),
         })
         created = id
+        if (video) reportUse(this.deps, video.resource)
         const places = await placesOf(this.deps.store, await this.deps.store.get(id, { project }))
         const projectFile =
           name === 'document' ? ((await this.deps.documentCreated?.(id)) ?? null) : null

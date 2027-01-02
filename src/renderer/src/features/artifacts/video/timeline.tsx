@@ -10,6 +10,8 @@ import {
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+import { nextLoopFrame } from '@renderer/lib/beat'
+import { videoLabels } from '@shared/video/resource-labels'
 import { useStore } from 'zustand'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ClipMenu, Markers, ResizeTrack } from './timeline-controls'
@@ -44,7 +46,7 @@ import {
   type VideoProject,
 } from '@shared/video'
 import { Tool } from './controls'
-import { useWorkspace } from './context'
+import { filmstripFrame, useWorkspace } from './context'
 import { SceneArtwork } from './scene-artwork'
 import { movePoint, pointBounds } from '@shared/video/animation'
 import { beatTargets, mainClips, sourceFrames, sourceLength } from '@shared/video/timing'
@@ -52,7 +54,7 @@ import { scenePosterFrame } from '@shared/video/scenes'
 import { transitionWindow } from '@shared/video/transitions'
 import { videoChangeProblem } from '@shared/video/edit'
 import { clamp, end, moveShot, patch, shots, trimClip } from '@shared/video/operations'
-import { useFrame, type Transport, type createTimelineView } from './state/transport'
+import type { Transport, createTimelineView } from './state/transport'
 import { useTimelineDrop } from './use-timeline-drop'
 import { Waveform } from './waveform'
 import { clipPeaks } from './audio-wave'
@@ -90,6 +92,7 @@ function arrangeLanes(
     const count = Math.max(1, ends.length)
     const style = {
       '--kv-height': units[track] * count,
+      '--kv-lanes': count,
       height: heights[track] === undefined ? undefined : Math.max(heights[track], count * 28),
     } as CSSProperties
     return [{ track, lanes, count, style }]
@@ -175,10 +178,7 @@ function Filmstrip({
   const images = []
   for (let i = first; i < last; i++) {
     const frame = (clip.trim ?? 0) + ((i + 0.5) * sourceFrames(clip)) / count
-    const sample =
-      samples && asset.frames
-        ? samples[Math.min(samples.length - 1, Math.floor((frame * samples.length) / asset.frames))]
-        : undefined
+    const sample = filmstripFrame(asset, samples, frame)
     images.push(
       <img
         key={i}
@@ -202,21 +202,32 @@ function Filmstrip({
     </span>
   )
 }
-function Cursor({ scale, play, dragging }: { scale: number; play: Transport; dragging: boolean }) {
-  const frame = useFrame(play)
+function Cursor({
+  scale,
+  play,
+  dragging,
+  settings,
+  width,
+}: {
+  scale: number
+  play: Transport
+  dragging: boolean
+  settings: ReturnType<typeof createTimelineView>
+  width: number
+}) {
+  const frame = useStore(play.cursor)
   const line = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (dragging) return
+  // Zoom owns the scroll anchor until the playhead actually moves.
+  const follow = useEffectEvent((position: number) => {
+    const { left } = settings.getState()
+    const x = position * scale
+    if (x >= left && x <= left + width - 10) return
     const view = line.current?.closest('.kv-scroll')
-    if (
-      view &&
-      (frame * scale < view.scrollLeft || frame * scale > view.scrollLeft + view.clientWidth - 10)
-    )
-      view.scrollLeft = Math.max(
-        0,
-        frame * scale - (play.store.getState().playing ? 0 : view.clientWidth / 2),
-      )
-  }, [frame, scale, play, dragging])
+    if (view) view.scrollLeft = Math.max(0, x - (play.store.getState().playing ? 0 : width / 2))
+  })
+  useEffect(() => {
+    if (!dragging) follow(frame)
+  }, [frame, dragging, width])
   return (
     <div
       ref={line}
@@ -266,7 +277,8 @@ function TransitionButtons({
   open: (c: VideoClip) => void
 }) {
   const { doc, play } = useWorkspace()
-  const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
+  const { t, i18n } = useTranslation('artifacts', { keyPrefix: 'video' })
+  const resourceNames = videoLabels(i18n.language)
   const main = useMemo(() => mainClips(doc), [doc])
   // Reserve a full hit target for selecting or trimming each side of a cut.
   const minWidth = 48
@@ -278,7 +290,7 @@ function TransitionButtons({
     const active = kind && kind !== 'none'
     const time = videoTime(clip.start, doc.fps)
     const label = active
-      ? t('editTransition', { time, name: t(`cuts.${kind}`) })
+      ? t('editTransition', { time, name: resourceNames.cuts[kind] })
       : t('addTransition', { time })
     return (
       <button
@@ -303,26 +315,59 @@ function TransitionButtons({
   })
 }
 
+// Integrate elapsed time so dragging at an edge has the same speed on high refresh displays.
+function createEdgeScroll() {
+  let remainder = 0
+  return (view: HTMLDivElement, x: number, elapsed: number) => {
+    const rect = view.getBoundingClientRect()
+    const zone = Math.min(48, rect.width / 4)
+    if (!zone || view.scrollWidth <= view.clientWidth) return false
+    const distance = x - clamp(x, rect.left + zone, rect.right - zone)
+    if (!distance) return false
+    const speed = Math.sign(distance) * Math.min(1, Math.abs(distance) / zone) ** 2
+    const before = view.scrollLeft
+    const limit = view.scrollWidth - view.clientWidth
+    if (speed < 0 ? before <= 0 : before >= limit) return false
+    // Chromium can round each write to a device pixel. Carry the missing distance across ticks.
+    const travel = speed * Math.min(40, elapsed) * Math.min(1.2, view.clientWidth / 800)
+    const target = clamp(before + travel + remainder, 0, limit)
+    view.scrollLeft = target
+    remainder = target - view.scrollLeft
+    return target > 0 && target < limit
+  }
+}
+
 export function Timeline({
+  fitHeight,
   committed,
   historyControls,
-  settings,
   openInspector,
   drag,
   script,
 }: {
+  fitHeight: () => void
   committed: VideoProject
   openInspector: (clip: VideoClip, tab: 'content' | 'motion') => void
-  settings: ReturnType<typeof createTimelineView>
   historyControls: ReactNode
   drag: (p: VideoProject | null) => void
   script: () => void
 }) {
-  const { doc, clips, posters, peaks, play, apply, select } = useWorkspace()
+  const {
+    doc,
+    clips,
+    posters,
+    peaks,
+    play,
+    apply,
+    select,
+    selected,
+    timelineView: settings,
+  } = useWorkspace()
   const marquee = useMarquee()
   const heights = useStore(settings, (s) => s.heights)
   const [guideFrame, setGuideFrame] = useState<number>()
-  const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
+  const { t, i18n } = useTranslation('artifacts', { keyPrefix: 'video' })
+  const resourceNames = videoLabels(i18n.language)
   const zoom = useStore(settings, (s) => s.zoom)
   const snap = useStore(settings, (s) => s.snap)
   const magnetic = useStore(settings, (s) => s.magnetic)
@@ -375,24 +420,90 @@ export function Timeline({
     () => arrangeLanes(committed.clips, allTracks, dropTracks, heights),
     [committed.clips, dropTracks, allTracks, heights],
   )
+  const activeTrack = dropTracks[0] ?? selected?.track ?? 'main'
+  const row = rows.find((item) => item.track === activeTrack)
+  const laneIndex = selected ? (row?.lanes.get(selected.id) ?? 0) : 0
+  const laneCount = row?.count ?? 1
+  const trackOrder = rows.map(({ track }) => track).join(',')
+  useLayoutEffect(() => {
+    const viewport = scroll.current
+    const lane = viewport?.querySelector<HTMLElement>(`.kv-row[data-track="${activeTrack}"]`)
+    const ruler = viewport?.querySelector<HTMLElement>('.kv-ruler')
+    if (!viewport || !lane || !ruler) return
+    // Only move on selection or layout changes. Scrolling other tracks stays manual.
+    const reveal = () => {
+      const height = viewport.clientHeight
+      if (!height) return
+      const laneHeight = lane.offsetHeight / laneCount
+      const start = lane.offsetTop + laneIndex * laneHeight
+      const top = Math.floor(start) - ruler.offsetHeight
+      const bottom = Math.ceil(start + laneHeight) - height
+      viewport.scrollTop = clamp(viewport.scrollTop, Math.min(bottom, top), top)
+      if (labels.current) {
+        labels.current.style.height = height + 'px'
+        labels.current.scrollTop = viewport.scrollTop
+      }
+    }
+    const observer = new ResizeObserver(reveal)
+    observer.observe(viewport)
+    observer.observe(lane)
+    observer.observe(ruler)
+    reveal()
+    return () => observer.disconnect()
+  }, [activeTrack, trackOrder, laneIndex, laneCount])
   const visible = useMemo(
     () =>
       doc.clips.filter((clip) => clip.id === moving || (clip.start < finish && end(clip) > start)),
     [doc.clips, moving, finish, start],
   )
-  function seek(e: PointerEvent<HTMLDivElement>) {
-    const rect = e.currentTarget.getBoundingClientRect()
-    const x = ((e.clientX - rect.left) * e.currentTarget.offsetWidth) / rect.width
-    play.pause()
-    play.seek(doc, Math.round(x / scale))
+  const scrubRequest = useRef<(() => void) | undefined>(undefined)
+  const scrubX = useRef(0)
+  function cancelScrub() {
+    scrubRequest.current?.()
+    scrubRequest.current = undefined
   }
+  useLayoutEffect(() => {
+    window.addEventListener('blur', cancelScrub)
+    return () => {
+      window.removeEventListener('blur', cancelScrub)
+      cancelScrub()
+    }
+  }, [doc, scale])
+  function seek(strip: HTMLDivElement, clientX: number) {
+    const rect = strip.getBoundingClientRect()
+    if (!rect.width) return
+    const x = ((clientX - rect.left) * strip.offsetWidth) / rect.width
+    const target = clamp(Math.round(x / scale), 0, Math.max(0, length - 1))
+    if (target !== play.frame() || play.rewind() !== undefined) play.seek(doc, target)
+  }
+  function queueScrub(
+    strip: HTMLDivElement,
+    pointerId: number,
+    previous = performance.now(),
+    edgeScroll = createEdgeScroll(),
+  ) {
+    scrubRequest.current = nextLoopFrame((now) => {
+      scrubRequest.current = undefined
+      const viewport = scroll.current
+      if (!viewport || !strip.hasPointerCapture(pointerId)) return
+      const moved = edgeScroll(viewport, scrubX.current, Math.max(1, now - previous))
+      seek(strip, scrubX.current)
+      if (moved) queueScrub(strip, pointerId, now, edgeScroll)
+    })
+  }
+  const pendingLeft = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (pendingLeft.current === null || !scroll.current) return
+    scroll.current.scrollLeft = pendingLeft.current
+    pendingLeft.current = null
+  }, [zoom])
   const wheel = useEffectEvent((event: WheelEvent) => {
     const viewport = scroll.current
     if (!viewport || (!event.ctrlKey && !event.metaKey && !event.altKey)) return
     event.preventDefault()
     const x = event.clientX - viewport.getBoundingClientRect().left
     const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
-    setZoom(zoom * 2 ** (-delta / 240), x)
+    setZoom(settings.getState().zoom * 2 ** (-delta / 240), x)
   })
   useEffect(() => {
     const node = scroll.current
@@ -403,12 +514,21 @@ export function Timeline({
   function setZoom(value: number, x?: number) {
     const next = clamp(value, 0.25, 32)
     const viewport = scroll.current
-    const cursor = x === undefined ? play.frame() * scale : (viewport?.scrollLeft ?? 0) + x
-    const anchor = viewport ? clamp(cursor - viewport.scrollLeft, 0, viewport.clientWidth) : 0
+    const current = settings.getState().zoom
+    if (next === current) return
+    if (viewport) {
+      const left = pendingLeft.current ?? viewport.scrollLeft
+      const cursor = x === undefined ? play.frame() * scale * (current / zoom) : left + x
+      const anchor = clamp(cursor - left, 0, viewport.clientWidth)
+      const target = Math.max(0, (cursor * next) / current - anchor)
+      if (next === zoom) {
+        viewport.scrollLeft = target
+        pendingLeft.current = null
+      } else {
+        pendingLeft.current = target
+      }
+    }
     settings.setState({ zoom: next })
-    requestAnimationFrame(() => {
-      if (viewport) viewport.scrollLeft = Math.max(0, (cursor * next) / zoom - anchor)
-    })
   }
   function begin(e: PointerEvent<HTMLButtonElement>, clip: VideoClip) {
     if (e.button !== 0) return
@@ -466,7 +586,7 @@ export function Timeline({
     target.setPointerCapture(e.pointerId)
     let next: VideoProject | null = null
     let lastIndex = sceneIndex
-    let raf = 0
+    let cancelFrame: (() => void) | undefined
     const set =
       clip.group && !multiple
         ? new Set(doc.clips.filter((c) => c.group === clip.group).map((c) => c.id))
@@ -512,42 +632,52 @@ export function Timeline({
         magnetic && !e.altKey,
       )
     }
+    const edgeScroll = createEdgeScroll()
+    let pointerX = origin
+    let pointerY = e.clientY
+    let previous = 0
     const move = (event: globalThis.PointerEvent) => {
       if (event.pointerId !== e.pointerId) return
-      if (!next && Math.hypot(event.clientX - origin, event.clientY - e.clientY) < 3) return
+      pointerX = event.clientX
+      pointerY = event.clientY
+      if (cancelFrame || (!next && Math.hypot(pointerX - origin, pointerY - e.clientY) < 3)) return
       setMoving(clip.id)
-      cancelAnimationFrame(raf)
-      raf = requestAnimationFrame(() => {
-        raf = 0
-        const pending = atPointer(event.clientX, event.clientY)
-        if (pending === next) return
-        next = pending
-        if (videoChangeProblem(doc, next)) {
-          drag(null)
-          return
-        }
-        if (destination !== null) setMovingPoint(destination)
-        const edited = next.clips.find((c) => c.id === clip.id)!
-        const edges =
-          edge === 'left'
-            ? [edited.start]
-            : edge === 'right'
-              ? [end(edited)]
-              : [edited.start, end(edited)]
-        setGuideFrame(
-          snap
-            ? edges.find(
-                (n) =>
-                  n === cursor ||
-                  doc.markers?.includes(n) ||
-                  beatTargets(doc, n, clip).includes(n) ||
-                  doc.clips.some((c) => c.id !== clip.id && (n === c.start || n === end(c))),
-              )
-            : undefined,
-        )
-        play.seek(next, previewFrame(next))
-        drag(next === doc ? null : next)
-      })
+      previous = performance.now()
+      cancelFrame = nextLoopFrame(updateDrag)
+    }
+    const updateDrag = (now: number) => {
+      const viewport = scroll.current
+      const moved = viewport && edgeScroll(viewport, pointerX, Math.max(1, now - previous))
+      previous = now
+      cancelFrame = moved ? nextLoopFrame(updateDrag) : undefined
+      const pending = atPointer(pointerX, pointerY)
+      if (pending === next) return
+      next = pending
+      if (videoChangeProblem(doc, next)) {
+        drag(null)
+        return
+      }
+      if (destination !== null) setMovingPoint(destination)
+      const edited = next.clips.find((c) => c.id === clip.id)!
+      const edges =
+        edge === 'left'
+          ? [edited.start]
+          : edge === 'right'
+            ? [end(edited)]
+            : [edited.start, end(edited)]
+      setGuideFrame(
+        snap
+          ? edges.find(
+              (n) =>
+                n === cursor ||
+                doc.markers?.includes(n) ||
+                beatTargets(doc, n, clip).includes(n) ||
+                doc.clips.some((c) => c.id !== clip.id && (n === c.start || n === end(c))),
+            )
+          : undefined,
+      )
+      play.seek(next, previewFrame(next))
+      drag(next === doc ? null : next)
     }
     const cancel = () => finish(false)
     const escape = (event: KeyboardEvent) => {
@@ -558,11 +688,11 @@ export function Timeline({
     }
     const release = (event: globalThis.PointerEvent) => {
       if (event.pointerId !== e.pointerId) return
-      if (raf && event.type === 'pointerup') next = atPointer(event.clientX, event.clientY)
+      if (cancelFrame && event.type === 'pointerup') next = atPointer(event.clientX, event.clientY)
       finish(event.type === 'pointerup')
     }
     const finish = (commit: boolean) => {
-      cancelAnimationFrame(raf)
+      cancelFrame?.()
       target.removeEventListener('pointermove', move)
       target.removeEventListener('lostpointercapture', release)
       target.removeEventListener('pointerup', release)
@@ -597,6 +727,10 @@ export function Timeline({
         script={script}
         settings={settings}
         setZoom={setZoom}
+        fit={() => {
+          setZoom(1)
+          fitHeight()
+        }}
         shotCount={sceneNumbers.size}
       />
       <div className="kv-tracks">
@@ -637,21 +771,28 @@ export function Timeline({
               e.currentTarget.focus({ preventScroll: true })
               e.currentTarget.setPointerCapture(e.pointerId)
               if (!marquee.start(e)) {
+                play.pause()
                 setScrubbing(true)
-                seek(e)
+                seek(e.currentTarget, e.clientX)
               }
             }}
             onPointerUp={(e) => {
-              if (e.currentTarget.hasPointerCapture(e.pointerId) && marquee.finish(e)) seek(e)
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+              cancelScrub()
+              if (marquee.finish(e) || scrubbing) seek(e.currentTarget, e.clientX)
             }}
             onLostPointerCapture={(e) => {
               if (e.currentTarget === e.target) {
+                cancelScrub()
                 marquee.cancel()
                 setScrubbing(false)
               }
             }}
             onPointerMove={(e) => {
-              if (e.currentTarget.hasPointerCapture(e.pointerId) && !marquee.move(e)) seek(e)
+              if (!e.currentTarget.hasPointerCapture(e.pointerId) || marquee.move(e)) return
+              scrubX.current = e.clientX
+              if (scrubRequest.current !== undefined) return
+              queueScrub(e.currentTarget, e.pointerId)
             }}
           >
             <div
@@ -661,7 +802,7 @@ export function Timeline({
               <Markers scale={scale} start={start} finish={finish} />
               {ticks.map((f) => (
                 <span key={f} style={{ left: f * scale }}>
-                  {step < doc.fps ? videoTime(f, doc.fps) : videoTime(f, doc.fps).slice(0, -3)}
+                  {videoTime(f, doc.fps, step < doc.fps)}
                 </span>
               ))}
             </div>
@@ -681,7 +822,7 @@ export function Timeline({
                     const waveform = isSound(track) ? clipPeaks(clip, peaks) : undefined
                     const frames = waveform ? sourceLength(doc, clip) : undefined
                     const label =
-                      (clip.sound && t(`sounds.${clip.sound}`)) ||
+                      (clip.sound && resourceNames.sounds[clip.sound]) ||
                       clip.scene?.title ||
                       clip.text ||
                       asset?.name ||
@@ -804,7 +945,15 @@ export function Timeline({
                 )}
               </div>
             ))}
-            {measured && <Cursor scale={scale} play={play} dragging={!!moving} />}
+            {measured && (
+              <Cursor
+                scale={scale}
+                play={play}
+                dragging={!!moving || scrubbing}
+                settings={settings}
+                width={view.width}
+              />
+            )}
             <div ref={marquee.box} className="kv-marquee" hidden aria-hidden />
             {guideFrame !== undefined && (
               <div className="kv-snap-line" style={{ left: guideFrame * scale }} aria-hidden />

@@ -1,3 +1,5 @@
+import { LayerAnimation, VisualControls } from './visual-controls'
+import { TextFields } from './text-panel'
 import { AudioControls } from './audio-controls'
 import { Keyframes, TransitionFields } from './animation-controls'
 import { canRecordPoint, recordTransform, transformAt } from '@shared/video/animation'
@@ -5,6 +7,7 @@ import { useMemo } from 'react'
 import { useStore } from 'zustand'
 import { toast } from '@renderer/components/ui/toast'
 import { useTranslation } from 'react-i18next'
+import { videoLabels } from '@shared/video/resource-labels'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   FlipHorizontalIcon,
@@ -37,27 +40,34 @@ import { SegmentedControl } from '@renderer/components/segmented-control'
 import { Choice, Field, NumberField, Tool } from './controls'
 import { sourceLength, availableDuration, sourceFrames } from '@shared/video/timing'
 import { shots, uid } from '@shared/video/operations'
-import { scenePosterFrame } from '@shared/video/scenes'
+import { previewPart } from './use-template-action'
+import { catalogTemplate, resourceName } from '@shared/video/catalog'
 import { findTemplate, templateName } from '@shared/video/template-catalog'
 import { templateParts } from '@shared/video/templates'
 import { shotCaptions, syncNarration } from '@shared/video/captions'
 import { SceneFields } from './scene-controls'
 import { SceneArtwork } from './scene-artwork'
-import { useWorkspace } from './context'
+import { filmstripFrame, useWorkspace } from './context'
 
-export type InspectorTab = 'content' | 'motion' | 'timing' | 'script'
+export type InspectorTab = 'content' | 'motion' | 'timing' | 'script' | 'effects' | 'grade'
 
 function TemplateGroup() {
   const { t, i18n } = useTranslation('artifacts', { keyPrefix: 'video' })
-  const { doc, selected, select, play, referenceTemplate } = useWorkspace()
+  const { doc, selected, select, play, referenceTemplate, catalog } = useWorkspace()
   const parts = useMemo(() => selected && templateParts(doc, selected), [doc, selected])
   const item = findTemplate(selected?.template?.id)
-  if (!parts || !selected || item?.kind !== 'film') return null
+  if (!parts || !selected?.template || item?.kind !== 'film') return null
+  const ref = selected.template.resource ?? selected.template
+  const resource = catalogTemplate(catalog, ref.id, ref.version)
+  const available = resource?.kind === 'film' && resource.params.id === item.id
   const locale = i18n.language.startsWith('zh') ? 'zh-CN' : 'en'
+  const name = available ? resourceName(resource, locale) : templateName(item, locale)
   return (
     <section className="kv-template-group">
       <div className="kv-heading">
-        <b className="flex-1 truncate">{templateName(item, locale)}</b>
+        <b className="flex-1 truncate" title={name}>
+          {name}
+        </b>
         <small className="text-secondary truncate">
           {t('templateShots', { count: parts.length })}
         </small>
@@ -76,7 +86,8 @@ function TemplateGroup() {
             aria-pressed={index === selected.template?.slot}
             onClick={() => {
               select(scene, true)
-              play.showPoster(scenePosterFrame(scene, doc.fps), scene.start)
+              const { poster, start } = previewPart(parts[index], doc.fps)
+              play.showPoster(poster, start)
             }}
           >
             <span className="truncate">{t(`templateRoles.${item.slots[index].role}`)}</span>
@@ -86,12 +97,13 @@ function TemplateGroup() {
       <Button
         size="xs"
         variant="outline"
+        disabled={!available}
         onClick={() =>
           referenceTemplate({
             op: 'template',
             mode: 'customize',
             clip: selected.id,
-            template: { id: item.id, version: item.version, locale },
+            template: { id: ref.id, version: ref.version, locale },
           })
         }
       >
@@ -116,13 +128,15 @@ export function Inspector({
     selected: original,
     play,
     posters,
+    stills,
     change: save,
     apply,
     media,
     generate,
     reference,
   } = useWorkspace()
-  const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
+  const { t, i18n } = useTranslation('artifacts', { keyPrefix: 'video' })
+  const resourceNames = videoLabels(i18n.language)
   const follow = tab === 'content' && original && !isSound(original.track)
   const at = useStore(play.store, (s) => (follow && !s.playing ? s.frame : -1))
   if (!original) return null
@@ -157,15 +171,36 @@ export function Inspector({
   const shot = c.shot
   const shotLocked = !!shot && !!doc.lockedShots?.includes(shot)
   const asset = doc.assets.find((a) => a.id === c.asset)
-  const visualId =
-    c.asset ?? doc.clips.find((item) => item.track === 'main' && item.shot === c.shot)?.asset
-  const poster = visualId && posters[visualId]
+  const visual = c.asset
+    ? c
+    : shot && doc.clips.find((item) => item.track === 'main' && item.shot === shot)
+  const visualAsset = asset ?? (visual && doc.assets.find((item) => item.id === visual.asset))
+  const poster =
+    visual &&
+    visualAsset &&
+    (filmstripFrame(
+      visualAsset,
+      stills[visualAsset.id],
+      (visual.trim ?? 0) + sourceFrames(visual) / 2,
+    ) ??
+      posters[visualAsset.id])
   const text = isText(c.track)
   const sound = isSound(c.track)
+  const resetTransform = {
+    x: 0,
+    y: textDefaults(c.track).y,
+    scale: 100,
+    rotation: 0,
+    opacity: 100,
+    flipX: undefined,
+    crop: 0,
+  }
+  const section = tab === 'grade' ? 'effects' : tab
   const tabs: { value: InspectorTab; label: string }[] = [
     { value: 'content', label: t(sound ? 'audioTab' : text ? 'text' : 'visualTab') },
   ]
-  if (!sound) tabs.push({ value: 'motion', label: t('motion') })
+  if (!sound)
+    tabs.push({ value: 'motion', label: t('motion') }, { value: 'effects', label: t('fxTab') })
   tabs.push({ value: 'timing', label: t('timingTab') })
   if (main) tabs.push({ value: 'script', label: t('scriptTab') })
   const groups = shots(doc)
@@ -207,13 +242,13 @@ export function Inspector({
           size="small"
           itemClassName="px-1.5 text-small"
           aria-label={t('props')}
-          value={tab}
+          value={section}
           segments={tabs}
-          onChange={setTab}
+          onChange={(next) => setTab(next === 'effects' && !c.effects?.length ? 'grade' : next)}
         />
         <Tool icon={Cancel01Icon} label={t('close')} action={close} />
       </div>
-      <div className="kv-properties" key={tab}>
+      <div className="kv-properties" key={section}>
         {tab === 'content' && original.template && <TemplateGroup />}
         {shot && (tab === 'timing' || shotLocked) && (
           <div className="kv-shot-lock">
@@ -255,7 +290,7 @@ export function Inspector({
               <div>
                 <b className="truncate" title={asset?.name}>
                   {c.sound
-                    ? t(`sounds.${c.sound}`)
+                    ? resourceNames.sounds[c.sound]
                     : c.scene
                       ? t(c.scene.kind)
                       : (asset?.name ?? t('missingShot'))}
@@ -365,6 +400,7 @@ export function Inspector({
                 maxLength={4000}
                 onChange={(e) => change({ text: e.target.value }, 'text')}
               />
+              <TextFields clip={original} />
               <Field label={t('face')}>
                 <Choice
                   label={t('face')}
@@ -411,19 +447,15 @@ export function Inspector({
                   <b>{t('transform')}</b>
                   <span className="flex-1" />
                   <Tool
-                    label={t('reset')}
+                    label={t('resetTransform')}
                     icon={ArrowReloadHorizontalIcon}
-                    action={() =>
-                      change({
-                        x: 0,
-                        y: textDefaults(c.track).y,
-                        scale: 100,
-                        rotation: 0,
-                        flipX: undefined,
-                        crop: 0,
-                        opacity: 100,
-                      })
+                    disabled={
+                      !c.keyframes?.length &&
+                      !c.flipX &&
+                      !c.crop &&
+                      TRANSFORM_KEYS.every((key) => pose[key] === resetTransform[key])
                     }
+                    action={() => change(resetTransform)}
                   />
                 </div>
                 <Keyframes clip={original} frame={frame} />
@@ -490,7 +522,12 @@ export function Inspector({
               </section>
             </>
           )}
+          {(tab === 'effects' || tab === 'grade') && !sound && (
+            <VisualControls clip={original} tab={tab} choose={setTab} />
+          )}
           {tab === 'motion' && main && <TransitionFields clip={original} />}
+          {tab === 'motion' && <LayerAnimation clip={original} />}
+
           {tab === 'motion' && (
             <section>
               <b>{t('motionStyle')}</b>

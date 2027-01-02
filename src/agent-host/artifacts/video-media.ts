@@ -3,28 +3,35 @@ import { basename, join } from 'node:path'
 import { publicItem, VideoLibrary } from '@shared/video-library'
 import { parseVideo } from '@shared/video'
 import type { VideoModels } from '@shared/video-api'
+import type { EnvironmentService } from '../shell-env'
 import type { Handlers } from '../rpc'
 import { HostError, invalidParams } from '../errors'
 import { generateWithProvider, videoProvider, type MediaProviders } from './video-provider'
 import { callImage } from './image-tool'
 import { callSpeech } from './speech-tools'
+import { transcribeVideo } from './video-transcription'
 import type { ArtifactStore } from './store'
 
 export function videoMedia(deps: {
   store: ArtifactStore
+  env: Pick<EnvironmentService, 'ready' | 'agentEnv'>
   providers: MediaProviders
   root: string
   image: () => Parameters<typeof callImage>[0]
   speech: () => Parameters<typeof callSpeech>[0]
 }): Pick<
   Handlers,
-  'artifacts.videoModels' | 'artifacts.generateVideoMedia' | 'artifacts.stopVideoMedia'
+  | 'artifacts.videoModels'
+  | 'artifacts.generateVideoMedia'
+  | 'artifacts.stopVideoMedia'
+  | 'artifacts.transcribeVideo'
 > {
   const { store } = deps
   const active = new Map<string, AbortController>()
   const catalog = (): VideoModels => ({
     images: (deps.image()?.models ?? []).map((m) => ({ id: m.id, price: m.priceMicroCny ?? null })),
     speech: !!deps.speech()?.tts,
+    transcription: !!deps.speech()?.asr,
     providers: deps.providers.list().flatMap((p) => videoProvider(p) ?? []),
   })
   function local(device: unknown) {
@@ -34,6 +41,18 @@ export function videoMedia(deps: {
     'artifacts.videoModels': (_, ctx) => {
       local(ctx.device)
       return catalog()
+    },
+    'artifacts.transcribeVideo': async (input, ctx) => {
+      local(ctx.device)
+      const key = input.id + ':' + input.clip
+      if (active.has(key)) throw invalidParams('A media request is already in progress')
+      const controller = new AbortController()
+      active.set(key, controller)
+      try {
+        return await transcribeVideo(deps, input, controller.signal)
+      } finally {
+        active.delete(key)
+      }
     },
     'artifacts.stopVideoMedia': async ({ id, clip }, ctx) => {
       local(ctx.device)

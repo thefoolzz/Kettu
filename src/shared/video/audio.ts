@@ -1,5 +1,6 @@
 import type { VideoClip, VideoOperation, VideoProject } from '../video'
 import { findSound, soundFrames, type SoundId } from './audio-catalog'
+import { bundledSound, catalogSound, type VideoResource } from './catalog'
 import { uid } from './operations'
 import { clamp, end, mainClips, mainEnd, nearestBeat, retimeBoundaries, shots } from './timing'
 import { transitionSources } from './transitions'
@@ -8,14 +9,29 @@ import { curve } from './animation'
 export function addSound(
   doc: VideoProject,
   op: Extract<VideoOperation, { op: 'sound' }>,
+  catalog?: VideoResource[],
+  mediaKey?: string,
 ): VideoProject | string {
-  const sound = findSound(op.sound)
-  if (!sound) return 'Unknown audio resource.'
+  const item = catalog && catalogSound(catalog, op.sound, op.version)
+  const unavailable = 'Unknown audio resource or version.'
+  if (catalog ? !item : (op.version ?? 1) !== 1) return unavailable
+  const sound = item ? bundledSound(item) : findSound(op.sound)
+  const source = item ? { track: item.kind, ...item.params } : sound
+  if (!source || (!sound && !mediaKey)) return unavailable
+  const { track } = source
   const prior = doc.clips.find((c) => c.id === op.clip)
-  if (op.clip && prior?.track !== sound.track) return 'Choose a clip on the matching audio track.'
+  if (op.clip && prior?.track !== track) return 'Choose a clip on the matching audio track.'
   const start = prior?.start ?? op.frame ?? 0
-  const frames = soundFrames(sound, doc.fps)
-  const music = sound.track === 'music'
+  let asset =
+    !sound && mediaKey
+      ? doc.assets.find((a) => a.kind === 'audio' && a.key === mediaKey)
+      : undefined
+  const frames = asset?.frames ?? soundFrames(sound ?? source, doc.fps)
+  if (item && !sound && !asset) {
+    asset = { id: uid(), kind: 'audio', key: mediaKey, name: item.name, frames }
+    doc = { ...doc, assets: [...doc.assets, asset] }
+  }
+  const music = track === 'music'
   const remaining = mainEnd(doc) - start
   const duration = music
     ? (prior?.duration ?? (remaining > 0 ? remaining : frames))
@@ -27,19 +43,19 @@ export function addSound(
     id: prior?.id ?? op.newId ?? uid(),
     start,
     duration,
-    track: sound.track,
+    track,
     shot:
       prior?.shot ??
       (music
         ? undefined
         : mainClips(doc).findLast((c) => c.start <= start && end(c) > start)?.shot),
-    asset: undefined,
+    asset: asset?.id,
     gain: undefined,
     trim: undefined,
     sourceDuration: undefined,
-    sound: sound.id,
+    sound: sound?.id,
     loop: music,
-    bpm: music ? sound.bpm : undefined,
+    bpm: 'bpm' in source ? source.bpm : undefined,
     beatOffset: undefined,
     volume: op.volume ?? prior?.volume ?? (music ? 46 : 55),
   }
@@ -49,11 +65,16 @@ export function addSound(
   }
 }
 
-export function cutSounds(doc: VideoProject) {
+export function cutSounds(
+  doc: VideoProject,
+  targets?: ReadonlySet<string>,
+  catalog?: VideoResource[],
+) {
   const cuts = transitionSources(doc)
   const occupied = new Set(doc.clips.filter((c) => c.track === 'sfx').map((c) => c.start))
   const clips: VideoClip[] = []
   for (const clip of mainClips(doc)) {
+    if (targets && !targets.has(clip.id)) continue
     const cut = cuts.get(clip.id)
     if (!cut || clip.start !== cut.start || occupied.has(clip.start)) continue
     const kind = cut.kind
@@ -71,9 +92,16 @@ export function cutSounds(doc: VideoProject) {
     if (scene?.kind === 'counter') id = 'count-up'
     if (scene?.kind === 'endCard' && id === 'silk-pass') id = 'brand-bell'
     if (scene?.kind === 'wordStack' && id === 'silk-pass') id = 'soft-pop'
+    if (catalog) {
+      const item = catalogSound(catalog, id)
+      if (!item || !bundledSound(item)) continue
+    }
     const sound = findSound(id)!
     clips.push({
-      id: uid(),
+      id:
+        targets && !doc.clips.some((c) => c.id === clip.id + '-sfx') && clip.id.length <= 76
+          ? clip.id + '-sfx'
+          : uid(),
       sound: id,
       track: 'sfx',
       start: clip.start,

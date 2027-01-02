@@ -9,9 +9,12 @@ import {
   openBrowser,
   renderFrames,
   renderMedia,
+  renderStill,
   RenderInternals,
   selectComposition,
 } from '@remotion/renderer'
+import { renderTiming } from './render-timing'
+import { exportDimensions, targetBitrate, type VideoExport } from '@shared/video/export'
 import { parseRange } from '@shared/media'
 import { videoLength, type VideoProject } from '@shared/video'
 import { validFrames, MAX_FRAME_BASE64 } from '@shared/video/frames'
@@ -20,7 +23,7 @@ export type RenderTask = {
   project: VideoProject
   media: { id: string; file: string; mime: string; size: number }[]
   bundle: string
-} & ({ output: string; quality: 'high' | 'standard' } | { frames: number[] })
+} & ({ output: string; settings: VideoExport } | { frames: number[] })
 
 async function browser() {
   const candidates =
@@ -106,7 +109,17 @@ async function render(task: RenderTask) {
     const sources = Object.fromEntries(
       [...routes].map(([route, source]) => [source.id, `http://127.0.0.1:${address.port}${route}`]),
     )
-    const inputProps = { project: task.project, sources }
+    const output = 'settings' in task ? task.settings : undefined
+    const timing = output ? renderTiming(task.project, output) : undefined
+    const transparent =
+      output?.format === 'webm' || (output?.format === 'png' && output.transparent)
+    const inputProps = {
+      project: timing?.project ?? task.project,
+      sources,
+      transparent,
+      // A short clip after a gap can fall entirely between two output samples.
+      ...(timing && { minimumFrames: timing.range[1] + 1 }),
+    }
     instance = await openBrowser('chrome', { browserExecutable })
     const ffmpeg = RenderInternals.getExecutablePath({
       type: 'ffmpeg',
@@ -152,12 +165,32 @@ async function render(task: RenderTask) {
       result.cleanup()
       return task.frames.map((frame) => images.get(frame))
     }
+    const settings = task.settings
+    const { scale } = exportDimensions(task.project, settings.resolution)
+    if (settings.format === 'png') {
+      await renderStill({
+        ...options,
+        composition,
+        frame: settings.frame,
+        scale,
+        imageFormat: 'png',
+        output: task.output,
+      })
+      return
+    }
     let percent = 0
+    const alpha = settings.format === 'webm'
     await renderMedia({
       ...rendering,
-      codec: 'h264',
+      codec: alpha ? 'vp9' : 'h264',
+      imageFormat: alpha ? 'png' : 'jpeg',
+      pixelFormat: alpha ? 'yuva420p' : 'yuv420p',
+      hardwareAcceleration: alpha ? 'disable' : 'if-possible',
+      scale,
+      frameRange: timing!.range,
       outputLocation: task.output,
-      crf: task.quality === 'high' ? 16 : 21,
+      videoBitrate: `${targetBitrate(settings)}k`,
+      jpegQuality: settings.quality === 'high' ? 96 : 90,
       onProgress: ({ progress }) => {
         const next = Math.min(99, Math.floor(progress * 100))
         if (next > percent) {

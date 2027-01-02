@@ -1,4 +1,6 @@
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react'
+import { lazyPart } from '@renderer/components/lazy-part'
+import { PartBoundary } from '@renderer/components/part-boundary'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -9,6 +11,7 @@ import {
   Invoice01Icon,
   Activity01Icon,
   Layers01Icon,
+  Film02Icon,
   Sun01Icon,
   Moon02Icon,
   RefreshIcon,
@@ -33,11 +36,13 @@ import { useWords } from './words'
 import { api, DiscoverModels, memberPage, passwordMinimum } from './client'
 import './portal.css'
 
+const VideoAssets = lazyPart(() => import('./video-assets'))
 const pages = {
   overview: DashboardSquare01Icon,
   users: UserIcon,
   orders: Invoice01Icon,
   models: Layers01Icon,
+  videoAssets: Film02Icon,
   requests: Activity01Icon,
   settings: Settings01Icon,
 }
@@ -251,29 +256,36 @@ function Console({ token, logout }: { token: string; logout: (changed?: boolean)
               rows="button"
               className="grid grid-cols-2 gap-1 sm:grid-cols-3 md:grid-cols-1"
             >
-              {primaryPages.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-current={
-                    key === view ||
-                    related[key] === view ||
-                    (view === 'reviews' && key === 'overview')
-                      ? 'page'
-                      : undefined
-                  }
-                  className="focus-ring relative flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2.5 text-left aria-[current=page]:bg-(--bg-selected) aria-[current=page]:font-semibold"
-                  onClick={() => go(key)}
-                >
-                  <HugeiconsIcon icon={pages[key]} size={17} strokeWidth={1.9} />
-                  {t(key)}
-                  {key === 'overview' && !!data?.report.pending && (
-                    <span className="ml-auto rounded-full bg-warning-tint px-2 text-hint text-warning">
-                      {data.report.pending}
-                    </span>
-                  )}
-                </button>
-              ))}
+              {primaryPages
+                .filter(
+                  (key) =>
+                    key !== 'videoAssets' ||
+                    loaded?.data.role === 'owner' ||
+                    loaded?.data.role === 'operator',
+                )
+                .map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-current={
+                      key === view ||
+                      related[key] === view ||
+                      (view === 'reviews' && key === 'overview')
+                        ? 'page'
+                        : undefined
+                    }
+                    className="focus-ring relative flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2.5 text-left aria-[current=page]:bg-(--bg-selected) aria-[current=page]:font-semibold"
+                    onClick={() => go(key)}
+                  >
+                    <HugeiconsIcon icon={pages[key]} size={17} strokeWidth={1.9} />
+                    {t(key)}
+                    {key === 'overview' && !!data?.report.pending && (
+                      <span className="ml-auto rounded-full bg-warning-tint px-2 text-hint text-warning">
+                        {data.report.pending}
+                      </span>
+                    )}
+                  </button>
+                ))}
             </GlideList>
           </nav>
           <div className="mt-auto grid gap-3 border-t border-default px-2 pt-4">
@@ -443,7 +455,20 @@ function Console({ token, logout }: { token: string; logout: (changed?: boolean)
               forget={(item) => keep((all) => all.filter((d) => item !== d))}
             />
           )}
-          {data ? (
+          {view === 'videoAssets' && data ? (
+            <PartBoundary fallback={<Loading />}>
+              {data.videoAssets ? (
+                <VideoAssets
+                  rows={data.videoAssets}
+                  token={token}
+                  refresh={() => refresh((n) => n + 1)}
+                  logout={logout}
+                />
+              ) : (
+                <Alert code="unavailable" />
+              )}
+            </PartBoundary>
+          ) : data ? (
             <AdminViews
               key={JSON.stringify(route)}
               data={data}

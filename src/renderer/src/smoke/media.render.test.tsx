@@ -4,7 +4,9 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MediaGrant } from '@shared/media'
 import type { BotView } from '@shared/bots'
+import { findTemplate, slotScene } from '@shared/video/template-catalog'
 import { TooltipProvider } from '@renderer/components/ui/tooltip'
+import { SceneArtwork } from '@renderer/features/artifacts/video/scene-artwork'
 import { BotSpacePreview } from '@renderer/features/bots/bot-panel-views'
 import { FilePreview } from '@renderer/features/files/file-preview'
 import type { PlayedMedia } from '@renderer/features/session/media/carried'
@@ -50,6 +52,12 @@ afterEach(() => {
   act(() => closedViewer())
   guard.restore()
   vi.restoreAllMocks()
+})
+
+it('mounts film thumbnails outside a Remotion composition', () => {
+  const scene = slotScene(findTemplate('travel')!, 0, 'zh-CN')
+  render(<SceneArtwork scene={scene} />, guard.rootOptions)
+  guard.expectNoCrash('SceneArtwork')
 })
 
 describe('The zoom of a picture', () => {

@@ -6,8 +6,12 @@ import { ARTIFACT_ID } from '@shared/artifacts'
 import { parseVideo, isSound, videoLength, type VideoAsset } from '@shared/video'
 import { VideoLibrary, videoFileType } from '@shared/video-library'
 import { validFrames, type VideoFrameRequest } from '@shared/video/frames'
+import { exportSettings, exportClips } from '@shared/video/export'
+
 import { activeTransitions, transitionSources } from '@shared/video/transitions'
 import type { AgentHost } from '../agent-host'
+import type { HostToMain, MainToHost } from '@shared/host-control'
+import type { VideoCatalogResult } from '@shared/video-api'
 import type { RenderTask } from './worker'
 import { t } from '../i18n'
 import type { PreviewInput } from './preview'
@@ -15,6 +19,39 @@ import type { PreviewInput } from './preview'
 export function videoId(id: unknown): string {
   if (typeof id !== 'string' || !ARTIFACT_ID.test(id)) throw new Error('Invalid video id')
   return id
+}
+
+export async function attachResource(
+  host: Pick<AgentHost, 'artifactContent' | 'videoResources'>,
+  dataPath: string,
+  raw: unknown,
+  ref: unknown,
+) {
+  const { lookup } = videoSources(host, dataPath)
+  const { id, library } = await lookup(raw)
+  const item = await host.videoResources.attach(id, library, ref)
+  if ((await lookup(id)).library.root !== library.root) throw new Error('Account changed')
+  return item
+}
+
+export async function videoCatalogRequest(
+  host: Pick<AgentHost, 'artifactContent' | 'videoResources'>,
+  { requestId, request }: Extract<HostToMain, { type: 'host:video-catalog' }>,
+  send: (answer: MainToHost) => void,
+) {
+  if (typeof requestId !== 'string' || !requestId || requestId.length > 80) return
+  let result: VideoCatalogResult = null
+  try {
+    if (request.action === 'list') result = await host.videoResources.catalog(false)
+    if (request.action === 'use') await host.videoResources.usage(request.ref, 'use')
+    if (request.action === 'attach') {
+      const { key } = await attachResource(host, app.getPath('userData'), request.id, request.ref)
+      result = { key }
+    }
+  } catch {
+    // A failed grant must not expose a local path or account service error to a tool.
+  }
+  send({ type: 'host:video-catalog-result', requestId, result })
 }
 export async function builtInAudio(raw: unknown) {
   const sound = findSound(raw)
@@ -74,12 +111,14 @@ export function videoSources(host: Pick<AgentHost, 'artifactContent'>, dataPath:
   async function project(
     raw: unknown,
     version: number,
-    mode: 'preview' | 'export' | VideoFrameRequest = 'preview',
+    mode: 'preview' | { export: unknown } | VideoFrameRequest = 'preview',
     signal?: AbortSignal,
   ) {
     const found = await documentAt(raw, version)
     const { id, content, doc } = found
-    const request = typeof mode === 'object' ? mode : null
+    const request = typeof mode === 'object' && 'frames' in mode ? mode : null
+    const settings =
+      typeof mode === 'object' && 'export' in mode ? exportSettings(doc, mode.export) : undefined
     if (
       request &&
       ((content.ownerAccountId ?? null) !== request.ownerAccountId ||
@@ -87,17 +126,16 @@ export function videoSources(host: Pick<AgentHost, 'artifactContent'>, dataPath:
     )
       throw new Error('Invalid video inspection')
     const media: RenderTask['media'] = []
-    const needed = new Set(
-      doc.clips
-        .filter(
+    const active = settings
+      ? exportClips(doc, settings)
+      : doc.clips.filter(
           (c) =>
             !doc.hidden?.includes(c.track) &&
             (!request ||
               (!isSound(c.track) &&
                 request.frames.some((f) => f >= c.start && f < c.start + c.duration))),
         )
-        .map((c) => c.asset),
-    )
+    const needed = new Set(active.map((c) => c.asset))
     if (request) {
       const transitions = transitionSources(doc)
       for (const frame of request.frames) {
@@ -115,13 +153,11 @@ export function videoSources(host: Pick<AgentHost, 'artifactContent'>, dataPath:
         if (mode !== 'preview') throw new Error(t('video.missing', { name: a.name }))
       }
     }
-    if (mode === 'export') {
-      const sounds = new Set(
-        doc.clips.filter((c) => c.sound && !doc.hidden?.includes(c.track)).map((c) => c.sound),
-      )
+    if (settings && settings.format !== 'png') {
+      const sounds = new Set(active.flatMap((c) => (c.sound ? [c.sound] : [])))
       for (const sound of sounds) media.push(await builtInAudio(sound))
     }
-    return { id, doc, media, title: content.title }
+    return { id, doc, media, title: content.title, settings }
   }
   return { lookup, documentAt, resolveAsset, project }
 }

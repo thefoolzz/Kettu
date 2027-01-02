@@ -1,30 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ArtifactSummary } from '@shared/artifacts'
-import { videoLength, type VideoProject, type VideoClip } from '@shared/video'
+import { isSound, videoLength, type VideoProject, type VideoClip } from '@shared/video'
+import { changedEffectFrames } from '@shared/video/visual-catalog'
+import { changedAnimationFrames } from '@shared/video/visual-motion'
 import { defaultAt, end, shots } from '@shared/video/operations'
 import { openingVisual, scenePosterFrame } from '@shared/video/scenes'
 import { transitionSources, transitionFrame } from '@shared/video/transitions'
 import { TRANSITION_KEYS } from '@shared/video/transition-catalog'
 import { pairedTemplateClip } from '@shared/video/templates'
-import { emitAppEvent, onAppEvent } from '@renderer/app/events'
+import type { VideoResource } from '@shared/video/catalog'
+import { onAppEvent } from '@renderer/app/events'
 import { toast } from '@renderer/components/ui/toast'
 import { readJson, writeJson } from '@renderer/lib/storage'
+import { setViewerState } from '@renderer/stores/artifact-viewer'
 import { setPaneSelection } from '@renderer/stores/artifacts'
-import {
-  openArtifactTab,
-  openSessionWithArtifact,
-  panelSession,
-  shownPanel,
-  useViewStore,
-} from '@renderer/stores/view'
+import { artifactShown, shownPanel, useViewStore } from '@renderer/stores/view'
 import { useSessionsStore } from '@renderer/stores/sessions'
 import { toAttachedArtifact } from '@renderer/features/session/composer/artifact-attachments'
-import { editInNewSession } from '../../send-targets'
+import { openArtifactInChat } from '../../send-targets'
 import type { TemplateAction } from '../reference'
-import type { View } from '../workbench'
+import type { Library, View } from '../workbench'
 import type { DocumentHistory, Snapshot } from './project-history'
-import { transport } from './transport'
+import { createTimelineView, transport } from './transport'
 import {
   clipSelection,
   offeredTemplate,
@@ -35,6 +33,7 @@ import {
 
 interface ViewState {
   view: View
+  timeline: ReturnType<typeof createTimelineView>
   frame: number
   rewind?: number
   selection?: string
@@ -67,6 +66,7 @@ function startingPoint(key: string, doc: VideoProject): ViewState {
     opening?.scene && !opening.start && !opening.trim ? scenePosterFrame(opening, doc.fps) : 0
   return {
     view: last?.view ?? 'timeline',
+    timeline: createTimelineView(),
     frame: last?.frame ?? poster,
     rewind: poster > 0 ? 0 : last?.rewind,
     selection: doc.clips.find((c) => c.id === last?.selection)?.id,
@@ -75,6 +75,7 @@ function startingPoint(key: string, doc: VideoProject): ViewState {
 
 export function useVideoSelection({
   id,
+  catalog,
   title,
   panel,
   session,
@@ -88,9 +89,9 @@ export function useVideoSelection({
   compact,
   wide,
   inspect,
-  showMedia,
 }: {
   id: string
+  catalog: VideoResource[]
   title: string
   panel: string | null
   session?: string
@@ -104,7 +105,6 @@ export function useVideoSelection({
   compact: boolean
   wide: boolean
   inspect: (value: boolean) => void
-  showMedia: (value: boolean) => void
 }) {
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
   const { doc, version } = state
@@ -120,8 +120,24 @@ export function useVideoSelection({
         : undefined,
     )
   })
-  const [view, setView] = useState<View>(position.view)
+  const [view, showView] = useState<View>(position.view)
+  function setView(next: View) {
+    // Opening the storyboard from the library can move to a tab before React commits the change.
+    const current = positions.get(key)
+    if (current) current.view = next
+    showView(next)
+  }
   const [selected, choose] = useState(position.selection)
+  const [library, setLibrary] = useState<Library | null>(() => {
+    const saved = position.timeline.getState().template
+    return saved?.version === version && saved.draft.clip === selected ? 'templates' : null
+  })
+  const showMedia = useCallback((open: boolean) => setLibrary(open ? 'media' : null), [])
+  useEffect(() => {
+    const timeline = position.timeline
+    if (library !== 'templates' && timeline.getState().template)
+      timeline.setState({ template: undefined })
+  }, [position, library])
   const [pin, pinTo] = useState(position.pin)
   const [quoted, quote] = useState(position.quoted)
   const picked = project.clips.find((c) => c.id === selected)
@@ -161,8 +177,14 @@ export function useVideoSelection({
       prior && TRANSITION_KEYS.some((k) => prior[k] !== target[k])
         ? transitionSources(state.doc).get(target.id)
         : null
-    if (cut) play.showPoster(transitionFrame(target, cut.duration), target.start)
+    const effect = changedEffectFrames(target, prior)[0]
+    const animation = changedAnimationFrames(target, prior, state.doc.fps)[0]
+    if (effect !== undefined) play.showPoster(effect, target.start)
+    else if (cut) play.showPoster(transitionFrame(target, cut.duration), target.start)
+    else if (animation !== undefined) play.showPoster(animation, target.start)
     else if (visual.scene) play.showPoster(scenePosterFrame(visual, state.doc.fps), target.start)
+    else if (isSound(target.track) && play.frame() >= target.start && play.frame() < end(target))
+      play.seek(state.doc, play.frame())
     else play.seek(state.doc, target.start)
     if (!wide) showMedia(false)
     if (!compact) inspect(true)
@@ -183,6 +205,7 @@ export function useVideoSelection({
   useEffect(() => {
     positions.set(key, {
       view,
+      timeline: position.timeline,
       selection: selected,
       pin,
       quoted,
@@ -202,7 +225,10 @@ export function useVideoSelection({
       const recent = recentPositions()
         .filter((r) => r.key !== key)
         .slice(0, 59)
-      writeJson(POSITION_KEY, [{ key, view, frame, rewind, selection: selected }, ...recent])
+      writeJson(POSITION_KEY, [
+        { key, view: prev?.view ?? view, frame, rewind, selection: selected },
+        ...recent,
+      ])
     }
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = play.store.subscribe(({ playing }) => {
@@ -248,21 +274,27 @@ export function useVideoSelection({
     if (!current && !pin) return
     if (!current || !('operation' in current)) {
       if (link)
-        offerVideo(title, clipSelection(id, panel, state, link, quoted, !!pin, posters, list))
+        offerVideo(
+          title,
+          play.frame,
+          clipSelection(id, panel, state, link, quoted, !!pin, posters, list),
+          current?.inChat,
+        )
       else if (current) setPaneSelection(null)
       return
     }
     const next = templateSelection(
       id,
+      catalog,
       panel,
       state,
       current.operation,
       !!current.browsing,
       current.focusedSlot,
     )
-    if (next) offerVideo(title, next)
+    if (next) offerVideo(title, play.frame, next, current.inChat)
     else setPaneSelection(null)
-  }, [panel, link, project, doc, id, state, title, list, pin, quoted, posters])
+  }, [panel, link, project, doc, id, catalog, state, title, list, pin, quoted, posters, play])
 
   function warn(message: string) {
     toast(message, undefined, { tone: 'warning' })
@@ -275,6 +307,7 @@ export function useVideoSelection({
     if (c)
       offerVideo(
         title,
+        play.frame,
         clipSelection(
           id,
           panel,
@@ -320,6 +353,7 @@ export function useVideoSelection({
     operation?: TemplateAction,
     focusedSlot?: number,
   ) {
+    play.pause()
     if (!(await history.save())) {
       warn(t(history.read()?.status === 'conflict' ? 'changed' : 'failed'))
       return
@@ -329,6 +363,11 @@ export function useVideoSelection({
       warn(t('templateUpdated'))
       return
     }
+    // Saving can finish after a tab or conversation switch.
+    const current = useViewStore.getState()
+    if (panel) {
+      if (shownPanel(current) !== panel || !artifactShown(current, panel, id)) return
+    } else if (current.main.kind !== 'artifact' || current.main.id !== id) return
     pinTo(undefined)
     quote(frame)
     let side = panel
@@ -337,26 +376,26 @@ export function useVideoSelection({
       if (prev) {
         prev.pin = undefined
         prev.quoted = frame
+        if (clip) prev.selection = clip.id
       }
-      if (chat && !chat.archivedAt) {
-        openSessionWithArtifact(chat.id, chat.projectPath, id)
-        side = chat.id
-      } else if (summary) {
-        await editInNewSession(summary.project, toAttachedArtifact(summary))
-        side = shownPanel(useViewStore.getState())
-        if (side) openArtifactTab(side, id)
-      }
+      if (!summary) return warn(t('openFailed'))
+      const attachment = clip || operation ? undefined : toAttachedArtifact(summary)
+      side = await openArtifactInChat(summary, chat ?? null, attachment)
+      if (!side) return
     }
-    if (!side) return warn(t('openFailed'))
     if (operation) {
-      const item = templateSelection(id, side, saved, operation, false, focusedSlot)
+      const item = templateSelection(id, catalog, side, saved, operation, false, focusedSlot)
       if (!item) return warn(t('templateUpdated'))
-      offerVideo(title, item)
+      offerVideo(title, play.frame, item, true)
     } else if (clip) {
-      offerVideo(title, clipSelection(id, side, saved, clip, frame, false, posters, list))
+      offerVideo(
+        title,
+        play.frame,
+        clipSelection(id, side, saved, clip, frame, false, posters, list),
+        true,
+      )
     }
-    const sessionId = panelSession(side)
-    requestAnimationFrame(() => emitAppEvent({ kind: 'focus-composer', sessionId }))
+    setViewerState(id, { focusVideo: { panel: side, target: 'composer' } })
   }
   function referenceTemplate(
     operation: TemplateAction,
@@ -371,13 +410,13 @@ export function useVideoSelection({
       return
     }
     if (intent === 'chat') {
-      play.pause()
       void reference(undefined, undefined, operation, focusedSlot).catch(() =>
         warn(t('openFailed')),
       )
     } else if (panel) {
       const item = templateSelection(
         id,
+        catalog,
         panel,
         state,
         operation,
@@ -385,7 +424,7 @@ export function useVideoSelection({
         focusedSlot,
       )
       if (!item) return
-      offerVideo(title, item)
+      offerVideo(title, play.frame, item, intent === 'sync' && current?.inChat)
     }
   }
   const clearTemplate = useCallback(() => {
@@ -393,6 +432,10 @@ export function useVideoSelection({
   }, [id, panel])
   return {
     play,
+    timelineView: position.timeline,
+    library,
+    setLibrary,
+    showMedia,
     view,
     setView,
     picked,

@@ -15,7 +15,7 @@ export function RenderRoot() {
       calculateMetadata={({ props }) => ({
         ...videoSize(props.project.ratio),
         fps: props.project.fps,
-        durationInFrames: Math.max(1, videoLength(props.project)),
+        durationInFrames: Math.max(1, videoLength(props.project), props.minimumFrames ?? 0),
       })}
     />
   )

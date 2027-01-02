@@ -22,7 +22,7 @@ import { lazyPart, lazySoon } from '@renderer/components/lazy-part'
 import { PartBoundary } from '@renderer/components/part-boundary'
 import { ArtifactLoading } from '@renderer/features/artifacts/artifact-loading'
 import { ArtifactViewer } from '@renderer/features/artifacts/lazy'
-import { onAppEvent } from '@renderer/app/events'
+import { emitAppEvent, onAppEvent } from '@renderer/app/events'
 import {
   ResizableHandle,
   ResizablePanel,
@@ -54,6 +54,7 @@ import { prefersReducedMotion } from '@renderer/stores/settings'
 import { panelProjectOwner } from '@renderer/stores/panel-owner'
 import {
   botOfPanel,
+  closeSidePanel,
   isNewSessionPanel,
   keepSidePanelOpen,
   newSessionPanelHost,
@@ -69,7 +70,8 @@ import {
 } from '@renderer/stores/view'
 import { KIND_UI } from '@renderer/features/artifacts/kinds'
 import { artifactKind } from '@renderer/features/artifacts/model'
-import { useArtifactViewerStore } from '@renderer/stores/artifact-viewer'
+import { currentComposerTarget } from '@renderer/features/files/mention-lines'
+import { setViewerState, useArtifactViewerStore } from '@renderer/stores/artifact-viewer'
 import { useArtifactsStore } from '@renderer/stores/artifacts'
 import { useNarrowWindow, usePhoneWindow } from './narrow'
 import { OverlayBoundaryContext } from './overlay-boundary'
@@ -452,6 +454,36 @@ export function SidePanelArea({
   }, [held, videoWidth, editingVideo, maximized, areaRef, paneRef, contentRef, groupRef])
   const [folded, setFolded] = useState(false)
   const foldedRef = useRef(false)
+  // A video quote needs the real composer, including its unsent text. A folded column
+  // stays inert until the side panel finishes sliding away.
+  const quoteVideo = useArtifactViewerStore((s) => {
+    const focus = artifactId ? s.byId[artifactId]?.focusVideo : null
+    return focus?.panel === panel && focus.target === 'composer' ? artifactId : null
+  })
+  const revealChat = useRef<{ panel: string; id: string } | null>(null)
+  useLayoutEffect(() => {
+    if (quoteVideo && panel) {
+      setViewerState(quoteVideo, { focusVideo: undefined })
+      revealChat.current = { panel, id: quoteVideo }
+      if (compactPane || folded || contentRef.current?.isCollapsed()) {
+        closeSidePanel(panel)
+        return
+      }
+      if (maximized) {
+        useViewStore.setState({ sidePaneMaximized: false })
+        return
+      }
+    }
+    const request = revealChat.current
+    if (!request || maximized || folded) return
+    revealChat.current = null
+    requestAnimationFrame(() => {
+      const view = useViewStore.getState()
+      if (view.sideDoc[request.panel] !== 'artifact:' + request.id) return
+      const target = currentComposerTarget(request.panel)
+      if (target) emitAppEvent({ kind: 'focus-composer', paneId: target.paneId })
+    })
+  }, [quoteVideo, panel, compactPane, folded, maximized, contentRef])
   // Live flexGrow ratios while the outer divider is dragged so mid-drag re-renders never snap back.
   const liveDragLayoutRef = useRef<Layout | null>(null)
   const dragCleanupRef = useRef<(() => void) | null>(null)

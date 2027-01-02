@@ -106,6 +106,60 @@ describe('video artifact guards', () => {
     expect(() => read({ template: { ...template, script: 'x' } })).toThrow()
     expect(() => read({ template: { ...template, slot: -1 } })).toThrow()
   })
+  it('accepts bounded visual layers, text styling and cubic curves without renderer code', () => {
+    const read = (fields: object) =>
+      parseVideo(JSON.stringify({ ...video, clips: [{ ...main, ...fields }] }))
+    const enter = { kind: 'pop', frames: 10, strength: 60 }
+    const effect = {
+      kind: 'flare',
+      from: 5,
+      duration: 18,
+      strength: 75,
+      points: [{ frame: 5, strength: 20 }],
+    }
+    const point = { frame: 0, scale: 100, ease: [0.2, 0, 0.85, 1] }
+    const data = {
+      enter,
+      cycle: { kind: 'sway' },
+      exit: { kind: 'fade' },
+      effects: [effect],
+      grade: { shadows: 10, grain: 3 },
+      keyframes: [point],
+    }
+    expect(read(data).clips[0]).toMatchObject(data)
+    const text = {
+      track: 'subtitle',
+      shot: undefined,
+      asset: undefined,
+      text: 'On screen',
+      translation: 'Title',
+      reveal: 'karaoke',
+      highlight: 'screen',
+      accent: 'mint',
+    }
+    expect(read(text).clips[0]).toMatchObject({ translation: 'Title', reveal: 'karaoke' })
+    for (const fields of [
+      { enter: { ...enter, kind: 'unknown' } },
+      { cycle: enter },
+      { exit: { kind: 'fade', frames: 0 } },
+      { enter: { ...enter, css: 'url(x)' } },
+      { effects: [{ ...effect, kind: 'url(x)' }] },
+      { effects: [{ ...effect, from: 1.1 }] },
+      { effects: [{ ...effect, points: [{ frame: 2, strength: 101 }] }] },
+      { effects: [{ ...effect, points: [...effect.points, ...effect.points] }] },
+      { effects: Array(13).fill(effect) },
+      { grade: { exposure: 101 } },
+      { grade: { lut: 'file' } },
+      { grade: { grain: -3 } },
+      { translation: 'wrong track' },
+      { ...text, accent: 'url(x)' },
+      { ...text, reveal: 'html' },
+      { keyframes: [{ ...point, ease: [-1, 0, 1, 0] }] },
+      { keyframes: [{ ...point, ease: [0, 0.5, 1] }] },
+    ])
+      expect(() => read(fields)).toThrow()
+  })
+
   it('bounds stored motion data and rejects executable or unordered animation fields', () => {
     const read = (fields: unknown) =>
       parseVideo(JSON.stringify({ ...video, clips: [{ ...main, ...(fields as object) }] }))
@@ -256,10 +310,32 @@ describe('video artifact guards', () => {
     const visual = { ...main, asset: undefined, scene }
     const read = (clip: unknown) => parseVideo(JSON.stringify({ ...video, clips: [clip] }))
     expect(read(visual).clips[0].scene).toEqual(scene)
+    const illustrated = { ...scene, layout: 'split', photo: 'ridge' }
+    expect(read({ ...visual, scene: illustrated }).clips[0].scene).toEqual(illustrated)
+    const collage = {
+      kind: 'kinetic',
+      title: 'Travel',
+      subtitle: 'By rail',
+      palette: 'ember',
+      layout: 'photoTear',
+      photo: 'ridge',
+      extraPhotos: ['lake', 'pines'],
+    }
+    expect(read({ ...visual, scene: collage }).clips[0].scene).toEqual(collage)
+    for (const extraPhotos of [
+      'lake',
+      ['../lake'],
+      ['lake', 'https://example.com/a'],
+      ['sea', 'ridge', 'lake'],
+    ])
+      expect(() => read({ ...visual, scene: { ...collage, extraPhotos } })).toThrow()
     for (const change of [
       { kind: 'code' },
       { html: '<script>' },
       { palette: 'url(file:)' },
+      { layout: '__proto__' },
+      { photo: 'https://example.com/photo.webp' },
+      { photo: '../lake' },
       { rows: [] },
       { rows: Array(9).fill(scene.rows[0]) },
       { rows: [{ label: 'A', value: -5 }] },

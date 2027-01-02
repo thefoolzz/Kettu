@@ -2,7 +2,6 @@ import { MediaRange } from '@renderer/components/media-range'
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useStore } from 'zustand'
 import { useTranslation } from 'react-i18next'
-import { Player } from '@remotion/player'
 import {
   PlayIcon,
   PauseIcon,
@@ -42,11 +41,16 @@ import { Button } from '@renderer/components/ui/button'
 import { Choice, Tool } from './controls'
 import { toast } from '@renderer/components/ui/toast'
 import { canRecordPoint, recordTransform, transformAt } from '@shared/video/animation'
+import { useCanvasView } from './use-canvas-view'
+import { CanvasOptions } from './canvas-options'
+import type { PreviewMedia } from './use-preview-media'
 import { LayerHandles } from './layer-handles'
 import { useWorkspace } from './context'
-import { adjacentCut, clamp, patch, defaultAt, end, mainClips } from '@shared/video/operations'
+import { adjacentCut, clamp, patch, end, mainClips } from '@shared/video/operations'
 import { useFrame } from './state/transport'
-import { VideoComposition } from './composition'
+import { PreviewPlayer } from './preview-player'
+import { usePreviewRate } from './use-preview-timing'
+import { usePlaybackSources } from './use-sources'
 
 function Scrubber({ duration }: { duration: number }) {
   const { play, doc } = useWorkspace()
@@ -187,6 +191,7 @@ function Playback({
 }
 export function Preview({
   header,
+  previewMedia,
   project,
   ready,
   editing,
@@ -196,7 +201,8 @@ export function Preview({
   drag,
 }: {
   drag?: (doc: VideoProject | null) => void
-  header: ReactNode
+  header: (tools?: ReactNode) => ReactNode
+  previewMedia: PreviewMedia
   project: VideoProject
   ready: boolean
   editing: boolean
@@ -204,7 +210,8 @@ export function Preview({
   script: () => void
   edit: () => void
 }) {
-  const { sources, play, importMedia, apply, select } = useWorkspace()
+  const { id, sources: available, play, importMedia, apply, select } = useWorkspace()
+  const sources = usePlaybackSources(play, project, available)
   const stage = useRef<HTMLElement>(null)
   const screen = useRef<HTMLDivElement>(null)
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({})
@@ -330,18 +337,23 @@ export function Preview({
     root.addEventListener('lostpointercapture', release)
   }
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
-  const { attach, frame } = play
-  const props = useMemo(() => ({ project, sources }), [project, sources])
   const duration = videoLength(project)
+  const { fps, changeFps } = usePreviewRate(id, project.fps)
+  const view = useCanvasView(screen, !!duration && ready && !full)
   const size = videoSize(project.ratio)
   return (
     <section className="kv-stage" ref={stage}>
-      {!full && header}
+      {!full &&
+        header(
+          duration && ready ? (
+            <CanvasOptions view={view} media={previewMedia} fps={fps} changeFps={changeFps} />
+          ) : undefined,
+        )}
       {!ready ? (
         <Skeleton className="size-full" />
       ) : duration ? (
         <>
-          <div className="kv-picture">
+          <div className="kv-picture" {...view.events} data-pan={view.hand || undefined}>
             <div
               ref={screen}
               className="kv-screen"
@@ -353,28 +365,13 @@ export function Preview({
                   e.stopPropagation()
               }}
               style={{
+                ...view.style,
                 aspectRatio: size.width / size.height,
                 width: `min(100%, ${(size.width / size.height) * 100}cqh)`,
               }}
             >
-              <Player
-                ref={attach}
-                component={VideoComposition}
-                numberOfSharedAudioTags={0}
-                inputProps={props}
-                compositionWidth={size.width}
-                compositionHeight={size.height}
-                durationInFrames={duration}
-                fps={project.fps}
-                playbackRate={Number(rate)}
-                initialFrame={defaultAt(project, frame())}
-                moveToBeginningWhenEnded={false}
-                style={{ width: '100%', height: '100%' }}
-                clickToPlay
-                doubleClickToFullscreen={false}
-                errorFallback={() => <div className="kv-info">{t('decode')}</div>}
-              />
-              {drag && !full && <LayerHandles screen={screen} />}
+              <PreviewPlayer {...{ play, project, sources, fps }} rate={Number(rate)} />
+              {drag && !full && !view.hand && <LayerHandles screen={screen} />}
               {guides.x !== undefined && (
                 <span className="kv-align" data-axis="x" style={{ left: guides.x + '%' }} />
               )}

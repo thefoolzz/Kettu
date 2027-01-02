@@ -1830,6 +1830,7 @@ async function start(): Promise<void> {
     },
     marketAccount,
     accountId: activeAccountId,
+    videoCloud: cloudOn,
     platformModels: { base: accountBase, fetch: accountFetch, account: () => accountRef },
     market: callMarket,
     pluginHost: (run) => pluginHost.setWanted(run),

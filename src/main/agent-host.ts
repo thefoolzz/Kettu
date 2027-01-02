@@ -105,6 +105,8 @@ import usageWorkerPath from '../agent-host/usage/worker?modulePath'
 import { processControl, stopTrees, type ProcessId } from '../agent-host/process-tree'
 import { ContentCache } from './artifacts/content-cache'
 import { VideoFrameJobs } from './video/render'
+import { VideoResources } from './video/resources'
+import { videoCatalogRequest } from './video/sources'
 import type { BrowserOriginStore } from './browser/origins'
 import { computerHostOptions } from './computer-use'
 import { copyProtectedAttachmentInMain, fullDiskAccessStatus, pickAndCopyFile } from './file-access'
@@ -167,6 +169,7 @@ export interface AgentHostDeps {
   /** The active Kettu account id for artifact ownership and isolation, or null when signed out. */
   accountId?(): string | null
   platformModels?: PlatformOptions
+  videoCloud?(): boolean
   /** The window's color mode, which follows init at each start. */
   colorMode(): 'light' | 'dark'
   /** On Windows, whether the computer runs on battery, which follows init at each start. */
@@ -508,6 +511,7 @@ export class AgentHost {
   publishing?: MediaProposals
   private readonly host: UtilityHost<MainToHost, HostToMain>
   private readonly videoFrames = new VideoFrameJobs()
+  readonly videoResources: VideoResources
   private readonly platformModels?: PlatformModels
   private agentProcesses: ProcessId[] = []
   private readonly busyRequests = new Map<number, (result: BusyQueryResult<BusySession>) => void>()
@@ -585,6 +589,12 @@ export class AgentHost {
   private readonly pluginSystem: PluginSystem | undefined
 
   constructor(private readonly deps: AgentHostDeps) {
+    this.videoResources = new VideoResources(
+      app.getPath('userData'),
+      deps.platformModels,
+      () => deps.accountId?.() ?? null,
+      () => !!deps.videoCloud?.(),
+    )
     if (BUNDLED_CLAUDE && deps.platformModels) {
       this.platformModels = new PlatformModels(deps.platformModels, (catalog) => {
         this.host.post({ type: 'host:platform-models', catalog })
@@ -828,6 +838,7 @@ export class AgentHost {
    * protocol cannot serve the prior account's files, then updates the agent host.
    */
   pushAccount(accountId: string | null): void {
+    this.videoResources.currentAccountChanged()
     this.contents.clear()
     this.host.post({ type: 'host:account', accountId })
     void this.platformModels?.connect(accountId)
@@ -1402,6 +1413,9 @@ export class AgentHost {
 
   private receive(message: HostToMain): void {
     switch (message.type) {
+      case 'host:video-catalog':
+        void videoCatalogRequest(this, message, (answer) => this.host.post(answer))
+        return
       case 'host:video-frames':
       case 'host:video-frames-cancel':
         void this.videoFrames.receive(this, message, (answer) => this.host.post(answer))

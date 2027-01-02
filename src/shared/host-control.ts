@@ -178,6 +178,11 @@ export const HOLD_TASKS_AFTER = 2
 
 export type MainToHost =
   | {
+      type: 'host:video-catalog-result'
+      requestId: string
+      result: import('./video-api').VideoCatalogResult
+    }
+  | {
       type: 'host:video-frames-result'
       requestId: string
       result: import('./video/frames').VideoFrameResult
@@ -799,6 +804,11 @@ export type HostToMain =
       request: import('./video/frames').VideoFrameRequest
     }
   | { type: 'host:video-frames-cancel'; requestId: string }
+  | {
+      type: 'host:video-catalog'
+      requestId: string
+      request: import('./video-api').VideoCatalogRequest
+    }
   // Keep (or, with null, clear) a server's OAuth sign-in after the host connected, renewed or
   // disconnected it; main stores the text as it stores keys and pushes host:market-keys again.
   | { type: 'host:market-oauth'; serverId: string; state: string | null }

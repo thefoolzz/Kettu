@@ -14,6 +14,9 @@ import type { PluginTemplate } from './plugin-templates'
 import { ArtifactTools, TOOLS, type Caller } from './tools'
 import { artifactWrite } from './entries'
 import { emptyVideo, parseVideo } from '@shared/video'
+import { bundledResources } from '@shared/video/catalog-defaults'
+import type { VideoResource } from '@shared/video/catalog'
+import type { SlotInput } from '@shared/video/template-input'
 import { ArtifactTypes } from './types/registry'
 import { contentCapability } from './types/capability'
 import { writeContent } from './types/writes'
@@ -95,6 +98,88 @@ async function count(): Promise<number> {
 }
 
 describe('the artifact tools', () => {
+  it('resolves published versions and stores template fields and audio independently of the catalog', async () => {
+    const turn = {}
+    const base = bundledResources().find((r) => r.id === 'launch')!
+    const visual: SlotInput['visual'] = {
+      enter: { kind: 'rise', frames: 18 },
+      effects: [{ kind: 'glow', strength: 35 }],
+      grade: { contrast: 14 },
+    }
+    const film: VideoResource = {
+      ...base,
+      kind: 'film',
+      id: 'asset-' + 'a'.repeat(20),
+      version: 3,
+      name: 'Demo',
+      params: { id: 'launch', version: 1, slots: [{ title: 'Released', visual }] },
+    }
+    const song: VideoResource = {
+      ...base,
+      id: 'asset-' + 'b'.repeat(20),
+      name: 'Demo music',
+      kind: 'music',
+      params: { seconds: 4, bpm: 88 },
+      rights: 'Demo',
+      files: {
+        audio: { id: 'd'.repeat(32), digest: 'a'.repeat(64), bytes: 123, mime: 'audio/ogg' },
+      },
+    }
+    const resources = [film, song]
+    const key = 'e'.repeat(32)
+    const grants: string[] = []
+    tools = new ArtifactTools({
+      store,
+      sessionTitle: () => 'Session',
+      runningTurn: () => turn,
+      videoCatalog: async (request) => {
+        if (request.action === 'list') return { source: 'online', resources }
+        if (request.action === 'attach' && request.ref.id === song.id) {
+          grants.push(request.id)
+          return { key }
+        }
+        return null
+      },
+    })
+    const catalog = await call('list_video_templates', { kind: 'film' })
+    expect(catalog.value.templates).toMatchObject([{ id: film.id, title: film.name, version: 3 }])
+    expect((await call('get_video_template', { id: 'launch' })).error).toBeTruthy()
+    const detail = await call('get_video_template', { id: film.id })
+    expect(detail.value.slots).toContainEqual(
+      expect.objectContaining({ defaults: expect.objectContaining({ title: 'Released' }) }),
+    )
+    const make = (version: number) =>
+      call('create_artifact_from_type', {
+        title: 'Demo',
+        type: 'video',
+        video_template: { id: film.id, version, slots: [{ subtitle: 'Edited' }] },
+      })
+    expect((await make(2)).error).toBeTruthy()
+    const created = await make(3)
+    expect(created.error).toBeNull()
+    const id = created.value.id as string
+    const add = (sound: string, version: number) =>
+      call('update_artifact', {
+        id,
+        base_version: 1,
+        video: { operations: [{ op: 'sound', sound, version }] },
+      })
+    expect((await add('glass-relay', 1)).error).toBeTruthy()
+    expect((await add(song.id, 2)).error).toBeTruthy()
+    expect(grants).toEqual([])
+    expect((await add(song.id, 1)).error).toBeNull()
+    expect(grants).toEqual([id])
+    resources.length = 0
+    expect((await call('list_video_templates', { kind: 'film' })).value.templates).toEqual([])
+    const head = await store.get(id)
+    const entry = head.files.find((f) => f.path === 'video.json')!
+    const doc = parseVideo((await store.bytes(head, entry)).toString())
+    expect(doc.clips[0].scene).toMatchObject({ title: 'Released', subtitle: 'Edited' })
+    expect(doc.clips[0]).toMatchObject(visual)
+    expect(doc.assets).toMatchObject([{ key, kind: 'audio', frames: 120 }])
+    expect(doc.clips.at(-1)).toMatchObject({ asset: doc.assets[0].id, track: 'music', bpm: 88 })
+  })
+
   it('resolves localized template names and returns the slot contract used by the editor', async () => {
     const catalog = await call('list_video_templates', { query: '产品发布', locale: 'zh-CN' })
     expect(catalog.value.templates).toMatchObject([{ id: 'launch', title: '产品发布' }])
@@ -112,6 +197,192 @@ describe('the artifact tools', () => {
       ]),
     })
     expect((await call('list_video_templates', { locale: 'missing' })).error).toBeTruthy()
+  })
+
+  it('saves a scored template with the requested frame budget and edits just that instance', async () => {
+    const turn = {}
+    tools = new ArtifactTools({ store, sessionTitle: () => 'Session', runningTurn: () => turn })
+    const detail = await call('get_video_template', {
+      id: 'softwareLaunch',
+      locale: 'zh-CN',
+      fps: 60,
+    })
+    expect(detail.value).toMatchObject({
+      group: 'software',
+      music: 'glass-relay',
+      title: '软件新品发布',
+    })
+    const template = {
+      id: 'softwareLaunch',
+      locale: 'zh-CN',
+      fps: 60,
+      ratio: '9:16',
+      totalSeconds: 60,
+      music: 'glass-relay',
+      soundCuts: true,
+      captions: true,
+      slots: [
+        { title: 'Kettu', seconds: 4, narration: 'Start here.' },
+        { title: 'Agents', narration: 'Pick a model.' },
+        { title: 'Workflows', narration: 'Build a workflow.' },
+        { title: 'Editing', narration: 'Edit a timeline.' },
+        { title: 'Try it' },
+      ],
+    }
+    const create = (extra: object) =>
+      call('create_artifact_from_type', {
+        type: 'video',
+        title: 'Software',
+        video_template: { ...template, ...extra },
+      })
+    for (const invalid of [
+      { music: 'spark' },
+      { soundCuts: 'true' },
+      { music: '../x' },
+      { totalSeconds: 3 },
+      { captions: 1 },
+    ]) {
+      expect((await create(invalid)).error).toBeTruthy()
+    }
+    const made = await create({})
+    expect(made.error).toBeNull()
+    const id = made.value.id as string
+    async function read() {
+      const head = await store.get(id)
+      const entry = head.files.find((f) => f.path === 'video.json')!
+      return parseVideo((await store.bytes(head, entry)).toString())
+    }
+    const project = await read()
+    const main = project.clips.filter((c) => c.track === 'main')
+    expect(main).toHaveLength(5)
+    expect(main[0].duration).toBe(240)
+    expect(main.reduce((n, c) => n + c.duration, 0)).toBe(3600)
+    expect(project.clips.filter((c) => c.track === 'subtitle')).toHaveLength(4)
+    expect(project.clips.filter((c) => c.track === 'sfx').map((c) => c.start)).toEqual(
+      main.slice(1).map((c) => c.start),
+    )
+    expect(project.clips.find((c) => c.track === 'music')).toMatchObject({
+      duration: 3600,
+      sound: 'glass-relay',
+    })
+    const append = {
+      op: 'template',
+      template: { id: 'softwareLaunch', music: 'phase-garden', soundCuts: true },
+    }
+    const customize = {
+      op: 'template',
+      mode: 'customize',
+      clip: main[1].id,
+      template: {
+        id: 'softwareLaunch',
+        slots: [{}, { seconds: 12, narration: 'Two agents.' }],
+        captions: true,
+      },
+    }
+    const result = await call('update_artifact', {
+      id,
+      base_version: 1,
+      video: { operations: [append, customize] },
+    })
+    expect(result.error).toBeNull()
+    const next = await read()
+    expect(next.clips.find((c) => c.track === 'subtitle' && c.shot === main[1].shot)?.text).toBe(
+      'Two agents.',
+    )
+    const firstDuration = 3600 + 720 - main[1].duration
+    const beds = next.clips.filter((c) => c.track === 'music')
+    expect(beds).toMatchObject([
+      { start: 0, duration: firstDuration },
+      { start: firstDuration, sound: 'phase-garden' },
+    ])
+    expect(next.clips.filter((c) => c.track === 'sfx')).toHaveLength(8)
+    const mix = await call('update_artifact', {
+      id,
+      base_version: 2,
+      video: { clip: beds[0].id, set: { volume: 32, duck: 12, recovery: 18 } },
+    })
+    expect(mix.error).toBeNull()
+    expect(mix.value).toMatchObject({
+      version: 3,
+      reviewFrames: [],
+      audioClips: [
+        {
+          clip: beds[0].id,
+          track: 'music',
+          sound: 'glass-relay',
+          volume: 32,
+          duck: 12,
+          recovery: 18,
+          duration: firstDuration,
+        },
+      ],
+    })
+    expect((await read()).clips.find((c) => c.id === beds[1].id)).toEqual(beds[1])
+  })
+
+  it('validates and composes visual resource operations as one chat revision', async () => {
+    const turn = {}
+    tools = new ArtifactTools({ store, sessionTitle: () => 'Session', runningTurn: () => turn })
+    const created = await call('create_artifact_from_type', {
+      type: 'video',
+      title: 'Motion',
+      video_template: { id: 'launch', slots: [{ narration: 'One. Two.' }] },
+    })
+    const id = created.value.id as string
+    const read = async () => {
+      const head = await store.get(id)
+      const file = head.files.find((f) => f.path === 'video.json')!
+      return parseVideo((await store.bytes(head, file)).toString())
+    }
+    const clip = (await read()).clips[0].id
+    const edit = (base_version: number, ...operations: unknown[]) =>
+      call('update_artifact', { id, base_version, video: { operations } })
+    const effect = { op: 'effect', clip, set: { kind: 'flare', from: 12, duration: 31 } }
+    const animate = { op: 'animate', clip, set: { enter: { kind: 'pop' }, exit: { kind: 'fade' } } }
+    const filter = { op: 'filter', clip, preset: 'cinema' }
+    const captions = { op: 'captions', clip, preset: 'singAlong' }
+    for (const invalid of [
+      { ...effect, index: 7 },
+      { ...animate, set: { cycle: { kind: 'pop' } } },
+      { ...filter, preset: 'file://unknown' },
+      { ...captions, preset: 'push' },
+    ])
+      expect((await edit(1, effect, invalid)).error).toBeTruthy()
+    const changed = await edit(1, effect, animate, filter, captions)
+    expect(changed.error).toBeNull()
+    expect(changed.value.version).toBe(2)
+    expect(changed.value.reviewFrames).toEqual(expect.arrayContaining([27, 7, 174]))
+    const next = await read()
+    expect(next.clips[0]).toMatchObject({
+      enter: animate.set.enter,
+      effects: [effect.set],
+      grade: expect.any(Object),
+    })
+    const cue = next.clips.find((c) => c.track === 'subtitle')!
+    expect(cue).toMatchObject({ reveal: 'karaoke', text: 'One. Two.' })
+    expect(
+      (
+        await edit(
+          2,
+          { op: 'effect', index: 0, clip, remove: true },
+          { op: 'set', clip: cue.id, set: { translation: 'First. Second.' } },
+        )
+      ).error,
+    ).toBeNull()
+    expect((await read()).clips[0].effects).toEqual([])
+    const cycle = await edit(3, {
+      op: 'animate',
+      clip,
+      set: { cycle: { kind: 'float', frames: 40 } },
+    })
+    expect(cycle.value.reviewFrames).toContain(10)
+    for (const kind of ['animation', 'effect', 'filter', 'text']) {
+      const listed = await call('list_video_templates', { kind, locale: 'zh-CN' })
+      expect(listed.error).toBeNull()
+      expect(listed.value.resources).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: expect.any(String) })]),
+      )
+    }
   })
 
   it('keeps music automation and the original end through a beat edit and split', async () => {
@@ -253,10 +524,41 @@ describe('the artifact tools', () => {
     )
   })
 
+  it('fits a requested film length around short source videos and fixed shots', async () => {
+    const turn = {}
+    tools = new ArtifactTools({ store, sessionTitle: () => 'Session', runningTurn: () => turn })
+    writeFileSync(path.join(work, 'take.mp4'), Buffer.from('000000186674797069736f6d', 'hex'))
+    const create = (first: object) =>
+      call('create_artifact_from_type', {
+        title: 'Short footage',
+        type: 'video',
+        video_template: {
+          id: 'softwareLaunch',
+          fps: 30,
+          totalSeconds: 60,
+          assets: [{ id: 'take', name: 'Take', kind: 'video', path: 'media/take.mp4', frames: 88 }],
+          slots: [{ asset: 'take', ...first }, { seconds: 9 }, {}, { asset: 'take' }],
+        },
+        files: [{ path: 'media/take.mp4', source: 'take.mp4' }],
+      })
+    expect((await create({ seconds: 5 })).error).toBeTruthy()
+    const made = await create({})
+    expect(made.error).toBeNull()
+    const head = await store.get(made.value.id as string)
+    const file = head.files.find((f) => f.path === 'video.json')!
+    const doc = parseVideo((await store.bytes(head, file)).toString())
+    const mains = doc.clips.filter((c) => c.track === 'main')
+    expect(mains.map((c) => c.duration)).toEqual([88, 270, 752, 88, 602])
+    expect(mains[4].start + mains[4].duration).toBe(1800)
+  })
+
   it('returns distinct inspection frames and the right layer ids for a template over media', async () => {
     const turn = {}
     tools = new ArtifactTools({ store, sessionTitle: () => 'Session', runningTurn: () => turn })
-    const assets = [{ id: 'still', kind: 'image', name: 'Still', path: 'images/a.png' }]
+    const assets = [
+      { id: 'still', kind: 'image', name: 'Still', path: 'images/a.png' },
+      { id: 'other', kind: 'image', name: 'Other', path: 'images/b.png' },
+    ]
     writeFileSync(path.join(work, 'a.png'), Buffer.from('89504e470d0a1a0a', 'hex'))
     const created = await call('create_artifact_from_type', {
       type: 'video',
@@ -264,6 +566,7 @@ describe('the artifact tools', () => {
       files: [
         { path: 'video.json', content: JSON.stringify({ ...emptyVideo(), assets }) },
         { path: 'images/a.png', source: 'a.png' },
+        { path: 'images/b.png', source: 'a.png' },
       ],
     })
     const id = created.value.id as string
@@ -283,6 +586,43 @@ describe('the artifact tools', () => {
     const title = await edit(3, { op: 'scene', clip: overlay.clip, set: { title: 'My title' } })
     expect(title.value.changedClips).toEqual([overlay.clip])
     expect(title.value.reviewFrames).toEqual([89])
+    const customize = (asset: string) => ({
+      op: 'template',
+      mode: 'customize',
+      clip: overlay.clip,
+      template: {
+        id: 'launch',
+        totalSeconds: 20,
+        slots: [{}, { asset, title: 'Second shot', narration: 'Keep the title.', seconds: 5 }],
+      },
+    })
+    expect((await edit(4, customize('missing'))).error).toBeTruthy()
+    const attached = await edit(4, customize('still'))
+    expect(attached.error).toBeNull()
+    const head = await store.get(id)
+    const file = head.files.find((f) => f.path === 'video.json')!
+    const saved = parseVideo((await store.bytes(head, file)).toString())
+    const second = saved.clips.filter((c) => c.template?.slot === 1)
+    expect(second).toMatchObject([
+      { track: 'main', asset: 'still', duration: 150, narration: 'Keep the title.' },
+      { track: 'overlay', duration: 150, scene: { title: 'Second shot', backdrop: 'shade' } },
+    ])
+    expect(second[0].shot).toBe(second[1].shot)
+    expect(second[0].template).toEqual(second[1].template)
+    expect(attached.value.duration).toBe(600)
+    expect(attached.value.templateClips).toContainEqual(
+      expect.objectContaining({ clip: second[0].id, sceneClip: second[1].id }),
+    )
+    const swapped = await edit(5, {
+      op: 'template',
+      mode: 'customize',
+      clip: second[1].id,
+      template: { id: 'launch', slots: [{}, { asset: 'other' }] },
+    })
+    expect(swapped.value.changedClips).toEqual([second[0].id])
+    expect(swapped.value.templateClips).toContainEqual(
+      expect.objectContaining({ clip: second[0].id, sceneClip: second[1].id }),
+    )
   })
 
   it('protects locked and split layers while editing legacy template scenes over media', async () => {
@@ -342,7 +682,22 @@ describe('the artifact tools', () => {
     const turn = {}
     tools = new ArtifactTools({ store, sessionTitle: () => 'Session', runningTurn: () => turn })
     const catalog = await call('list_video_templates', { kind: 'film' })
-    expect(catalog.value.templates).toHaveLength(6)
+    expect(catalog.value.templates).toHaveLength(144)
+    const matching = await call('list_video_templates', { kind: 'film', query: '影像拼贴 16:9' })
+    expect(matching.value.templates).toContainEqual(
+      expect.objectContaining({ id: 'photoWeekend', motionStyle: 'collage' }),
+    )
+    const collage = await call('get_video_template', { id: 'photoWeekend' })
+    expect(collage.value.slots).toContainEqual(
+      expect.objectContaining({
+        index: 0,
+        defaults: expect.objectContaining({
+          layout: 'photoTear',
+          photo: 'avenue',
+          extraPhotos: ['brunch', 'neon'],
+        }),
+      }),
+    )
     const detail = await call('get_video_template', { id: 'science' })
     expect(detail.value).toMatchObject({ id: 'science', version: 1 })
     const matches = await call('list_video_templates', { query: 'OpenMotion' })

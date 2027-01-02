@@ -39,9 +39,44 @@ The [test console](http://192.168.1.19:4391/admin) and database are available di
 - A fresh database includes products, models and simulated channels. Member, order and ledger
   records appear as a client uses the API.
 
-The sidebar has six pages. Open **Approvals** from **Overview**, **Wallet ledger** from
+Open **Approvals** from **Overview**, **Wallet ledger** from
 **Members**, **Products** from **Orders** and **Audit log** from **Platform settings**.
 Use **Model routing** for the catalog and channel activity and **Model requests** for usage.
+
+## Video library
+
+Administrators and model operators manage the [video library](video.md#how-the-catalog-works)
+from **Video library** in the sidebar. By default services sharing an operations database
+share the entire library. PostgreSQL stores publication state and counters in `video_assets`,
+versioned presets, rights and file references in `video_asset_versions`, and one copy of each
+cover, preview or audio file in `video_asset_blobs`, keyed by SHA-256. An upload commits with
+the revision that references it.
+
+When upgrading from local file storage, start the service with the original
+`KETTU_OPS_DATA/video-assets/` directory first. Startup verifies and imports missing files
+for every revision, including drafts, while preserving file IDs. For missing bundled audio
+it checks the build's `out/operations/video-audio/`. If verification fails, restore the
+affected files and restart. After all services have upgraded and the library is verified,
+the old directory can be retired.
+
+For external storage, set `KETTU_VIDEO_DIR` to a shared directory or configure
+`KETTU_VIDEO_BUCKET`, `KETTU_VIDEO_ENDPOINT` (HTTPS), `KETTU_VIDEO_REGION`,
+`KETTU_VIDEO_ACCESS_FILE` and `KETTU_VIDEO_SECRET_FILE` for an S3-compatible bucket.
+Both options use the `video-assets/` prefix. Use the same store across services and the
+corresponding backup and restore commands.
+
+1. Choose **Import bundled assets** to publish the initial collection of 331 entries.
+   A deployment can also run `docker compose exec -T app /runtime/bun service.mjs import-video-assets`
+   after the service initializes the schema. The audit log records the command under `system`.
+   A later import adds missing IDs and preserves edits and withdrawals.
+   `GET /api/video-assets` returns the published revisions available to the caller. A library
+   with only drafts returns an empty list.
+2. Add or edit a preset, upload a cover or preview, or upload a track with its rights information.
+   Choose the category, tags, collection, order and membership requirement. Save a draft and
+   inspect its preview. The previous published version stays available during editing.
+3. Publish the chosen version, unpublish it, or use **Version history** to republish an earlier
+   version. Refresh the video library in the editor to see the change. The counters record
+   applications, additions to favorites and audio or preview downloads across versions.
 
 ## Test deployment
 
@@ -532,6 +567,8 @@ Older snapshots are converted during restore into an empty schema.
 For a database with private works, follow the [writer backup and restore steps](private-works.md#backup-and-restore).
 For the default deployment, run `pnpm backup:operations`. The command prints the private JSON snapshot location and reconciliation
 counts. The snapshot contains password hashes and account data. It excludes sessions.
+Keep the snapshot's `video-assets/` directory beside `operations.json`. Restore verifies each
+file and writes it to the target database or its configured video store.
 Check the differences and pending deliveries before continuing.
 
 To rehearse recovery, configure the PostgreSQL variables and password file for a separate, empty schema

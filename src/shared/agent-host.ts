@@ -5901,6 +5901,7 @@ export const HOST_METHODS = [
   ...ARTIFACT_COMMENT_BATCH_METHODS,
   'artifacts.editElement',
   'artifacts.videoModels',
+  'artifacts.transcribeVideo',
   'artifacts.generateVideoMedia',
   'artifacts.stopVideoMedia',
   'artifacts.writeVideo',

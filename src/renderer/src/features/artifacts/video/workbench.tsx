@@ -1,4 +1,12 @@
-import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef } from 'react'
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDefaultLayout, usePanelRef } from 'react-resizable-panels'
 import { useStore } from 'zustand'
@@ -7,19 +15,32 @@ import {
   Film02Icon,
   BlendIcon,
   MusicNote01Icon,
+  MagicWand01Icon,
+  TextIcon,
+  FilterIcon,
   FolderOpenIcon,
   LayoutGridIcon,
   SidebarRightIcon,
+  ArrowDown01Icon,
+  Layers01Icon,
 } from '@hugeicons/core-free-icons'
-import { VIDEO_RATIOS, videoSize } from '@shared/video'
+import { VIDEO_FPS, VIDEO_RATIOS, videoSize } from '@shared/video'
 import { SegmentedControl } from '@renderer/components/segmented-control'
+import { Button } from '@renderer/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@renderer/components/ui/dropdown-menu'
 import {
   ResizablePanelGroup,
   ResizableHandle,
   ResizablePanel,
 } from '@renderer/components/ui/resizable'
-import { layoutStorage } from '@renderer/lib/storage'
+import { layoutStorage, removeKey } from '@renderer/lib/storage'
 import { ViewerSlot } from '../viewer-shell'
+import { Timeline } from './timeline'
 import { useShell } from '../viewer-shell-context'
 import { useWorkspace } from './context'
 import { Choice, Tool } from './controls'
@@ -29,10 +50,14 @@ export type View = 'story' | 'timeline'
 const libraries = {
   media: { icon: FolderOpenIcon, label: 'media' },
   audio: { icon: MusicNote01Icon, label: 'audioLibrary' },
-  templates: { icon: LayoutGridIcon, label: 'templates' },
+  text: { icon: TextIcon, label: 'titlesLibrary' },
+  effects: { icon: MagicWand01Icon, label: 'effectsLibrary' },
   transitions: { icon: BlendIcon, label: 'transitionLibrary' },
+  filters: { icon: FilterIcon, label: 'filtersLibrary' },
+  templates: { icon: LayoutGridIcon, label: 'templates' },
 } as const
 export type Library = keyof typeof libraries
+const libraryKeys = Object.keys(libraries) as Library[]
 
 export function VideoToolbar({
   editing,
@@ -102,6 +127,7 @@ function CurrentShot() {
 }
 
 export function StageBar({
+  tools,
   editing,
   library,
   toggle,
@@ -109,6 +135,7 @@ export function StageBar({
   inspecting,
 }: {
   editing: boolean
+  tools?: ReactNode
   library: Library | null
   toggle: (value: Library) => void
   inspect?: () => void
@@ -120,7 +147,7 @@ export function StageBar({
   return (
     <header className="kv-stage-bar">
       {editing &&
-        (Object.keys(libraries) as Library[]).map((key) => {
+        libraryKeys.map((key) => {
           const { icon, label } = libraries[key]
           return (
             <Tool
@@ -134,6 +161,36 @@ export function StageBar({
             </Tool>
           )
         })}
+      {editing && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<Button size="sm" variant="ghost" className="kv-library-menu" />}
+            aria-label={t('editorTools')}
+          >
+            <HugeiconsIcon
+              icon={library ? libraries[library].icon : Layers01Icon}
+              strokeWidth={1.9}
+              className="size-4"
+            />
+            <span className="truncate">
+              {t(library ? libraries[library].label : 'editorTools')}
+            </span>
+            <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={1.9} className="size-3" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            {libraryKeys.map((key) => (
+              <DropdownMenuItem
+                key={key}
+                aria-current={library === key || undefined}
+                onClick={() => toggle(key)}
+              >
+                <HugeiconsIcon icon={libraries[key].icon} strokeWidth={1.9} className="size-4" />
+                {t(libraries[key].label)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       {!editing && <b>{t('player')}</b>}
       <CurrentShot />
       <span className="flex-1" />
@@ -142,7 +199,6 @@ export function StageBar({
           label={t('ratio')}
           value={doc.ratio}
           items={VIDEO_RATIOS}
-
           onChange={(ratio) => apply({ ...doc, ratio })}
         />
       ) : (
@@ -153,14 +209,16 @@ export function StageBar({
           label={t('fps')}
           disabled={doc.assets.some((item) => item.frames !== undefined)}
           value={String(doc.fps)}
-          items={['24', '25', '30', '60']}
+          items={VIDEO_FPS.map(String)}
           display={(v) => v + ' fps'}
           onChange={(v) => apply({ ...doc, fps: Number(v) as typeof doc.fps })}
         />
       ) : (
-        <span className="kv-resolution tabular-nums" title={size.width + ' × ' + size.height}>
-          {Math.min(size.width, size.height)}p · {doc.fps} fps
-        </span>
+        (tools ?? (
+          <span className="kv-resolution tabular-nums" title={size.width + ' × ' + size.height}>
+            {Math.min(size.width, size.height)}p · {doc.fps} fps
+          </span>
+        ))
       )}
       {inspect && (
         <Tool
@@ -176,7 +234,13 @@ export function StageBar({
 }
 
 /** Keep the player mounted while the timeline folds away for the storyboard or chat preview. */
-export function Workbench({ children, timeline }: { children: ReactNode; timeline: ReactNode }) {
+export function Workbench({
+  children,
+  timeline,
+}: {
+  children: ReactNode
+  timeline: false | Omit<ComponentProps<typeof Timeline>, 'fitHeight'>
+}) {
   const { t } = useTranslation('artifacts', { keyPrefix: 'video' })
   const panel = usePanelRef()
   const bottom = useRef<HTMLDivElement>(null)
@@ -189,33 +253,77 @@ export function Workbench({ children, timeline }: { children: ReactNode; timelin
   const open = !!timeline
   const savedSize = layout.defaultLayout?.timeline
   const custom = useRef<boolean | undefined>(undefined)
+  const [minimum, setMinimum] = useState<number>()
+  const [maximum, setMaximum] = useState<number>()
   const fitTracks = useCallback(() => {
     const root = bottom.current
     const group = root?.parentElement
     const tools = root?.querySelector<HTMLElement>('.kv-tools')
     const strip = root?.querySelector<HTMLElement>('.kv-strip')
-    if (!root || !group || !tools || !strip || root.querySelector('[data-dropping]')) return
-    const content = tools.offsetHeight + strip.offsetHeight + tools.offsetHeight / 2
-    const target = Math.min(content, group.clientHeight * 0.42)
+    const viewport = strip?.parentElement
+    const ruler = strip?.querySelector<HTMLElement>('.kv-ruler')
+    const main = strip?.querySelector<HTMLElement>('[data-track="main"]')
+    if (!root || !group || !tools || !strip || !viewport || !ruler || !main) return
+    if (!group.clientHeight || root.querySelector('[data-dropping]')) return
+    // Even a saved split has to fit the toolbar, sticky ruler and a whole video lane.
+    const scrollbar = viewport.offsetHeight - viewport.clientHeight
+    const controls = tools.offsetHeight + scrollbar
+    const space = group.clientHeight - (group.querySelector('.kv-divider')?.clientHeight ?? 0)
+    const floor = Math.min(
+      controls + ruler.offsetHeight + main.offsetHeight,
+      Math.floor(space * 0.6),
+    )
+    // Stacked tools need room for the player controls, the shot strip and their own actions.
+    const center = group.querySelector('.kv-center')
+    const stacked = center && getComputedStyle(center).flexDirection.startsWith('column')
+    const ceiling =
+      stacked || center?.querySelector('.kv-template-view')
+        ? Math.max(floor, space - 8 * ruler.offsetHeight)
+        : undefined
+    setMinimum(floor)
+    setMaximum(ceiling)
+    if (custom.current || group.querySelector('[data-separator="active"]')) return
+    // End the viewport on a lane boundary where possible. Let taller layouts breathe.
+    const content = controls + strip.offsetHeight
+    const limit = Math.max(floor, Math.min(ceiling ?? space, Math.floor(space / 2)))
+    let target = Math.min(content + tools.offsetHeight / 2, space * 0.42)
+    if (content > limit) {
+      const lanes = strip.querySelectorAll<HTMLElement>('.kv-row')
+      const last = Array.from(lanes).findLast(
+        (lane) => controls + lane.offsetTop + lane.offsetHeight <= limit,
+      )
+      target = last ? controls + last.offsetTop + last.offsetHeight : floor
+    } else target = Math.max(content, target)
+    target = Math.max(floor, target)
     if (Math.abs(target - root.offsetHeight) > 1) panel.current?.resize(target)
   }, [panel])
+  function fitHeight() {
+    custom.current = false
+    removeKey('react-resizable-panels:video-workbench:player:timeline')
+    fitTracks()
+  }
   useLayoutEffect(() => {
     const root = bottom.current
     const strip = root?.querySelector('.kv-strip')
     const tools = root?.querySelector('.kv-tools')
-    if (!open || !strip || !tools || !root?.parentElement) return
+    const main = strip?.querySelector('[data-track="main"]')
+    if (!open || !strip?.parentElement || !main || !tools || !root?.parentElement) return
     custom.current ??= savedSize !== undefined
     let frame: number | undefined
     const observer = new ResizeObserver(() => {
-      if (frame !== undefined || custom.current) return
+      if (frame !== undefined) return
       // Resizing the panel changes the player and scroller in the same observer cycle.
       frame = requestAnimationFrame(() => {
         frame = undefined
-        if (!custom.current) fitTracks()
+        fitTracks()
       })
     })
     observer.observe(root.parentElement)
+    const viewer = root.parentElement.querySelector('.kv-viewer')
+    if (viewer) observer.observe(viewer)
     observer.observe(strip)
+    observer.observe(strip.parentElement)
+    observer.observe(main)
     observer.observe(tools)
     return () => {
       observer.disconnect()
@@ -239,22 +347,22 @@ export function Workbench({ children, timeline }: { children: ReactNode; timelin
         <>
           <ResizableHandle
             withHandle
+            disableDoubleClick
             className="kv-divider"
             aria-label={t('resizeTimeline')}
-            onDoubleClick={() => {
-              custom.current = false
-              fitTracks()
-            }}
+            title={t('fitHeight')}
+            onDoubleClick={fitHeight}
           />
           <ResizablePanel
             id="timeline"
-            minSize="16%"
+            minSize={minimum}
+            maxSize={maximum}
             defaultSize="38%"
             elementRef={bottom}
             panelRef={panel}
             className="kv-bottom-panel"
           >
-            {timeline}
+            <Timeline {...timeline} fitHeight={fitHeight} />
           </ResizablePanel>
         </>
       )}

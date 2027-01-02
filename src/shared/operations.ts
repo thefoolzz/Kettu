@@ -266,6 +266,7 @@ export interface Report {
   at: number
 }
 export interface StaffData {
+  videoAssets?: import('./video/catalog').VideoListing[]
   canConnect?: boolean
   actor: string
   role: StaffRole

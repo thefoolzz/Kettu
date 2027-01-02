@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { useStore } from 'zustand'
-import { clipLocked, isSound } from '@shared/video'
+import { clipLocked, isSound, isText } from '@shared/video'
 import { useWorkspace } from './context'
 import { end } from '@shared/video/operations'
 
@@ -43,7 +43,12 @@ export function LayerHandles({ screen }: { screen: RefObject<HTMLDivElement | nu
   }, [screen, selected, shown, frame, doc.ratio])
   if (!shown) return null
   return (
-    <div ref={outline} aria-hidden className="kv-handles">
+    <div
+      ref={outline}
+      aria-hidden
+      className="kv-handles"
+      data-text={isText(selected.track) || undefined}
+    >
       {['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((corner) => (
         <span key={corner} data-video-layer={selected.id} data-resize={corner} />
       ))}

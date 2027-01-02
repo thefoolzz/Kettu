@@ -248,7 +248,7 @@ export function moveShot(p: VideoProject, id: string, delta: number): VideoProje
     const offset = clip.shot && shifts.get(clip.shot)
     return offset ? { ...clip, start: clip.start + offset } : clip
   })
-  return { ...p, clips }
+  return fitSoundtrack(p, { ...p, clips })
 }
 export function appendShots(p: VideoProject, rows: ShotDraft[], seed = uid()) {
   let start = mainEnd(p)

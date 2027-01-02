@@ -1,6 +1,7 @@
 import { app, utilityProcess } from 'electron'
 import { join } from 'node:path'
 import { realpath, stat } from 'node:fs/promises'
+import type { ProxyAction } from '@shared/video-api'
 import { videoFileType, type ResolvedMedia } from '@shared/video-library'
 
 export type PreviewInput = Pick<ResolvedMedia, 'file' | 'kind' | 'mime' | 'size'> & {
@@ -8,12 +9,12 @@ export type PreviewInput = Pick<ResolvedMedia, 'file' | 'kind' | 'mime' | 'size'
   seconds?: number
   coverAt?: number
   measure?: { start: number; duration: number }
+  proxyRequest?: { base: string; action: ProxyAction }
 }
 type Preview = {
   levels?: { lufs: number; peak: number }
   peaks: number[]
   poster: boolean
-  proxy: boolean
   stills?: string[]
 }
 const pending = new Map<string, Promise<Preview | null>>()
@@ -26,6 +27,7 @@ export function analyze(media: PreviewInput) {
     media.seconds,
     media.coverAt,
     media.measure,
+    media.proxyRequest,
   ])
   const running = pending.get(key)
   if (running) return running
@@ -57,7 +59,7 @@ export function analyze(media: PreviewInput) {
   return result
 }
 
-export async function derivedFile(original: string, ext: '.jpg' | '.mp4') {
+export async function derivedFile(original: string, ext: '.jpg' | '.mp4' | '.quarter.mp4') {
   const file = original + ext
   try {
     if ((await realpath(file)) !== file || !(await stat(file)).isFile()) return null

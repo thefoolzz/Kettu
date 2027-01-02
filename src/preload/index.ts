@@ -616,6 +616,10 @@ const api: KettuApi = {
     choose: (path) => invoke('editors:choose', path),
   },
   video: {
+    catalog: (refresh) => invoke('video:catalog', refresh),
+    resource: (ref, slot) => invoke('video:resource', ref, slot),
+    attach: (id, ref) => invoke('video:attach', id, ref),
+    usage: (ref, event) => invoke('video:usage', ref, event),
     pick: (id) => invoke('video:pick', id),
     relink: (id, key) => invoke('video:relink', id, key),
     drop: (id, files) => invoke('video:drop', id, filePaths(files, pathOf)),
@@ -627,7 +631,7 @@ const api: KettuApi = {
     levels: (id, version, clip) => invoke('video:levels', id, version, clip),
     reuse: (id, key) => invoke('video:reuse', id, key),
     sources: (id, version) => invoke('video:sources', id, version),
-    render: (id, version, quality) => invoke('video:render', id, version, quality),
+    render: (id, version, options) => invoke('video:render', id, version, options),
     job: (id, cancel) => invoke('video:job', id, cancel),
   },
   media: {

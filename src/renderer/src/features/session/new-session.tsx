@@ -226,8 +226,7 @@ import { DraftTextBridge, useDraftHoldsMessage } from './new-session/draft-text-
 import { StartGlow } from './new-session/start-glow'
 import { VideoDraftChip } from '@renderer/features/artifacts/video/reference-chip'
 import { referencePrompt } from '@renderer/features/artifacts/video/reference'
-import { useArtifactsStore } from '@renderer/stores/artifacts'
-import { artifactShown } from '@renderer/stores/view'
+import { usePaneSelection } from '@renderer/features/artifacts/composers'
 import { buildNewSessionFirstPrompt } from './new-session/first-prompt'
 import { HostMenu } from './new-session/host-menu'
 import { ProjectMenu } from './new-session/project-menu'
@@ -600,16 +599,8 @@ function DraftComposer({
   const { t: tc } = useTranslation('composer')
   const { t: tb } = useTranslation('bots')
   const inBotMode = selectedBot !== null
-  const pickedVideo = useArtifactsStore((s) =>
-    s.paneSelection?.sessionId === sidePanel && !s.paneSelection.pictures
-      ? s.paneSelection.video
-      : undefined,
-  )
-  const videoPicked = useViewStore(
-    (s) => !!pickedVideo && artifactShown(s, sidePanel, pickedVideo.id),
-  )
-    ? pickedVideo
-    : null
+  const paneSelection = usePaneSelection(sidePanel)
+  const videoPicked = paneSelection && !paneSelection.pictures ? paneSelection.video : null
   const botRemoteHost = useOtherHost(inBotMode ? hostId : null)
   const selectedBotAway =
     inBotMode && hostId !== null && (!botRemoteHost || isAway(botRemoteHost.connection))

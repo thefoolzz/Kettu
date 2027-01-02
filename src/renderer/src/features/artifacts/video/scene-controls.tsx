@@ -85,6 +85,9 @@ export function SceneFields({ clip, scene }: { clip: VideoClip; scene: VideoScen
                 ...defaults(kind),
                 title: scene.title,
                 palette: scene.palette,
+                layout: scene.layout,
+                photo: scene.photo,
+                extraPhotos: scene.extraPhotos,
                 backdrop: scene.backdrop,
                 ...('subtitle' in scene && 'subtitle' in defaults(kind)
                   ? { subtitle: scene.subtitle }

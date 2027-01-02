@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { useStore } from 'zustand'
 import {
   clipLocked,
   isSound,
@@ -10,6 +11,7 @@ import {
 import { clamp, end, removeClip, uid } from '@shared/video/operations'
 import { nearestBeat } from '@shared/video/timing'
 import type { Workspace } from '../context'
+import type { createTimelineView } from './transport'
 
 function includeGroups(doc: VideoProject, selected: VideoClip[]) {
   const groups = new Set(selected.flatMap((c) => (c.group ? [c.group] : [])))
@@ -19,12 +21,13 @@ function includeGroups(doc: VideoProject, selected: VideoClip[]) {
 }
 
 export function useClipSet(
+  view: ReturnType<typeof createTimelineView>,
   doc: VideoProject,
   active: VideoClip | undefined,
   select: Workspace['select'],
   apply: Workspace['apply'],
 ) {
-  const [extra, setExtra] = useState<{ anchor: string; ids: Set<string> }>()
+  const extra = useStore(view, (s) => s.selection)
   const items = useMemo(() => {
     if (!active) return []
     const ids = extra?.anchor === active.id ? extra.ids : undefined
@@ -35,13 +38,14 @@ export function useClipSet(
   const ids = useMemo(() => new Set(items.map((c) => c.id)), [items])
   const locked = items.some((c) => clipLocked(doc, c))
   const grouped = !!active?.group && items.every((c) => c.group === active.group)
+  function clear() {
+    if (view.getState().selection) view.setState({ selection: undefined })
+  }
   function pick(selected: VideoClip[]) {
     const target = selected.at(-1)
-    setExtra(
-      target && selected.length > 1
-        ? { anchor: target.id, ids: includeGroups(doc, selected) }
-        : undefined,
-    )
+    if (target && selected.length > 1)
+      view.setState({ selection: { anchor: target.id, ids: includeGroups(doc, selected) } })
+    else clear()
     select(target, true)
   }
   function toggle(clip: VideoClip) {
@@ -57,14 +61,14 @@ export function useClipSet(
       const current = next.clips.find((c) => c.id === clip.id)
       if (current) next = removeClip(next, current, ripple)
     }
-    if (apply(next)) setExtra(undefined)
+    if (apply(next)) clear()
   }
   function group() {
     if (locked || items.length < 2) return
     const group = grouped ? undefined : uid()
     apply({ ...doc, clips: doc.clips.map((c) => (ids.has(c.id) ? { ...c, group } : c)) })
   }
-  return { ids, locked, grouped, group, remove, pick, toggle, clear: () => setExtra(undefined) }
+  return { ids, locked, grouped, group, remove, pick, toggle, clear }
 }
 export type ClipSet = ReturnType<typeof useClipSet>
 

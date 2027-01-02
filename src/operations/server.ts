@@ -4,7 +4,9 @@ import { join, extname } from 'node:path'
 import { once } from 'node:events'
 import { WORK_ROUTE, worksRequest, profileWithStorage, type WorksEndpoint } from './sharing/api'
 import { Works } from './sharing/works'
-import { Access } from './access'
+import { Access, permit } from './access'
+import { VideoAssets, type VideoStorage } from './video-assets'
+import { readVideoCommand } from './video-files'
 import { DesktopAccount } from './desktop-account'
 import { ProviderConnections, type ProviderTransport } from './provider-connections'
 import { charge } from '@shared/operations-routing'
@@ -87,6 +89,7 @@ const mime: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.woff2': 'font/woff2',
   '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
 }
 const memberPage = /^\/(?:zh-CN\/)?(?:signin\/app|account(?:\/(?:points|devices))?)\/$/
 async function site(res: ServerResponse, root: string, path: string) {
@@ -112,6 +115,7 @@ export async function operationsServer(
     providerKey?: Buffer
     providerTransport?: ProviderTransport
     works?: WorksEndpoint
+    video?: VideoStorage
     worksOnly?: boolean
     siteOrigin?: string
     publicHost?: string
@@ -119,6 +123,7 @@ export async function operationsServer(
 ) {
   const { publicHost = '127.0.0.1', worksOnly = false } = options
   const ledger = new Ledger(db)
+  const video = options.video && new VideoAssets(db, options.video)
   const access = new Access(db)
   const desktop = new DesktopAccount(access, ledger)
   const providers = new ProviderConnections(db, options.providerKey, options.providerTransport)
@@ -194,6 +199,40 @@ export async function operationsServer(
       return json(res, await worksRequest(options.works, actor, bearer, path, req, bytesOf, signal))
     }
     check(!worksOnly, 'missing', 404)
+    if (video && (path === '/api/video-assets' || path === '/api/staff/video-assets')) {
+      const staff = path === '/api/staff/video-assets'
+      let memberUntil = 0
+      if (staff) {
+        const actor = await access.staff(bearer)
+        permit(actor, 'videoAssets')
+        limit('videoStaff:' + actor.user, 300)
+        if (post) {
+          try {
+            const { body, uploads } = await readVideoCommand(req, bytesOf)
+            return json(res, await video.command(() => access.staff(bearer), body, uploads))
+          } catch (error) {
+            if (error instanceof Fault)
+              await db.audit(actor.user, 'denied', 'video-assets', error.message)
+            throw error
+          }
+        }
+      } else {
+        const actor = bearer ? await access.actor(bearer, 'member', 'invalid_token') : undefined
+        limit('video:' + (actor?.user ?? req.socket.remoteAddress), 600)
+        if (actor) {
+          const member = await ledger.member(actor.user)
+          check(!member.locked, 'locked', 403)
+          memberUntil = member.memberUntil
+        }
+        if (post) return json(res, await video.event(await read(req, 1024), memberUntil))
+        if (get && !url.search) return json(res, await video.catalog(memberUntil))
+      }
+      check(get, 'missing', 404)
+      const result = await video.read(url.searchParams, staff, memberUntil)
+      if (result.item) return json(res, result.item)
+      res.writeHead(200, { 'Content-Type': result.mime, 'Content-Length': result.bytes.length })
+      return res.end(result.bytes)
+    }
     if (get && path === '/api/models') {
       const models = await memberModels(db)
       const preview: ModelPreview[] = models
@@ -212,8 +251,12 @@ export async function operationsServer(
     if (path.startsWith('/api/staff/')) {
       const body = post ? await read(req) : {}
       const actor = await access.staff(bearer)
-      if (get && path === '/api/staff/data')
-        return json(res, await admin.read(actor, url.searchParams))
+      if (get && path === '/api/staff/data') {
+        const data = await admin.read(actor, url.searchParams)
+        if (video && url.searchParams.get('view') === 'videoAssets')
+          data.videoAssets = await video.listings(actor)
+        return json(res, data)
+      }
       if (post && path === '/api/staff/provider-models') {
         check(actor.role === 'owner' || actor.role === 'operator', 'forbidden', 403)
         limit('providerModels:' + actor.user, 30)

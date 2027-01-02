@@ -20,11 +20,13 @@ import { STYLE_GROUPS, type StyleId } from '@shared/video/presets'
 import { SCENE_KINDS, type SceneKind } from '@shared/video/scenes'
 import type { TemplateSlot } from '@shared/video/template-catalog'
 import type { TemplateOperation, TemplateStamp } from '@shared/video/template-input'
+import type { Grade } from '@shared/video/visual-catalog'
 
 interface VideoTarget {
   id: string
   version: number
   fps: number
+  playhead?: number
 }
 export interface ClipReference extends VideoTarget {
   clip: string
@@ -40,10 +42,15 @@ export interface ClipReference extends VideoTarget {
   template?: TemplateStamp
 }
 export type TemplateAction =
-  | Extract<VideoOperation, { op: 'transition' | 'sound' }>
+  | Extract<
+      VideoOperation,
+      { op: 'transition' | 'sound' | 'effect' | 'animate' | 'filter' | 'captions' }
+    >
   | TemplateOperation
+  | { op: 'set'; clip: string; set: { grade: Grade } }
   | { op: 'preset'; preset: StyleId; clip?: string }
 export interface TemplateReference extends VideoTarget {
+  resourceName?: { name: string; nameZh: string }
   ratio: VideoRatio
   operation: TemplateAction
   focusedSlot?: number
@@ -55,6 +62,8 @@ export interface TemplateReference extends VideoTarget {
 export type VideoReference = ClipReference | TemplateReference
 export type VideoSelection = VideoReference & {
   panel: string
+  /** The user explicitly asked to take this reference to chat. */
+  inChat?: boolean
   thumb?: string
   browsing?: boolean
   pinned: boolean
@@ -98,7 +107,16 @@ export function referencePrompt(body: string, ref: VideoSelection) {
         : operation.op === 'preset'
           ? styleMarker
           : resourceMarker) +
-      JSON.stringify({ id, version, fps, ratio, operation, focusedSlot, slots })
+      JSON.stringify({
+        id,
+        version,
+        fps,
+        ratio,
+        operation,
+        focusedSlot,
+        slots,
+        playhead: operation.op === 'template' ? undefined : ref.playhead,
+      })
     )
   }
   const { clip, shot, number, track, start, end, frame, scene, template } = ref
@@ -116,6 +134,7 @@ export function referencePrompt(body: string, ref: VideoSelection) {
       end,
       fps,
       frame,
+      playhead: frame === undefined ? ref.playhead : undefined,
       scene,
       sceneClip: ref.sceneClip,
       mainClip: ref.mainClip,
@@ -136,9 +155,17 @@ export function splitVideoReference(text: string): { text: string; ref: VideoRef
       index + prefix.length,
       legacy ? -legacyInstruction.length - 1 : undefined,
     )
-    if (payload.length > (prefix === templateMarker ? 68000 : 1024)) return null
+    if (payload.length > (prefix === templateMarker || prefix === resourceMarker ? 68000 : 1024))
+      return null
     const data = JSON.parse(payload)
     if (!VIDEO_FPS.includes(data.fps)) return null
+    if (
+      data.playhead !== undefined &&
+      (!Number.isSafeInteger(data.playhead) ||
+        data.playhead < 0 ||
+        data.playhead >= 86400 * data.fps)
+    )
+      return null
     if (prefix === templateMarker || prefix === styleMarker || prefix === resourceMarker) {
       const { id, version, operation, ratio, focusedSlot, slots } = data
       if (
@@ -146,7 +173,12 @@ export function splitVideoReference(text: string): { text: string; ref: VideoRef
         (prefix === templateMarker && operation?.op !== 'template' && operation?.op !== 'preset') ||
         (prefix === resourceMarker &&
           operation?.op !== 'transition' &&
-          operation?.op !== 'sound') ||
+          !(
+            operation?.op === 'set' &&
+            operation.set?.grade &&
+            Object.keys(operation.set).length === 1
+          ) &&
+          !['sound', 'effect', 'animate', 'filter', 'captions'].includes(operation?.op)) ||
         (prefix === styleMarker && operation.op !== 'preset') ||
         !isVideoEdit({ id, version, operations: [operation] }) ||
         (operation.op === 'preset' &&

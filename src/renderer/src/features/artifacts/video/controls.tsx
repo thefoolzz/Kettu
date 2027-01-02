@@ -145,7 +145,8 @@ export function NumberField({
         onBlur={(e) => {
           const n = e.target.valueAsNumber
           const next = Number.isFinite(n) ? clamp(step === 1 ? Math.round(n) : n, min, max) : value
-          e.currentTarget.value = String(next)
+          // An accepted change remounts this keyed field. Keep the old value if it is rejected.
+          e.currentTarget.value = String(value)
           if (next !== value) change(next)
         }}
         onKeyDown={(e) => {

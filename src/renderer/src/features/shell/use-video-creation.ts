@@ -51,7 +51,7 @@ export function useVideoCreation(panel: string | null): PendingVideo | null {
       dismiss()
       if (!event.id || !ARTIFACT_ID.test(event.id) || artifactHost(event.id) !== hostId) return
       landArtifact(panel, event.id, 'created')
-      openArtifactTab(panel, event.id, { preview: true })
+      openArtifactTab(panel, event.id)
     })
     return () => {
       off()

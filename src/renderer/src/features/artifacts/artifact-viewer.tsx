@@ -68,8 +68,10 @@ export default function ArtifactViewer(place: ViewerPlace) {
     frame,
   })
   const { tools, dockAfter } = discussion
+  const agents = useViewerAgents(source, sheets, follow, threads, discussion.askWhole)
   const interaction = useViewerInteraction({
     source,
+    chatSession: agents.chatSession,
     sheets,
     follow,
     tools,
@@ -85,7 +87,6 @@ export default function ArtifactViewer(place: ViewerPlace) {
     agentWork,
     tools,
   })
-  const agents = useViewerAgents(source, sheets, follow, threads, discussion.askWhole)
   const actions = useViewerActions(source, sheets, area, discussion.askFrames)
   const contents = useViewerContents({
     source,

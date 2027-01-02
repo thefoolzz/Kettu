@@ -39,6 +39,10 @@ export interface SavedFirst {
 /** The host's methods about changes that are in no version yet, part of `HostContract`. */
 export interface ArtifactEditsContract {
   'artifacts.videoModels': { params: void; result: import('./video-api').VideoModels }
+  'artifacts.transcribeVideo': {
+    params: { id: string; clip: string; version: number }
+    result: { transcript: string }
+  }
   'artifacts.stopVideoMedia': { params: { id: string; clip: string }; result: void }
   'artifacts.generateVideoMedia': {
     params: import('./video-api').GenerateVideoMedia
