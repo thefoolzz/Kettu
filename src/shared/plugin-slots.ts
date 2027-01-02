@@ -81,6 +81,8 @@ export const PLUGIN_SLOTS = {
   'artifact.action': { holds: 'action', when: ['types'] },
   /** A button in the built-in browser's bar. */
   'browser.action': { holds: 'action', when: ['hosts'] },
+  /** A management view opened inside the local Devices pane. */
+  'devices.action': { holds: 'view', when: ['at'], desktop: true },
   /** An item of the menu of a session, a project, a message or the composer's plus. */
   'menu.item': { holds: 'action', when: ['in'], needs: ['in'] },
   /** How a call of one of the plugin's own tools is drawn in a thread. */
@@ -193,6 +195,7 @@ export interface PluginSlotFacts {
   types?: string
   hosts?: string
   in?: PluginMenuPlace
+  at?: PluginDevicePlace
   tools?: string
   /** A file's name, which an extension is the end of. */
   extensions?: string
@@ -203,6 +206,10 @@ export interface PluginSlotFacts {
 /** The menus an item may stand in. */
 export const PLUGIN_MENU_PLACES = ['session', 'project', 'message', 'composer'] as const
 export type PluginMenuPlace = (typeof PLUGIN_MENU_PLACES)[number]
+
+/** The Devices toolbar (without or with Android devices), the phone menu and the add menu. */
+export const PLUGIN_DEVICE_PLACES = ['empty', 'connected', 'device', 'add'] as const
+export type PluginDevicePlace = (typeof PLUGIN_DEVICE_PLACES)[number]
 
 /** Whether a condition's value is met by what is in front of the user. */
 function meets(name: string, value: string, fact: string): boolean {

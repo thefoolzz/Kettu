@@ -3,6 +3,7 @@
 
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { McpToolGroup } from '@shared/agent-host'
+import { DEVICE_SCRIPT_TOOLS } from '@shared/device-agent'
 import { ATTACH_REPLY_FILES } from '../bots/reply-file-tools'
 import {
   BOT_ASKING_TOOLS,
@@ -147,6 +148,7 @@ export const ASKING_TOOLS: ReadonlySet<string> = new Set([
  */
 export const EXTERNAL_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
   ...ASKING_TOOLS,
+  ...DEVICE_SCRIPT_TOOLS,
   'inspect_video_frames',
   PLAN_TOOL,
   SUGGEST_TOOL,

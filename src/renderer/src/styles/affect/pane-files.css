@@ -223,8 +223,7 @@
   line-height: calc(15px * var(--ui-scale));
   color: var(--text-disabled);
 }
-.kp-tree,
-.kp-devlist {
+.kp-tree {
   --glide-fill-bg: color-mix(in srgb, var(--bg-hover) 75%, transparent);
 }
 .kp-node {

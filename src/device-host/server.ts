@@ -1,7 +1,7 @@
 import { t } from '@shared/hosts-text'
 import { withOperation } from '@shared/log/process-log'
 import { logRequest } from '@shared/log/requests'
-import type { DeviceEvent, DeviceMethod } from '@shared/device-host'
+import { DESKTOP_DEVICES, type DeviceEvent, type DeviceMethod } from '@shared/device-host'
 import type { PortChannel } from '@shared/port-channel'
 import type { FromPort, PortError, ToPort } from '@shared/port-rpc'
 import type { PortDevice } from '@shared/remote/device'
@@ -123,6 +123,9 @@ export class PortServer {
     }
     try {
       const params = validators[method](request.params)
+      if (device && 'sessionId' in params && params.sessionId === DESKTOP_DEVICES) {
+        throw new DeviceError('forbidden', t('devices.notAllowed'))
+      }
       // Frames are acknowledged many times a second; the log keeps the rest.
       if (method !== 'devices.ack' && method !== 'devices.input') {
         logRequest(method, params, device?.id ?? null)

@@ -25,6 +25,7 @@ export type PhysicalIosRunnerProbeResult =
   { ok: true } | { ok: false; problem: PhysicalIosRunnerProblem | null; message: string }
 
 export interface RunnerFailureDiagnostic {
+  dispatched?: string | null
   reason?: string | null
   code?: string | null
   message?: string | null
@@ -292,6 +293,7 @@ export function parseAgentDeviceFailureJson(
         return {
           code: asString(error.code),
           message: asString(error.message),
+          dispatched: asString(details?.dispatched) ?? asString(nested?.dispatched),
           reason: asString(details?.reason) ?? asString(nested?.reason),
           hint: asString(details?.hint) ?? asString(nested?.hint),
           stdout:
@@ -315,6 +317,9 @@ export function parseAgentDeviceFailureJson(
   }
   const logPath = extractDiagnosticLogPath(`${stdout}\n${stderr}`)
   return {
+    ...(/\bMay have reached the device\./.test(stdout + '\n' + stderr) && {
+      dispatched: 'unknown',
+    }),
     stdout: stdout || null,
     stderr: stderr || null,
     ...(logPath ? { logPath } : {}),

@@ -163,10 +163,10 @@ export const TurnStatus = memo(function TurnStatus({
   })
   // The app the session uses on its computer: the user holds it, or the agent works in it.
   const computer = useThreadsStore((s) => s.replicas[sessionId]?.state?.session.computer ?? null)
-  // A device of the session's: the user holds it, or a call of the agent's acts on it.
+  // Virtual devices show their activity in the Devices pane.
   const device = useDevicesStore(
     useShallow((s) => {
-      const used = deviceInUse(s.devices, sessionId)
+      const used = deviceInUse(s.devices, sessionId, 'physical')
       const control = used?.operator.control
       const state =
         control?.kind === 'you'

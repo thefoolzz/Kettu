@@ -97,7 +97,7 @@ import {
   BrowseArtifactsMentionItem,
   BrowseFilesMentionItem,
   BrowseSessionsMentionItem,
-  BrowserTabMentionItem,
+  SurfaceMentionGroups,
   MentionDivider,
   MentionFooter,
   MentionHeading,
@@ -124,7 +124,11 @@ import {
   useParentPermissionContext,
   type AddModelMentionInput,
 } from './model-mentions'
-import { useMentionBrowserTabs, type BrowserTabMentionRow } from './mention-surfaces'
+import {
+  useMentionBrowserTabs,
+  useMentionDevices,
+  type SurfaceMentionRow,
+} from './mention-surfaces'
 import {
   disambiguateMentionDirs,
   mentionAttachName,
@@ -150,7 +154,7 @@ import {
   isBrowseFilesRow,
   isBrowseHostsRow,
   isBrowseSessionsRow,
-  isBrowserTabRow,
+  isSurfaceRow,
   isGitHubRefRow,
   isHostRow,
   isMentionRow,
@@ -937,8 +941,10 @@ export const PromptBox = memo(function PromptBox({
     if (mention?.query === '') return BROWSE_ARTIFACTS_ROW
     return moreArtifacts > 0 ? { kind: 'browse_artifacts', moreCount: moreArtifacts } : null
   }, [firstScreen, mention?.query, moreArtifacts])
-  const browserTabs = useMentionBrowserTabs(box.sidePanel, firstScreen ? mention!.query : null)
-  const plugins = usePluginMentions(hostId, firstScreen ? mention!.query : null)
+  const menuQuery = firstScreen ? mention!.query : null
+  const browserTabs = useMentionBrowserTabs(box.sidePanel, menuQuery)
+  const devices = useMentionDevices(box.sidePanel, hostId, inBotChat, menuQuery)
+  const plugins = usePluginMentions(hostId, menuQuery)
   const mentions = useMemo<MentionView>(
     () => ({
       ...files,
@@ -978,6 +984,7 @@ export const PromptBox = memo(function PromptBox({
       artifactsAvailable: selectable.availableCount,
       artifactsNote: selectable.note,
       browserTabs,
+      devices,
       plugins,
     }),
     [
@@ -1019,6 +1026,7 @@ export const PromptBox = memo(function PromptBox({
       selectable.availableCount,
       selectable.note,
       browserTabs,
+      devices,
       plugins,
     ],
   )
@@ -1050,6 +1058,7 @@ export const PromptBox = memo(function PromptBox({
       files.used ||
       files.rows.length > 0 ||
       browserTabs.length > 0 ||
+      devices.length > 0 ||
       plugins.visible ||
       (mention!.query !== '' && canBrowseFiles && !filesReady))
 
@@ -1124,6 +1133,7 @@ export const PromptBox = memo(function PromptBox({
         hasBrowseFilesEntry: listing.browseFiles,
         fileCount: listing.rows.length,
         browserTabCount: listing.browserTabs.length,
+        deviceCount: listing.devices.length,
         pluginVisible: listing.plugins.rows.length > 0 || listing.plugins.groups.some(shownNote),
       })
     : null
@@ -1159,6 +1169,7 @@ export const PromptBox = memo(function PromptBox({
                     ...listing.artifacts,
                     ...(listing.artifactsEntry && !artifactsFirst ? [listing.artifactsEntry] : []),
                     ...listing.browserTabs,
+                    ...listing.devices,
                     ...listing.plugins.rows,
                   ]
         : hashListing
@@ -1281,7 +1292,7 @@ export const PromptBox = memo(function PromptBox({
       }
       return (
         filesPending &&
-        (isBrowserTabRow(item) ||
+        (isSurfaceRow(item) ||
           isArtifactRow(item) ||
           (isBrowseArtifactsRow(item) && item.moreCount !== undefined))
       )
@@ -1332,7 +1343,7 @@ export const PromptBox = memo(function PromptBox({
     const next = replaceMention(source.text, mention, inserted)
     update(next.text, next.caret)
   }
-  const chooseBrowserTab = (row: BrowserTabMentionRow) => {
+  const chooseSurface = (row: SurfaceMentionRow) => {
     if (!mention) return
     const next = replaceMention(source.text, mention, row.mention)
     update(next.text, next.caret)
@@ -1583,7 +1594,7 @@ export const PromptBox = memo(function PromptBox({
     else if (isBrowseFilesRow(item)) chooseBrowseFiles()
     else if (isBrowseArtifactsRow(item)) chooseBrowseArtifacts()
     else if (isArtifactRow(item)) chooseArtifact(item)
-    else if (isBrowserTabRow(item)) chooseBrowserTab(item)
+    else if (isSurfaceRow(item)) chooseSurface(item)
     else if (isPluginRow(item)) choosePlugin(item)
     else if (isMentionRow(item)) choose(item)
     else if (slash) {
@@ -2004,9 +2015,10 @@ export const PromptBox = memo(function PromptBox({
   const mentionArtifactsStart = mentionFilesStart + (listing?.rows.length ?? 0)
   const mentionArtifactsEnd = mentionArtifactsStart + (listing?.artifacts.length ?? 0)
   const mentionArtifactsEntryIndex = artifactsFirst ? mentionBrowseEnd : mentionArtifactsEnd
-  const mentionBrowserTabsStart =
+  const mentionSurfacesStart =
     mentionArtifactsEnd + (listing?.artifactsEntry && !artifactsFirst ? 1 : 0)
-  const mentionPluginsBaseStart = mentionBrowserTabsStart + (listing?.browserTabs.length ?? 0)
+  const mentionPluginsBaseStart =
+    mentionSurfacesStart + (listing?.browserTabs.length ?? 0) + (listing?.devices.length ?? 0)
 
   const flatBrowse = Boolean(
     listing?.hostBrowseMode || listing?.sessionBrowseMode || listing?.artifactBrowseMode,
@@ -2690,35 +2702,17 @@ export const PromptBox = memo(function PromptBox({
                           {!artifactsFirst && artifactsEntryItem}
                         </div>
                       )}
-                      {!listing.fileBrowseMode && listing.browserTabs.length > 0 && (
-                        <div
-                          role="group"
-                          aria-labelledby={`${listId}-browser-tabs`}
-                          className={cn(
-                            mentionBrowserTabsStart > mentionTopCount &&
-                              'mt-1 border-t border-subtle pt-1',
-                          )}
-                        >
-                          <div
-                            id={`${listId}-browser-tabs`}
-                            className="flex h-6.5 shrink-0 items-center px-2 text-small font-medium text-tertiary"
-                          >
-                            {t('mentions.browserTabs')}
-                          </div>
-                          {listing.browserTabs.map((row, i) => {
-                            const index = mentionBrowserTabsStart + i
-                            return (
-                              <BrowserTabMentionItem
-                                key={row.id}
-                                id={optionId(index)}
-                                row={row}
-                                highlighted={index === active}
-                                onHighlight={() => highlightRow(index)}
-                                onChoose={chooseBrowserTab}
-                              />
-                            )
-                          })}
-                        </div>
+                      {!listing.fileBrowseMode && (
+                        <SurfaceMentionGroups
+                          listId={listId}
+                          tabs={listing.browserTabs}
+                          devices={listing.devices}
+                          start={mentionSurfacesStart}
+                          separated={mentionSurfacesStart > mentionTopCount}
+                          active={active}
+                          onHighlight={highlightRow}
+                          onChoose={chooseSurface}
+                        />
                       )}
                       {!listing.fileBrowseMode &&
                         listing.plugins.groups.map((group, g) => {
@@ -2730,9 +2724,7 @@ export const PromptBox = memo(function PromptBox({
                               role="group"
                               aria-labelledby={`${listId}-group-${g}`}
                               className={cn(
-                                (mentionBrowserTabsStart > mentionTopCount ||
-                                  listing.browserTabs.length > 0 ||
-                                  g > 0) &&
+                                (mentionPluginsBaseStart > mentionTopCount || g > 0) &&
                                   'mt-1 border-t border-subtle pt-1',
                               )}
                             >
@@ -2783,7 +2775,7 @@ export const PromptBox = memo(function PromptBox({
                         !isBrowseArtifactsRow(item) &&
                         !isArtifactRow(item) &&
                         !isMentionRow(item) &&
-                        !isBrowserTabRow(item) &&
+                        !isSurfaceRow(item) &&
                         !isPluginRow(item) ? (
                         <Fragment key={commandKeys.get(item)!}>
                           {index > 0 && slashGroup(index) !== slashGroup(index - 1) && (
@@ -2834,6 +2826,7 @@ export const PromptBox = memo(function PromptBox({
                           (listing.browseFiles ? 1 : 0) +
                           listing.artifacts.length +
                           listing.browserTabs.length +
+                          listing.devices.length +
                           listing.plugins.rows.length
                     }
                     activeRow={activeMentionRow}

@@ -3,7 +3,7 @@
 // frame that reaches nothing of the window (`plugin-frame.tsx`), under a bar that says whose it is.
 // A view that fails shows its own error without touching the window around it.
 
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Alert02Icon,
   ArrowLeft01Icon,
@@ -38,12 +38,14 @@ import {
   EmptyTitle,
 } from '@renderer/components/ui/empty'
 import { Skeleton } from '@renderer/components/ui/skeleton'
+import { toast } from '@renderer/components/ui/toast'
 import { FILL, Turning } from '@renderer/components/ui/turning'
 import { Glyph } from '@renderer/features/shell/glyph'
 import type { HostRequest } from '@renderer/lib/host'
 import { cn } from '@renderer/lib/utils'
 import { ActionsBody } from './actions-body'
 import { DetailBody } from './detail-body'
+import { DeviceViewContext } from './device-context'
 import { FormBody } from './form-body'
 import { ListBody } from './list-body'
 import { PageBody } from './page-body'
@@ -105,6 +107,7 @@ function OpenView({
   className,
 }: PluginViewProps & { params: PluginViewParams; place: PluginViewPlace }) {
   const { t } = useTranslation(['plugin-views', 'common'])
+  const openDevice = useContext(DeviceViewContext)
   const root = useRef<HTMLDivElement>(null)
   const view = usePluginView(
     request,
@@ -128,7 +131,10 @@ function OpenView({
       asking,
       ask,
       run: (action, extra = {}, done) => {
-        if (action.open) {
+        if (action.openDevice) {
+          if (openDevice) openDevice(action.openDevice)
+          else toast(t('openInDevices'))
+        } else if (action.open) {
           open({ view: action.open.view, params: action.open.params ?? {} })
         } else if (action.destructive) {
           setConfirming({ action, extra, ...(done ? { done } : {}) })
@@ -138,7 +144,7 @@ function OpenView({
         }
       },
     }),
-    [busy, asks, asking, ask, open, execute],
+    [busy, asks, asking, ask, open, execute, openDevice, t],
   )
   return (
     <div ref={root} className={cn('kpv', className)} data-state={state.status}>

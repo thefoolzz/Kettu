@@ -187,9 +187,29 @@ async function fromFiles(files: File[]): Promise<(GrantedAttachment | null)[]> {
   return paths.map((path) => (path === '' ? null : (granted[next++] ?? null)))
 }
 
+// Check activation in the isolated world, where the page cannot supply its own gesture flag.
+function userActivated(): boolean {
+  const { navigator } = globalThis as { navigator?: { userActivation?: { isActive: boolean } } }
+  return navigator?.userActivation?.isActive === true
+}
+
 const api: KettuApi = {
   platform: process.platform,
   client: 'desktop',
+  dictation: {
+    mode: process.platform === 'darwin' ? 'local' : 'cloud',
+    start: (id, source) =>
+      source === 'microphone' && !userActivated()
+        ? Promise.resolve('denied')
+        : invoke('dictation:start', id, source),
+    audio: (id, pcm) => invoke('dictation:audio', id, pcm),
+    finish: (id, wav) =>
+      wav !== null && !userActivated()
+        ? Promise.resolve(false)
+        : invoke('dictation:finish', id, wav),
+    cancel: (id) => invoke('dictation:cancel', id),
+    onUpdate: subscribe('dictation:update'),
+  },
   hostPlatform: () => process.platform,
   systemLocale: systemLocale(),
   app: {

@@ -28,6 +28,7 @@ export const PLUGIN_VIEW_EVENTS = ['view.data', 'view.action', 'action.run', 'ui
 /** The icons a view may use, by name; one it does not know is left out. */
 export const PLUGIN_VIEW_ICONS = [
   'alert',
+  'apps',
   'bell',
   'branch',
   'bug',
@@ -38,6 +39,7 @@ export const PLUGIN_VIEW_ICONS = [
   'code',
   'comment',
   'database',
+  'download',
   'file',
   'flag',
   'folder',
@@ -47,6 +49,7 @@ export const PLUGIN_VIEW_ICONS = [
   'list',
   'lock',
   'mail',
+  'phone',
   'play',
   'plus',
   'pull-request',
@@ -204,6 +207,8 @@ export interface PluginViewAction {
   disabled?: boolean
   /** Goes to another view of the same plugin without running the script's action. */
   open?: { view: string; params?: PluginViewParams }
+  /** Only a click in the local Devices pane can start a shut-down AVD. */
+  openDevice?: string
 }
 
 export interface PluginViewRow {
@@ -298,6 +303,8 @@ export type PluginFormField =
       required?: boolean
       /** More than one draws a field of that many lines. */
       lines?: number
+      /** A single-line page field may offer a local file picker to fill in its path. */
+      pickFile?: true
     })
   // The rest stand only in a page's forms, since the apps that draw no page do not know them.
   | (FormFieldCommon & {

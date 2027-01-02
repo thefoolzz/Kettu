@@ -86,7 +86,6 @@ import { addressText } from '@renderer/features/browser/address'
 import { BrowserMark } from '@renderer/features/browser/sign-in-parts'
 import { browserMarkId, shortBrowserName } from '@renderer/features/browser/sign-in-text'
 import { SiteMark } from '@renderer/features/browser/site-mark'
-import { markOf, statusOf } from '@renderer/features/devices/device-marks'
 import { markSwarmAutoOpenDismissed } from '@renderer/features/swarm/swarm-store'
 import { useSwarmContext } from '@renderer/features/swarm/use-swarm'
 import { useSwarmApprovals } from '@renderer/features/swarm/use-swarm-approvals'
@@ -106,7 +105,6 @@ import {
   restorePages,
   useBrowserStore,
 } from '@renderer/stores/browser'
-import { closeDevice, devicesOf, selectDevice, useDevicesStore } from '@renderer/stores/devices'
 import {
   asksBeforeClose,
   closeFileDoc,
@@ -187,7 +185,7 @@ import { useTabRowFit } from './tab-row-fit'
 import { SHEET_HEAD } from './sheet'
 import { BarRoom, CaptionSpace, CornerControlsSpace } from './top-bar'
 
-// The row of tabs at the top of a session's side panel: every terminal, page, device and pane the
+// The row of tabs at the top of a session's side panel: every terminal, page and pane the
 // session has open there.
 
 type Tone = 'fox' | 'blue' | 'live' | 'info' | 'warning' | 'neutral' | 'danger'
@@ -251,13 +249,12 @@ function askedTabs(sessionId: string | null): string {
   return ids.join('\n')
 }
 
-const MENTION_OF = { terminal: 'terminal', browser: 'page', devices: 'device' } as const
+const MENTION_OF = { terminal: 'terminal', browser: 'page' } as const
 
 /** Which kinds the session can open in the row. */
 interface SurfaceKinds {
   terminal: boolean
   browser: boolean
-  devices: boolean
 }
 
 function panelHostId(panel: string, projectPath: string | null): string | null {
@@ -269,32 +266,15 @@ function panelHostId(panel: string, projectPath: string | null): string | null {
 }
 
 function useSurfaceKinds(panel: string, projectPath: string | null): SurfaceKinds {
-  const sessionId = panelSession(panel)
   const browserSessionId = panelBrowserSession(panel)
   const terminal = useTerminalAllowed(projectPath)
-  const remote = panelHostId(panel, projectPath) !== null
-  const devices = useDevicesStore(
-    (s) =>
-      !!sessionId &&
-      (!s.environment ||
-        s.environment.ios ||
-        s.environment.android ||
-        s.devices.some((device) => device.sessionId === sessionId)),
-  )
   // The browser runs in the desktop app, for another host's agents too; a web page has none.
-  return { terminal, browser: !isWeb && !!browserSessionId, devices: devices && !remote }
+  return { terminal, browser: !isWeb && !!browserSessionId }
 }
 
 function controlOf(control: SurfaceControl | undefined): SurfaceItem['control'] {
   return control && control.kind !== 'idle' ? control.kind : null
 }
-
-const TONE_OF = {
-  neutral: 'neutral',
-  info: 'info',
-  warning: 'warning',
-  error: 'danger',
-} as const
 
 const NOT_A_DOC = { note: '', preview: false, doc: null } as const
 const NO_DOCS: DocTab[] = []
@@ -570,8 +550,7 @@ function useSurfaceItems(
   includeBoard: boolean,
   readOnly: boolean,
 ): SurfaceItem[] {
-  const { t } = useTranslation(['terminal', 'browser', 'devices', 'shell'])
-  const { t: td } = useTranslation('devices')
+  const { t } = useTranslation(['terminal', 'browser', 'shell'])
   const { t: tb } = useTranslation('browser')
   const sessionId = panelSession(panel)
   const browserSessionId = panelBrowserSession(panel)
@@ -594,11 +573,6 @@ function useSurfaceItems(
   const externalTabOpen = useBrowserStore((s) =>
     kinds.browser && browserSessionId ? s.externalTabOpen[browserSessionId] === true : false,
   )
-  const devices = useDevicesStore((s) => s.devices)
-  const deviceId = useDevicesStore((s) => (sessionId ? s.selected[sessionId] : undefined))
-  const opening = useDevicesStore((s) => (sessionId ? s.opening[sessionId] : undefined))
-  const streams = useDevicesStore((s) => s.streams)
-  const recording = useDevicesStore((s) => s.recording?.deviceId ?? null)
   const sessionAgent = useSessionsStore((s) => (sessionId ? s.byId[sessionId]?.agentId : null))
   // Read on each thread change from the end only, where a card that waits sits.
   const askingTabs = useThreadsStore(() => askedTabs(sessionId))
@@ -748,46 +722,6 @@ function useSurfaceItems(
         })
       }
     }
-    if (kinds.devices) {
-      const held = devicesOf(devices, sessionId)
-      const chosen = held.find((device) => device.id === deviceId) ?? held[0] ?? null
-      for (const device of held) {
-        const selected = shown === 'devices' && device.id === chosen?.id
-        const status = statusOf(
-          td,
-          device,
-          device.id === chosen?.id ? streams[device.id] : undefined,
-          device.id === opening,
-        )
-        const control = controlOf(device.operator?.control)
-        const dot: SurfaceItem['dot'] =
-          recording === device.id
-            ? { tone: 'danger', label: t('shell:surfaces.recording') }
-            : status
-              ? { tone: TONE_OF[status.variant], label: status.label }
-              : null
-        list.push({
-          key: surfaceKey('devices', device.id),
-          kind: 'devices',
-          id: device.id,
-          name: device.name,
-          ...NOT_A_DOC,
-          title: [device.name, control ? note(control, agent(sessionAgent)) : dot?.label]
-            .filter(Boolean)
-            .join(' · '),
-          selected,
-          control,
-          icon: <PaneIcon icon={markOf(device)} size={14} />,
-          dot,
-          code: null,
-          needs: 0,
-          dim: false,
-          terminal: null,
-          agent: agent(sessionAgent),
-          shared: false,
-        })
-      }
-    }
     list.push(...singles, ...docs)
     if (cannotAskInPanel) {
       const name = t('shell:surfaces.list.side')
@@ -838,10 +772,8 @@ function useSurfaceItems(
     ).map((key) => byKey.get(key)!)
   }, [
     t,
-    td,
     tb,
     hostId,
-    sessionId,
     sessionAgent,
     shown,
     selectedSideDoc,
@@ -855,12 +787,6 @@ function useSurfaceItems(
     externalBrowser,
     externalTabOpen,
     readOnly,
-    kinds.devices,
-    devices,
-    deviceId,
-    opening,
-    streams,
-    recording,
     order,
     askingTabs,
     singles,
@@ -891,7 +817,6 @@ const CONTROL_NOTE = {
 
 /** Shows a tab: its kind in the panel, and the tab within a kind of several. */
 function selectSurface(panel: string, item: Pick<SurfaceItem, 'kind' | 'id' | 'key'>): void {
-  const sessionId = panelSession(panel)
   const browserSessionId = panelBrowserSession(panel)
   if (item.key === SIDE_NOTICE_KEY) return openSideNotice(panel)
   if (isDocKind(item.kind)) return selectDoc(panel, item.key, { keepNewTab: true })
@@ -905,7 +830,7 @@ function selectSurface(panel: string, item: Pick<SurfaceItem, 'kind' | 'id' | 'k
     } else if (browserSessionId) {
       void window.kettu.browser.selectTab(browserSessionId, item.id)
     }
-  } else if (item.kind === 'devices' && sessionId) selectDevice(sessionId, item.id)
+  }
 }
 
 /** Whether closing the tab ends something that runs, which asks first. */
@@ -927,7 +852,7 @@ export function SurfaceTabs({
   projectPath: string | null
   maximized: boolean
 }) {
-  const { t } = useTranslation(['shell', 'terminal', 'browser', 'devices', 'common'])
+  const { t } = useTranslation(['shell', 'terminal', 'browser', 'common'])
   const sessionId = panelSession(panel)
   const browserSessionId = panelBrowserSession(panel)
   const readOnly = useSessionBotWorkReadOnly(sessionId)
@@ -974,8 +899,7 @@ export function SurfaceTabs({
   const builtinPages = items.filter(
     (item) => item.kind === 'browser' && item.id !== EXTERNAL_BROWSER_TAB_ID,
   ).length
-  const devices = items.filter((item) => item.kind === 'devices').length
-  const before = useRef({ panel, engine: browserEngine, builtinPages, devices })
+  const before = useRef({ panel, engine: browserEngine, builtinPages })
   // On macOS, maximized with the sidebar collapsed or in a narrow drawer shell, the head sits in
   // the window's top left corner and leaves room for the traffic lights and corner controls.
   const cornered = corneredArea && maximized
@@ -997,12 +921,10 @@ export function SurfaceTabs({
     }
   }, [browserSessionId, browserEngine, shown])
 
-  // A page or device kind that loses its last tab some other way, such as the agent closing the
-  // page or the device leaving, gives way to the row's other tabs. The terminals' store does this
-  // for its own; a kind still opening its first tab has had none, so it stays.
+  // A browser whose last page went away hands the panel to its next tab.
   useEffect(() => {
     const was = before.current
-    before.current = { panel, engine: browserEngine, builtinPages, devices }
+    before.current = { panel, engine: browserEngine, builtinPages }
     if (
       shouldFoldBrowserSurface(
         { panel: was.panel, engine: was.engine, builtinPages: was.builtinPages },
@@ -1011,10 +933,7 @@ export function SurfaceTabs({
     ) {
       foldSurface(panel, 'browser')
     }
-    if (shown === 'devices' && was.panel === panel && was.devices > 0 && devices === 0) {
-      foldSurface(panel, 'devices')
-    }
-  }, [shown, panel, browserEngine, builtinPages, devices])
+  }, [shown, panel, browserEngine, builtinPages])
 
   // Ends what the tab holds, or for a kind of one only takes its tab off the row.
   const drop = useCallback(
@@ -1041,8 +960,6 @@ export function SurfaceTabs({
         // The last tab closes the page with it.
         if (pagesLeft > 1) void window.kettu.browser.closeTab(browserSessionId, item.id)
         else void window.kettu.browser.close(browserSessionId)
-      } else if (item.kind === 'devices') {
-        if (sessionId) void closeDevice(sessionId, item.id)
       } else if (item.kind === 'surfaces') {
         closeNewTab(panel)
       } else if (item.key === SIDE_NOTICE_KEY) {
@@ -1369,7 +1286,7 @@ function SurfaceTab({
   /** Present on terminal tabs on non-phone viewports to move terminals to the bottom dock. */
   onMoveTerminalToBottom: (() => void) | null
 }) {
-  const { t } = useTranslation(['terminal', 'browser', 'devices', 'common', 'shell', 'session'])
+  const { t } = useTranslation(['terminal', 'browser', 'common', 'shell', 'session'])
   const [editing, setEditing] = useState(false)
   const [caretAt, setCaretAt] = useState<CaretPoint | null>(null)
   const button = useRef<HTMLButtonElement | null>(null)
@@ -1424,10 +1341,7 @@ function SurfaceTab({
     setEditing(false)
   }
 
-  const closeLabel =
-    item.kind === 'devices'
-      ? t('devices:actions.disconnect', { name: item.name })
-      : t('browser:actions.closeTab', { name: item.name })
+  const closeLabel = t('browser:actions.closeTab', { name: item.name })
   const surfaceLocked = (readOnly && isSurfaceKind(item.kind)) || soleBlank
   const mention = !readOnly && isSurfaceKind(item.kind) ? MENTION_OF[item.kind] : null
   const hasTopMenuActions =
@@ -1680,7 +1594,7 @@ function SurfaceTab({
         {!surfaceLocked && (
           <ContextMenuItem onClick={onClose}>
             <PaneIcon icon={Cancel01Icon} size={16} />
-            {item.kind === 'devices' ? closeLabel : t('common:actions.close')}
+            {t('common:actions.close')}
           </ContextMenuItem>
         )}
         {(onCloseOthers || !surfaceLocked) && (
@@ -1788,7 +1702,7 @@ function NewTabButton({ panel, listShown }: { panel: string; listShown: boolean 
   )
 }
 
-const KIND_ORDER = ['terminal', 'browser', 'devices', 'side', 'panes'] as const
+const KIND_ORDER = ['terminal', 'browser', 'side', 'panes'] as const
 
 /** The count at the row's end while only icons fit: every tab by kind, the shown one checked. */
 function CountMenu({

@@ -34,6 +34,12 @@ import {
 const DEVICE_PATH = '/data/local/tmp/kettu-scrcpy-server.jar'
 const CONNECT_TIMEOUT_MS = 15_000
 
+// scrcpy encodes in the guest. Bound the work before it reaches adb or the renderer.
+const VIDEO = {
+  full: ['max_size=1920', 'video_bit_rate=8000000', 'max_fps=60'],
+  preview: ['max_size=960', 'video_bit_rate=2500000', 'max_fps=24'],
+} as const
+
 const KEYCODE_BY_CODE: Record<string, number> = {
   Enter: ANDROID_KEYCODE.enter,
   NumpadEnter: ANDROID_KEYCODE.enter,
@@ -85,6 +91,7 @@ type VideoWaitOutcome =
   | { kind: 'protocol'; error: DriverError }
 
 export interface AndroidDriverDeps {
+  video?: keyof typeof VIDEO
   helperPath?: typeof helperPath
   prepareAdbServer?: typeof prepareAdbServer
   run?: typeof run
@@ -104,6 +111,7 @@ export class AndroidDriver implements DeviceDriver {
   private abortConnect: (() => void) | null = null
   private events: DriverEvents | null = null
   private size: { width: number; height: number } | null = null
+  private display: Promise<{ width: number; height: number } | null> | null = null
   private codec: string | null = null
   private stopped = false
   private clipboardSequence = 1
@@ -162,9 +170,7 @@ export class AndroidDriver implements DeviceDriver {
           'audio=false',
           'control=true',
           'video_codec=h264',
-          'max_size=1920',
-          'video_bit_rate=8000000',
-          'max_fps=60',
+          ...VIDEO[this.deps.video ?? 'full'],
           'cleanup=true',
           'clipboard_autosync=false',
         ],
@@ -264,6 +270,27 @@ export class AndroidDriver implements DeviceDriver {
         (error, stdout) => (error ? reject(error) : resolve(new Uint8Array(stdout))),
       )
     })
+  }
+
+  // Android reports automation coordinates in logical display pixels, even for a scaled video.
+  async nativeSize(): Promise<{ width: number; height: number } | null> {
+    if (!this.display) {
+      const runCmd = this.deps.run ?? run
+      this.display = runCmd(this.adb, ['-s', this.serial, 'shell', 'wm', 'size'], this.env, 2_000)
+        .then((output) => {
+          const size =
+            /Override size: (\d+)x(\d+)/.exec(output) ?? /Physical size: (\d+)x(\d+)/.exec(output)
+          if (!size) return null
+          const width = Number(size[1])
+          const height = Number(size[2])
+          return width > 0 && height > 0 ? { width, height } : null
+        })
+        .catch(() => null)
+    }
+    const pending = this.display
+    const size = await pending
+    if (!size && this.display === pending) this.display = null
+    return size
   }
 
   private point(x: number, y: number, size: { width: number; height: number }): ScreenPoint {
@@ -438,6 +465,7 @@ export class AndroidDriver implements DeviceDriver {
       } else if (event.type === 'disabled') {
         this.end(event.error ? t('devices.encoderFailed') : t('devices.videoDisabled'))
       } else if (event.type === 'session') {
+        this.display = null
         this.size = { width: event.width, height: event.height }
         converter.reset()
         this.emitScreen()
@@ -508,6 +536,20 @@ const BOOT_POLL_MS = 2_000
 /** How long an emulator that did not come up gets to exit after each way of stopping it. */
 const STOP_GRACE_MS = 5_000
 
+/** Several emulators can appear at once. The console reports the exact AVD name, then OK. */
+export async function matchesAvd(
+  adb: string,
+  serial: string,
+  avd: string,
+  env: Env,
+  runCommand = run,
+): Promise<boolean> {
+  const name = await runCommand(adb, ['-s', serial, 'emu', 'avd', 'name'], env, 5_000).catch(
+    () => '',
+  )
+  return name.split(/\r?\n/)[0]?.trim() === avd
+}
+
 /**
  * Starts an AVD without a window of its own, and resolves with its serial once it has booted. One
  * that does not come up within `timeoutMs` is stopped again before this rejects.
@@ -518,10 +560,20 @@ export async function bootEmulator(
   avd: string,
   env: Env,
   timeoutMs = BOOT_TIMEOUT_MS,
+  deps: Pick<AndroidDriverDeps, 'prepareAdbServer' | 'spawn' | 'run'> = {},
 ): Promise<string> {
-  await prepareAdbServer(adb, env)
-  const before = new Set(parseAdbDevices(await run(adb, ['devices'], env)).map((row) => row.serial))
-  const child = spawn(
+  const prepare = deps.prepareAdbServer ?? prepareAdbServer
+  const runCommand = deps.run ?? run
+  const spawnProcess = deps.spawn ?? spawn
+  await prepare(adb, env)
+  const list = async () => {
+    const output = await runCommand(adb, ['devices', '-l'], env)
+    // Even a successful empty inventory has a header. Silence cannot prove a disappearance.
+    if (!output.trim()) throw new Error(t('devices.emulatorBoot'))
+    return new Map(parseAdbDevices(output).map((row) => [row.serial, row]))
+  }
+  const before = await list()
+  const child = spawnProcess(
     emulator,
     ['-avd', avd, '-no-window', '-no-audio', '-no-boot-anim', '-gpu', 'host'],
     {
@@ -532,13 +584,14 @@ export async function bootEmulator(
     },
   )
   child.unref()
-  const launch = { exited: false, error: null as Error | null }
+  const launch = { child, exited: false, error: null as Error | null }
   child.once('error', (error) => {
     launch.exited = true
     launch.error = error
   })
-  child.once('exit', () => {
+  child.once('exit', (code) => {
     launch.exited = true
+    if (code !== 0) launch.error ??= new Error(t('devices.emulatorBoot'))
   })
   // Emulators adb lists after this one started, which may also be the user's.
   const appeared = new Set<string>()
@@ -549,23 +602,39 @@ export async function bootEmulator(
         setTimeout(resolve, Math.min(BOOT_POLL_MS, deadline - Date.now())),
       )
       if (launch.error) throw launch.error
-      const rows = parseAdbDevices(await run(adb, ['devices'], env).catch(() => ''))
-      for (const row of rows) {
+      const rows = await list().catch(() => null)
+      if (!rows) continue
+      // A serial is a port. Its previous occupant may still have been exiting at launch. With
+      // older adb versions lacking transport ids, only a successful listing can prove a gap.
+      for (const [serial, { transportId }] of before) {
+        const current = rows.get(serial)
+        if (
+          !current ||
+          (transportId && current.transportId && current.transportId !== transportId)
+        ) {
+          before.delete(serial)
+        }
+      }
+      for (const row of rows.values()) {
         if (before.has(row.serial) || !row.serial.startsWith('emulator-')) continue
         appeared.add(row.serial)
         if (row.state !== 'device') continue
-        const booted = await run(
+        const booted = await runCommand(
           adb,
           ['-s', row.serial, 'shell', 'getprop sys.boot_completed'],
           env,
           5_000,
         ).catch(() => '')
-        if (booted.trim() === '1') return row.serial
+        if (booted.trim() !== '1' || !(await matchesAvd(adb, row.serial, avd, env, runCommand)))
+          continue
+        // A user's running AVD can reconnect while a duplicate launch fails.
+        if (launch.error) throw launch.error
+        return row.serial
       }
     }
     throw new Error(t('devices.emulatorBoot'))
   } catch (error) {
-    if (!launch.exited) await stopLaunched(child, adb, avd, appeared, env)
+    if (!launch.exited) await stopLaunched(launch, adb, avd, appeared, env, runCommand)
     throw error
   }
 }
@@ -575,22 +644,23 @@ export async function bootEmulator(
  * the listed emulator running its AVD, which an AVD runs only once, then by signals.
  */
 async function stopLaunched(
-  child: ChildProcess,
+  launch: { child: ChildProcess; exited: boolean },
   adb: string,
   avd: string,
   serials: Set<string>,
   env: Env,
+  runCommand: typeof run,
 ): Promise<void> {
+  const { child } = launch
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
-  let killed = false
   for (const serial of serials) {
-    // The console answers with the AVD's name, then OK.
-    const name = await run(adb, ['-s', serial, 'emu', 'avd', 'name'], env, 5_000).catch(() => '')
-    if (name.split(/\r?\n/)[0]?.trim() !== avd) continue
-    await run(adb, ['-s', serial, 'emu', 'kill'], env, 5_000).catch(() => undefined)
-    killed = true
+    const matches = await matchesAvd(adb, serial, avd, env, runCommand)
+    if (launch.exited) return
+    if (!matches) continue
+    await runCommand(adb, ['-s', serial, 'emu', 'kill'], env, 5_000).catch(() => undefined)
+    if (await exitsWithin(exited, STOP_GRACE_MS)) return
+    break
   }
-  if (killed && (await exitsWithin(exited, STOP_GRACE_MS))) return
   child.kill('SIGTERM')
   if (await exitsWithin(exited, STOP_GRACE_MS)) return
   child.kill('SIGKILL')

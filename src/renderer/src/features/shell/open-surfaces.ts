@@ -8,7 +8,7 @@ import { isWeb } from '@renderer/lib/platform'
 import { sessionFolder } from '@renderer/lib/session-folder'
 import { openBotBrowser } from '@renderer/stores/bot-panel'
 import { useBrowserStore } from '@renderer/stores/browser'
-import { devicesOf, selectDevice, useDevicesStore } from '@renderer/stores/devices'
+import { selectDevice } from '@renderer/stores/devices'
 import { allowsTerminal } from '@renderer/stores/hosts'
 import { useProjectsStore } from '@renderer/stores/projects'
 import { useSessionsStore } from '@renderer/stores/sessions'
@@ -100,8 +100,6 @@ export function reopenSidePanel(panel: string, projectPath: string | null): bool
         externalTabOpen: browserState?.externalTabOpen[browserSessionId] === true,
       }) ||
         (effectiveBrowserPanelEngine(externalBrowser) === 'builtin' && order.includes('browser'))),
-    devices:
-      !remote && !!sessionId && devicesOf(useDevicesStore.getState().devices, sessionId).length > 0,
   }
   const tabs = view.sideTabs[panel] ?? []
   const docs = (view.sideDocs[panel] ?? []).map(docKey)
@@ -117,10 +115,11 @@ export function reopenSidePanel(panel: string, projectPath: string | null): bool
     ) {
       return false
     }
+    if (kind === 'devices' && remote) return false
     if (kind === 'board' && !sessionId && !projectPath) return false
     if (
       !sessionId &&
-      (kind === 'devices' ||
+      ((kind === 'devices' && (isWeb || !isNewSessionPanel(panel))) ||
         kind === 'requests' ||
         kind === 'computer' ||
         kind === 'swarm' ||
@@ -270,9 +269,10 @@ export function revealSurface(
     if (!hasSessionSidePanel(panel) && sessionId) openBotBrowser(sessionId)
     else toggleSidePane(panel, 'browser', true)
     void window.kettu.browser.selectTab(browserSessionId, id)
-  } else if (sessionId && hasSessionSidePanel(panel)) {
+  } else if (hasSessionSidePanel(panel)) {
+    if (!sessionId && (isWeb || !isNewSessionPanel(panel) || newSessionPanelHost(panel))) return
     toggleSidePane(panel, 'devices', true)
-    selectDevice(sessionId, id)
+    selectDevice(panel, id)
   }
 }
 
@@ -285,7 +285,6 @@ export function liveFallbackExcludingKey(
   exclude: { kind?: 'terminal' | 'board'; key?: string },
 ): SidePanelFallback {
   const view = useViewStore.getState()
-  const sessionId = panelSession(panel)
   const browserSessionId = panelBrowserSession(panel)
   const hasTerminal =
     exclude.kind !== 'terminal' &&
@@ -300,8 +299,6 @@ export function liveFallbackExcludingKey(
       external: browserState?.externalBySession[browserSessionId],
       externalTabOpen: browserState?.externalTabOpen[browserSessionId] === true,
     })
-  const hasDevices =
-    !!sessionId && devicesOf(useDevicesStore.getState().devices, sessionId).length > 0
   const singleTabs = new Set<string>(view.sideTabs[panel] ?? [])
   const docs = (view.sideDocs[panel] ?? []).filter((tab) => tab.kind !== 'file')
   const docKeys = new Set(docs.map(docKey))
@@ -321,7 +318,6 @@ export function liveFallbackExcludingKey(
       if (isDocKind(other.kind)) return docKeys.has(other.key)
       if (other.kind === 'terminal') return hasTerminal
       if (other.kind === 'browser') return hasBrowser
-      if (other.kind === 'devices') return hasDevices
       return singleTabs.has(other.kind)
     })
   const next = others.find((other) => other.index > lastExcluded) ?? others.at(-1)
@@ -332,7 +328,6 @@ export function liveFallbackExcludingKey(
   if (firstTab) return firstTab
   if (hasTerminal) return 'terminal'
   if (hasBrowser) return 'browser'
-  if (hasDevices) return 'devices'
   if (hasNewTab) return 'surfaces'
   return null
 }

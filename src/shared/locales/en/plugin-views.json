@@ -1,5 +1,6 @@
 {
   "refresh": "Refresh",
+  "openInDevices": "Open this view from Devices to start a virtual phone.",
   "back": "Back",
   "retry": "Try again",
   "pluginSettings": "Plugin settings",
@@ -29,6 +30,9 @@
     "next": "Next page"
   },
   "form": {
+    "chooseFile": "Choose file…",
+    "chooseFailed": "Couldn’t open the file picker. Enter the path instead.",
+    "pathLimit": "Use a single-line path of up to {{number}} characters.",
     "number": "Enter a number",
     "least": "Enter {{number}} or more",
     "most": "Enter {{number}} or less",

@@ -669,6 +669,10 @@
           "action_one": "{{count}} action in the browser",
           "action_other": "{{count}} actions in the browser"
         },
+        "devices": {
+          "action_one": "{{count}} action in Devices",
+          "action_other": "{{count}} actions in Devices"
+        },
         "topbar": {
           "action_one": "{{count}} button for the toolbar",
           "action_other": "{{count}} buttons for the toolbar"
@@ -738,6 +742,9 @@
         },
         "browser": {
           "action": "Gets the page’s address and title only when you click it"
+        },
+        "devices": {
+          "action": "Gets the IDs of connected Android devices in the panel when you open it"
         },
         "topbar": {
           "action": "Not shown until you add it"
@@ -975,6 +982,9 @@
         },
         "browser": {
           "action": "Browser"
+        },
+        "devices": {
+          "action": "Devices"
         },
         "topbar": {
           "action": "Toolbar"

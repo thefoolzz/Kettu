@@ -6,6 +6,7 @@
 // their test fails for a tool they do not have, so one added to any group is looked at.
 
 import type { McpToolGroup } from './agent-host'
+import { DEVICE_SCRIPT_TOOLS } from './device-agent'
 import type { FixedPermission } from './plugin-permissions'
 import { MAX_SSH_EXEC_TIMEOUT_SEC } from './ssh-vault'
 
@@ -48,7 +49,7 @@ const IN_SESSION: ToolRule = { permission: 'tools', session: true }
 export const PLUGIN_TOOL_GROUPS = {
   terminal: { all: { permission: 'terminal' } },
   browser: { all: { permission: 'browser.control' }, except: { browser_ask_user: AGENT } },
-  devices: { all: { permission: 'devices.control' } },
+  devices: { all: { permission: 'devices.control' }, except: each(AGENT, DEVICE_SCRIPT_TOOLS) },
   computer: { all: { permission: 'computer.control' } },
   artifacts: {
     all: { permission: 'artifacts' },

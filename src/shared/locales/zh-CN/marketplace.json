@@ -646,6 +646,9 @@
         "browser": {
           "action_other": "{{count}} 个浏览器操作"
         },
+        "devices": {
+          "action_other": "{{count}} 个设备面板操作"
+        },
         "topbar": {
           "action_other": "{{count}} 个工具栏按钮"
         },
@@ -701,6 +704,9 @@
         },
         "browser": {
           "action": "点按时才拿到网页的地址和标题"
+        },
+        "devices": {
+          "action": "打开时获取设备面板中已连接的 Android 设备 ID"
         },
         "topbar": {
           "action": "你添加后才会显示"
@@ -934,6 +940,9 @@
         },
         "browser": {
           "action": "浏览器"
+        },
+        "devices": {
+          "action": "设备面板"
         },
         "topbar": {
           "action": "工具栏"

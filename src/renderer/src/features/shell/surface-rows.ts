@@ -22,7 +22,11 @@ import { artifactStanding, useArtifactsStore } from '@renderer/stores/artifacts'
 import { useBrowserStore } from '@renderer/stores/browser'
 import { useDevicesStore } from '@renderer/stores/devices'
 import { useTerminalAllowed } from '@renderer/stores/hosts'
-import { usePluginSurfaces, type PluginSurface } from '@renderer/stores/plugin-surfaces'
+import {
+  usePluginSurfaces,
+  useSlotSources,
+  type PluginSurface,
+} from '@renderer/stores/plugin-surfaces'
 import { hostOfSession, useSessionsStore } from '@renderer/stores/sessions'
 import { hasSideChats } from '@renderer/stores/sides'
 import {
@@ -72,7 +76,7 @@ const ROWS: { id: SurfaceRowId; key: string | null; group: 0 | 1 }[] = [
   { id: 'terminal', key: 'T', group: 0 },
   { id: 'browser', key: 'P', group: 0 },
   { id: 'side', key: 'S', group: 0 },
-  { id: 'devices', key: 'D', group: 0 },
+  { id: 'devices', key: 'D', group: 1 },
   { id: 'files', key: 'F', group: 1 },
   { id: 'git', key: 'G', group: 1 },
   { id: 'board', key: 'B', group: 1 },
@@ -159,9 +163,10 @@ export function useSurfaceRows(panel: string, projectPath: string | null): Surfa
   const hasComputer = useThreadsStore((s) =>
     Boolean(sessionId && s.replicas[sessionId]?.state?.session.computer),
   )
-  const held = useDevicesStore(
-    (s) => !!sessionId && s.devices.some((device) => device.sessionId === sessionId),
+  const held = useDevicesStore((s) =>
+    s.devices.some((device) => device.desktop || (sessionId && device.sessionId === sessionId)),
   )
+  const hasDeviceManager = useSlotSources('devices.action', null).length > 0 && !isWeb
   // Unknown until the host has looked for Xcode and the Android SDK.
   const noDevices = useDevicesStore((s) =>
     s.environment ? !s.environment.ios && !s.environment.android : false,
@@ -201,13 +206,14 @@ export function useSurfaceRows(panel: string, projectPath: string | null): Surfa
     terminal: !hasProject ? 'noProject' : terminal ? null : 'terminal',
     browser: isWeb ? 'webBrowser' : browserSessionId ? null : 'firstMessage',
     side: !sessionId ? 'firstMessage' : null,
-    devices: !sessionId
-      ? 'firstMessage'
-      : remote
-        ? 'otherHost'
-        : noDevices && !held
-          ? 'noDevices'
-          : null,
+    devices:
+      !sessionId && (isWeb || !newSession)
+        ? 'firstMessage'
+        : remote
+          ? 'otherHost'
+          : noDevices && !held && !hasDeviceManager
+            ? 'noDevices'
+            : null,
     files: hasProject ? null : 'noProject',
     git: hasProject ? null : 'noProject',
     board: sessionId || hasProject ? null : 'noProject',
@@ -383,6 +389,8 @@ export function startSurface(panel: string, projectPath: string | null, id: Surf
       })
       .catch((error: unknown) => console.error('Could not open a tab', error))
       .finally(() => finishSurfaceRestore(panel, staged))
+  } else if (id === 'devices' && !isWeb && isNewSessionPanel(panel)) {
+    if (newSessionPanelHost(panel) === null) toggleSidePane(panel, id, true)
   } else if (id === 'devices' || id === 'requests' || id === 'computer' || id === 'swarm') {
     if (sessionId) toggleSidePane(panel, id, true)
   } else if (id === 'board') {

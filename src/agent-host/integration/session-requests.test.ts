@@ -1,6 +1,9 @@
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ALREADY_ANSWERED } from '@shared/agent-host'
 import { DEFAULT_SETTINGS, type HostSettings } from '@shared/settings'
+import { hostSettings } from '../../main/settings-schema'
 import { startTestHost, type TestHost, type TestPort } from '../testing/harness'
 import { tempFolder } from '../testing/temp'
 
@@ -22,6 +25,139 @@ async function readySession(limitMergeMs?: number): Promise<{ window: TestPort; 
   await window.untilStatus(id, 'ready')
   return { window, id }
 }
+
+it.each(['new', 'prepared'])(
+  'limits a virtual phone mentioned in a draft to its %s session and honors revocation',
+  async (startKind) => {
+    const sdk = await tempFolder('kettu-device-access-')
+    const tools = join(sdk, 'platform-tools')
+    await mkdir(tools)
+    await writeFile(join(tools, process.platform === 'win32' ? 'adb.exe' : 'adb'), '', {
+      mode: 0o755,
+    })
+    const deviceId = 'android:emulator-5554'
+    const device = {
+      id: deviceId,
+      name: 'Pixel',
+      kind: 'emulator',
+      desktop: true,
+      leaseId: 'local',
+    }
+    const host: TestHost = await startTestHost({
+      agentEnv: { ANDROID_HOME: sdk },
+      settings: {
+        ...hostSettings(DEFAULT_SETTINGS, 'en'),
+        agents: { 'fake-agent': { enabled: true } },
+        strictPermissions: true,
+        checkAgentUpdates: false,
+        downloadService: false,
+      },
+      onSent(message) {
+        if (message.type !== 'host:device-call') return
+        const { call, callId } = message
+        const result =
+          call.kind === 'list' ? { text: '', value: { devices: [device] } } : { text: 'Read.' }
+        queueMicrotask(() => host.host.deviceResult(callId, { result }))
+      },
+    })
+    hosts.push(host)
+    const window = host.connect()
+    const start = { agentId: 'fake-agent', projectPath: host.project } as const
+    const prepared =
+      startKind === 'prepared' ? await window.request('sessions.prepare', start) : null
+    const first = await window.request('sessions.create', {
+      ...start,
+      ...(prepared ? { preparedId: prepared.id } : {}),
+      prompt: [{ type: 'ref', ref: { kind: 'device', deviceId, name: device.name } }],
+    })
+    if (prepared) expect(first.id).toBe(prepared.id)
+    const other = await window.request('sessions.create', start)
+    for (const { id } of [first, other]) {
+      await window.open(id)
+      await window.untilStatus(id, 'ready')
+    }
+    const read = async (sessionId: string) => {
+      const before = window.entries(sessionId).length
+      await window.request('sessions.prompt', {
+        sessionId,
+        content: [
+          { type: 'text', text: `/device device_snapshot ${JSON.stringify({ deviceId })}` },
+        ],
+      })
+      const outcome = () =>
+        window
+          .entries(sessionId)
+          .slice(before)
+          .find(
+            (entry) =>
+              entry.kind === 'device_access' ||
+              (entry.kind === 'tool' && entry.status === 'completed'),
+          )
+      await window.until(() => !!outcome())
+      return outcome()?.kind
+    }
+    expect(await read(other.id)).toBe('device_access')
+    expect(await read(first.id)).toBe('tool')
+    expect(
+      host.sent.find((event) => event.type === 'host:device-call' && event.call.kind === 'action'),
+    ).toMatchObject({
+      call: { sessionId: first.id, deviceId, leaseId: device.leaseId },
+    })
+    await window.untilStatus(first.id, 'ready')
+    await window.request('devices.revokeAccess', { sessionId: first.id, deviceId })
+    expect(await read(first.id)).toBe('device_access')
+  },
+)
+
+it('keeps a Routine waiting until its last device access request settles', async () => {
+  const host = await startTestHost({
+    agentEnv: { FAKE_AGENT_SCENARIO: 'quiet-turn', FAKE_AGENT_DELAY_SCALE: '1' },
+  })
+  hosts.push(host)
+  const window = host.connect()
+  const { id: routineId } = await window.request('routines.create', {
+    name: 'Check phones',
+    prompt: 'Read both screens',
+    agentId: 'fake-agent',
+    projectPath: null,
+    options: [],
+    trigger: { kind: 'schedule', schedule: { kind: 'every', minutes: 60, from: Date.now() } },
+    scope: { level: 'read', web: false },
+    timeLimitMinutes: 15,
+    keptRunSessions: 10,
+  })
+  const { id: runId } = await window.request('routines.runNow', { routineId })
+  const latest = () => window.events.filter((e) => e.type === 'routine.run').at(-1)?.run
+  await window.until(() => latest()?.status === 'running')
+  const sessionId = latest()?.sessionId
+  if (!sessionId) throw new Error('The run has no session')
+
+  const { sessions } = host.host
+  const first = sessions.deviceAccessAsked(sessionId, 'android:emulator-5554', 'Pixel 1', 30_000)
+  const stop = new AbortController()
+  const second = sessions.deviceAccessAsked(
+    sessionId,
+    'android:emulator-5556',
+    'Pixel 2',
+    30_000,
+    stop.signal,
+  )
+  const { entries } = await window.request('sessions.requests', { sessionId })
+  expect(entries).toHaveLength(2)
+  expect(latest()?.status).toBe('waiting')
+
+  await window.request('devices.answerAccess', {
+    sessionId,
+    entryId: entries[0]!.id,
+    decision: 'session',
+  })
+  expect(await first).toBe('session')
+  expect(latest()?.status).toBe('waiting')
+  stop.abort()
+  expect(await second).toBe('timeout')
+  expect(latest()?.status).toBe('running')
+  await window.request('routines.cancelRun', { runId })
+})
 
 it('reads only what waits for an answer, as many as the summary counts', async () => {
   const { window, id } = await readySession()

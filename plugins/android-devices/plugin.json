@@ -1,0 +1,288 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "android-devices",
+  "displayName": "Android Devices",
+  "version": "1.1.0",
+  "description": "Manage Android SDK components, virtual phones, wireless connections and APKs from the Devices panel.",
+  "locales": {
+    "zh-CN": {
+      "title": "Android 设备",
+      "description": "在设备面板管理 Android 环境、虚拟手机、无线连接和应用。"
+    }
+  },
+  "extensions": {
+    "sh.kettu": {
+      "format": 1,
+      "api": 1,
+      "script": "./sh.kettu/main.js",
+      "permissions": ["devices.control", "process.run", "system.open", "tools"],
+      "views": [
+        {
+          "id": "manage",
+          "kind": "page",
+          "title": {
+            "en": "Manage Android",
+            "zh-CN": "Android 管理"
+          },
+          "icon": "settings"
+        },
+        {
+          "id": "install",
+          "kind": "page",
+          "title": {
+            "en": "Install APK",
+            "zh-CN": "安装 APK"
+          },
+          "icon": "download"
+        },
+        {
+          "id": "create",
+          "kind": "page",
+          "title": {
+            "en": "New virtual phone",
+            "zh-CN": "新建虚拟手机"
+          },
+          "icon": "phone"
+        },
+        {
+          "id": "connect",
+          "kind": "page",
+          "title": {
+            "en": "Connect a phone",
+            "zh-CN": "连接 Android 真机"
+          },
+          "icon": "link"
+        }
+      ],
+      "slots": [
+        {
+          "slot": "devices.action",
+          "id": "manage",
+          "title": {
+            "en": "Manage Android",
+            "zh-CN": "Android 管理"
+          },
+          "icon": "settings",
+          "when": {
+            "at": ["empty", "connected"]
+          },
+          "view": "manage"
+        },
+        {
+          "slot": "devices.action",
+          "id": "install",
+          "title": {
+            "en": "Install APK",
+            "zh-CN": "安装 APK"
+          },
+          "when": {
+            "at": ["connected", "device"]
+          },
+          "view": "install"
+        },
+        {
+          "slot": "devices.action",
+          "id": "phone",
+          "title": {
+            "en": "Apps and settings",
+            "zh-CN": "应用与设备设置"
+          },
+          "icon": "phone",
+          "when": {
+            "at": ["device"]
+          },
+          "view": "manage"
+        },
+        {
+          "slot": "devices.action",
+          "id": "create",
+          "title": {
+            "en": "New virtual phone",
+            "zh-CN": "新建虚拟手机"
+          },
+          "when": {
+            "at": ["add"]
+          },
+          "view": "create"
+        },
+        {
+          "slot": "devices.action",
+          "id": "connect",
+          "title": {
+            "en": "Connect a phone",
+            "zh-CN": "连接 Android 真机"
+          },
+          "when": {
+            "at": ["add"]
+          },
+          "view": "connect"
+        }
+      ],
+      "settings": [
+        {
+          "key": "androidSdk",
+          "type": "folder",
+          "title": {
+            "en": "Android SDK folder",
+            "zh-CN": "Android SDK 目录"
+          },
+          "description": {
+            "en": "Optional. Select the SDK root used by Kettu, containing platform-tools and cmdline-tools/latest.",
+            "zh-CN": "可选。选择 Kettu 使用的 SDK 根目录，其中包含 platform-tools 和 cmdline-tools/latest。"
+          }
+        },
+        {
+          "key": "jdk",
+          "type": "folder",
+          "title": {
+            "en": "Java home",
+            "zh-CN": "Java 主目录"
+          },
+          "description": {
+            "en": "Optional. Select a JDK folder containing bin/java, such as Android Studio’s bundled runtime.",
+            "zh-CN": "可选。选择包含 bin/java 的 JDK 目录，可使用 Android Studio 自带的运行环境。"
+          }
+        }
+      ],
+      "tools": [
+        {
+          "name": "environment",
+          "description": "List installed Android components, system images, hardware profiles, virtual phones, missing SDK tools and current download status. Use device_list for connected phones.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "create_avd",
+          "description": "Create an Android virtual phone with an installed image from environment. A warning means the phone exists but setup needs attention. Otherwise start the returned device with device_open.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "New AVD name, e.g. Pixel_Test"
+              },
+              "image": {
+                "type": "string",
+                "description": "Installed system-images package ID"
+              },
+              "profile": {
+                "type": "string",
+                "description": "Optional hardware profile ID from environment"
+              },
+              "chinese": {
+                "type": "boolean",
+                "description": "Start the new virtual phone once to set Simplified Chinese (China), Beijing time and the 24-hour clock."
+              }
+            },
+            "required": ["name", "image"],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "request_app_action",
+          "description": "Request removal of a user app or clearing its data on one open Android phone. Only on explicit request. The user must confirm in Kettu. Report pending until review_status confirms the result. Never retry through a shell.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "deviceId": {
+                "type": "string",
+                "description": "Exact android: id from device_open."
+              },
+              "app": {
+                "type": "string",
+                "description": "Exact Android package name."
+              },
+              "action": {
+                "type": "string",
+                "description": "Both actions delete app data.",
+                "enum": ["uninstall", "clear-app"]
+              }
+            },
+            "additionalProperties": false,
+            "required": ["deviceId", "app", "action"]
+          }
+        },
+        {
+          "name": "request_avd_action",
+          "description": "Request a rename or permanent deletion of one shut-down Android virtual phone. Only on explicit request. The user must confirm in Kettu. Report pending until review_status confirms the result. Never retry through a shell.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Current AVD name from environment."
+              },
+              "action": {
+                "type": "string",
+                "description": "Operation.",
+                "enum": ["rename-avd", "delete-avd"]
+              },
+              "newName": {
+                "type": "string",
+                "description": "New AVD name, only for rename."
+              }
+            },
+            "additionalProperties": false,
+            "required": ["name", "action"]
+          }
+        },
+        {
+          "name": "list_images",
+          "description": "Query SDK Manager for available Android system image ids. Requires an installed command-line SDK.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "request_sdk_action",
+          "description": "Request installation of platform-tools, emulator or a system image, or removal of emulator or a system image. Check environment for the final installation and any pending license. Only on explicit request. The user must confirm in Kettu. Report pending until review_status confirms the result. Never retry through a shell.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "component": {
+                "type": "string",
+                "description": "Exact component id from environment or list_images, emulator, or platform-tools."
+              },
+              "action": {
+                "type": "string",
+                "description": "Operation.",
+                "enum": ["install-component", "remove-component"]
+              }
+            },
+            "additionalProperties": false,
+            "required": ["component", "action"]
+          }
+        },
+        {
+          "name": "review_status",
+          "description": "Check the status of an Android change requested in this conversation. Pending means no change yet. For a started download use environment to check installation.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "Request id returned by a request tool."
+              }
+            },
+            "additionalProperties": false,
+            "required": ["requestId"]
+          }
+        },
+        {
+          "name": "connect_phone",
+          "description": "Offer the Android USB or wireless pairing form to the user. They enter the address and pairing code there. Never ask for the pairing code in chat. Check device_list afterwards.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  }
+}

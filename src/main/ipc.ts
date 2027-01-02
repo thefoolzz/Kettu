@@ -129,6 +129,7 @@ import { originOf } from './browser/origins'
 import type { SignIns } from './browser/signins/service'
 import { offerUrl, signInChoice, signInRequest, signInSite } from './browser/signins/validate'
 import type { AreaCapture } from './area-capture'
+import type { Dictation } from './dictation'
 import { flushAppIconSync, getMacBundleIconStatus } from './app-icon'
 import { defaultBrowser } from './default-browser'
 import { readMacDockIconStatus } from './mac-dock-status'
@@ -256,6 +257,7 @@ export interface IpcDeps {
   powerState(): PowerState
   avatars: Avatars
   agentHost: AgentHost
+  dictation: Dictation
   terminalHost: TerminalHost
   deviceHost: DeviceHost
   connectRemoteDesktop(sender: WebContents): void
@@ -1036,6 +1038,7 @@ export function registerIpcHandlers({
   powerState,
   avatars,
   agentHost,
+  dictation,
   terminalHost,
   deviceHost,
   connectRemoteDesktop,
@@ -1079,6 +1082,12 @@ export function registerIpcHandlers({
   onRetryRelay,
 }: IpcDeps): void {
   handle('app:get-info', 0, () => appInfo())
+  handle('dictation:start', 2, ({ window, event }, id, source) =>
+    dictation.start(window, event.sender, id, source),
+  )
+  handle('dictation:audio', 2, ({ event }, id, pcm) => dictation.audio(event.sender, id, pcm))
+  handle('dictation:finish', 2, ({ event }, id, wav) => dictation.finish(event.sender, id, wav))
+  handle('dictation:cancel', 1, ({ event }, id) => dictation.cancel(event.sender, id))
   handle('app:user-at-window', 0, ({ window }) => window !== null && userAtWindow(window))
   handle('app:default-browser', 0, () => defaultBrowser(app))
   handle('app:dock-icon-status', 0, () => readMacDockIconStatus())

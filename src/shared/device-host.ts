@@ -14,6 +14,9 @@ export type DeviceKind = 'simulator' | 'emulator' | 'physical'
  */
 export type DeviceId = string
 
+/** Local window owner for virtual devices. Never a conversation id or a paired client's scope. */
+export const DESKTOP_DEVICES = 'kettu:desktop-devices'
+
 export type DeviceState = 'booted' | 'booting' | 'shutdown' | 'connected' | 'unavailable'
 
 /** A step the host or the device still needs before the device can be shown or driven. */
@@ -55,11 +58,15 @@ export interface DeviceInfo {
   connection: 'usb' | 'network' | null
   /** The session that holds the device, or null when none does. */
   sessionId: string | null
+  /** A local virtual device kept running independently of conversations. */
+  desktop?: true
+  /** Opaque identity of this attachment. Changes when the device is reopened or moved. */
+  leaseId?: string | null
   operator: DeviceOperator | null
   problems: DeviceProblem[]
   /** Whether the user can tap and type on its stream now. */
   input: boolean
-  /** The host booted this simulator or emulator, so it shuts down when its session lets it go. */
+  /** The host booted this simulator or emulator. Desktop devices require explicit power off. */
   bootedByHost: boolean
 }
 
@@ -69,7 +76,7 @@ export type DeviceAppearance = 'light' | 'dark'
 export const DEVICE_CAPTURE_KINDS = ['png', 'mp4', 'webm'] as const
 export type DeviceCaptureKind = (typeof DEVICE_CAPTURE_KINDS)[number]
 
-/** How many devices one session holds at a time. */
+/** How many devices a session or the desktop can hold at a time. */
 export const SESSION_DEVICE_LIMIT = 4
 
 export interface DeviceEnvironment {
@@ -153,20 +160,19 @@ export interface DeviceFrame {
 export interface DeviceContract {
   'devices.environment': { params: Record<string, never>; result: DeviceEnvironment }
   'devices.list': { params: { sessionId?: string }; result: DeviceInfo[] }
-  /** Subscribes this port to periodic device discovery while a device list view is visible. */
-  'devices.watchList': { params: Record<string, never>; result: void }
+  /** A local, interactive pane can also join running virtual devices as they appear. */
+  'devices.watchList': { params: { sessionId?: typeof DESKTOP_DEVICES }; result: void }
   /** Unsubscribes this port from periodic device discovery. */
   'devices.unwatchList': { params: Record<string, never>; result: void }
   /**
-   * Boots the device if it is a simulator or emulator, and gives it to the session, which holds
-   * at most `SESSION_DEVICE_LIMIT`.
+   * Boots the device if needed. Local windows use the desktop owner for virtual devices.
    */
   'devices.open': { params: { deviceId: DeviceId; sessionId: string }; result: DeviceInfo }
   /** Takes a device another session holds for this one, as it is: running, and still booted. */
   'devices.move': { params: { deviceId: DeviceId; sessionId: string }; result: DeviceInfo }
   /**
-   * Takes the device from the session; `shutdown` also shuts a simulator or emulator down. One
-   * the host booted itself shuts down either way.
+   * Disconnects the device. Desktop phones keep running unless shutdown is requested.
+   * Session-owned simulators and emulators booted by this host shut down either way.
    */
   'devices.close': {
     params: { deviceId: DeviceId; sessionId: string; shutdown?: boolean }

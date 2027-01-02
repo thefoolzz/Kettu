@@ -3,13 +3,20 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DeviceCall, DeviceCallAnswer } from '@shared/device-agent'
-import type { DeviceEvent, DeviceInput } from '@shared/device-host'
+import {
+  DESKTOP_DEVICES,
+  type DeviceEvent,
+  type DeviceInfo,
+  type DeviceInput,
+} from '@shared/device-host'
 import type { DeviceHostToMain, MainToDeviceHost } from '@shared/host-control'
 import type { PortChannel } from '@shared/port-channel'
 import type { FromPort } from '@shared/port-rpc'
 import type { PortDevice } from '@shared/remote/device'
+import { ActionError, AgentActions } from './agent'
+import { ReadbackError } from './android-readback'
 import { DriverError, type DriverEvents } from './driver'
-import type { FoundDevice } from './discovery'
+import type { FoundDevice, ListAndroidOptions } from './discovery'
 import { DeviceError, DeviceManager } from './devices'
 import { startDeviceHost, type StartedDeviceHost } from './start'
 import { ValidationError, validators } from './validate'
@@ -90,12 +97,14 @@ const fake = vi.hoisted(() => {
         connection: null,
         problems: [],
         target: serial,
+        avdName: avd,
       })
       fake.avds.set(serial, avd)
     },
     /** The emulator `serial` went down, so its AVD is listed again. */
     stopEmulator(serial: string): void {
       const avd = fake.avds.get(serial)!
+      fake.avds.delete(serial)
       fake.devices = fake.devices.filter((device) => device.id !== `android:${serial}`)
       fake.devices.push({
         id: `avd:${avd}`,
@@ -115,6 +124,7 @@ const fake = vi.hoisted(() => {
 })
 
 vi.mock('./discovery', () => ({
+  clearAndroidPropsCache: () => {},
   findTools: async () => {
     fake.findToolsCalls += 1
     if (fake.findToolsPending) await fake.findToolsPending
@@ -135,10 +145,15 @@ vi.mock('./discovery', () => ({
     if (fake.physicalIosError) throw fake.physicalIosError
     return fake.devices.filter((device) => device.platform === 'ios' && device.kind === 'physical')
   },
-  listAndroid: async () => {
+  listAndroid: async (_tools: unknown, _env: unknown, options: ListAndroidOptions) => {
     fake.androidCalls += 1
     if (fake.androidError) throw fake.androidError
-    return fake.devices.filter((device) => device.platform === 'android')
+    const devices = fake.devices.filter((device) => device.platform === 'android')
+    if (!fake.noEmulator) {
+      const profiles = devices.filter((device) => device.kind === 'emulator')
+      options.avdsListed?.(new Set(profiles.map((device) => device.avdName ?? device.target)))
+    }
+    return devices
   },
   run: async (_file: string, args: string[]) => {
     if (args[2] === 'emu' && args[3] === 'kill') {
@@ -235,6 +250,7 @@ vi.mock('./agent', () => {
 })
 
 vi.mock('./android', () => ({
+  matchesAvd: async (_adb: string, serial: string, avd: string) => fake.avds.get(serial) === avd,
   bootEmulator: async (_emulator: string, _adb: string, avd: string) => {
     if (fake.startFails) throw new Error('The emulator did not start')
     fake.boots.push(avd)
@@ -411,6 +427,7 @@ const EMULATOR: FoundDevice = {
   connection: null,
   problems: [],
   target: 'emulator-5554',
+  avdName: 'Pixel_9',
 }
 
 const SIMULATOR: FoundDevice = {
@@ -492,11 +509,13 @@ afterEach(async () => {
 })
 
 /** A device host's devices; a second one on the same folder is the host after a restart. */
-function manager(): DeviceManager {
+function manager(now?: () => number, desktop = false, env = async () => ({})): DeviceManager {
   const devices = new DeviceManager({
     platform: 'darwin',
+    desktop,
     dataDir,
-    env: async () => ({}),
+    now,
+    env,
     resourcesPath: null,
     emit: (port, event) => events.push({ port, event }),
     log: () => undefined,
@@ -505,13 +524,27 @@ function manager(): DeviceManager {
   return devices
 }
 
-async function restart(devices: DeviceManager): Promise<DeviceManager> {
+async function restart(devices: DeviceManager, desktop = false): Promise<DeviceManager> {
   managers.splice(managers.indexOf(devices), 1)
   await devices.dispose()
-  return manager()
+  return manager(undefined, desktop)
 }
 
 describe('device access by session', () => {
+  const wireless: FoundDevice = {
+    id: 'android:192.0.2.1:5555',
+    platform: 'android',
+    kind: 'physical',
+    name: 'Pixel 9',
+    osVersion: '16',
+    model: 'Pixel 9',
+    state: 'connected',
+    connection: 'network',
+    problems: [],
+    target: '192.0.2.1:5555',
+    transportId: '11',
+  }
+
   const frames = (port: string) =>
     events.filter((sent) => sent.port === port && sent.event.type === 'device.frame').length
 
@@ -525,6 +558,78 @@ describe('device access by session', () => {
     expect(error).toBeInstanceOf(DeviceError)
     expect((error as DeviceError).code).toBe('forbidden')
   }
+
+  it('keeps a lease id through refresh and repeat open, changing it on transfer, reopen and host restart', async () => {
+    let devices = manager()
+    await devices.list()
+    expect(devices.info(EMULATOR.id)?.leaseId).toBeNull()
+    const first = await devices.open(EMULATOR.id, 's1')
+    expect(first.leaseId).toBeTypeOf('string')
+    await devices.list()
+    expect(devices.info(EMULATOR.id)?.leaseId).toBe(first.leaseId)
+    expect((await devices.open(EMULATOR.id, 's1')).leaseId).toBe(first.leaseId)
+
+    const moved = await devices.move(EMULATOR.id, 's2')
+    expect(moved.leaseId).not.toBe(first.leaseId)
+    await devices.close(EMULATOR.id, 's2', false)
+    expect(devices.info(EMULATOR.id)?.leaseId).toBeNull()
+    const reopened = await devices.open(EMULATOR.id, 's2')
+    expect(reopened.leaseId).not.toBe(moved.leaseId)
+    devices = await restart(devices)
+    await devices.list()
+    expect(devices.holder(EMULATOR.id)).toBe('s2')
+    expect(devices.info(EMULATOR.id)?.leaseId).not.toBe(reopened.leaseId)
+  })
+
+  it('revokes a wireless lease on address reuse and keeps the same USB phone across reconnects', async () => {
+    const usb: FoundDevice = {
+      ...wireless,
+      id: 'android:serial-1',
+      target: 'serial-1',
+      connection: 'usb',
+      transportId: '12',
+    }
+    fake.devices = [wireless, usb]
+    const devices = manager()
+    const opened = await devices.open(wireless.id, 's1')
+    const wired = await devices.open(usb.id, 's1')
+    await devices.watch('own', wireless.id, 's1')
+    fake.androidError = new Error('adb timed out')
+    await devices.list()
+    expect(devices.info(wireless.id)?.leaseId).toBe(opened.leaseId)
+    fake.androidError = null
+    fake.devices = [
+      { ...wireless, transportId: '13' },
+      { ...usb, transportId: '14' },
+    ]
+    await devices.list()
+    expect(devices.info(wireless.id)).toMatchObject({ sessionId: null, leaseId: null })
+    expect(devices.info(usb.id)?.leaseId).toBe(wired.leaseId)
+    expect(fake.drivers[0]?.stopped).toBe(true)
+    await refused(devices.watch('own', wireless.id, 's1'))
+    expect((await devices.open(wireless.id, 's1')).leaseId).not.toBe(opened.leaseId)
+  })
+
+  it('cannot reuse a wireless lease across a disconnect or host restart with a recycled transport id', async () => {
+    fake.devices = [wireless]
+    let devices = manager()
+    const opened = await devices.open(wireless.id, 's1')
+    expect(opened).not.toHaveProperty('transportId')
+    fake.devices = []
+    await devices.list()
+    expect(devices.holder(wireless.id)).toBeNull()
+    fake.devices = [wireless]
+    await devices.list()
+    expect(devices.info(wireless.id)).toMatchObject({ sessionId: null, leaseId: null })
+    await devices.open(wireless.id, 's2')
+    fake.devices = [{ ...wireless, model: 'Other phone' }]
+    await devices.list()
+    expect(devices.holder(wireless.id)).toBeNull()
+    await devices.open(wireless.id, 's3')
+    devices = await restart(devices)
+    await devices.list()
+    expect(devices.info(wireless.id)).toMatchObject({ sessionId: null, leaseId: null })
+  })
 
   it('serves the screen, input and screenshots only to the session that holds the device', async () => {
     const devices = manager()
@@ -1219,7 +1324,10 @@ describe('devices that did not open (#9845)', () => {
 })
 
 /** The device host as main runs it, its agent calls in and a port per client. */
-function startHost(platform: NodeJS.Platform = 'darwin'): {
+function startHost(
+  platform: NodeJS.Platform = 'darwin',
+  desktop = false,
+): {
   call(request: DeviceCall): Promise<DeviceCallAnswer>
   port(device?: PortDevice | null): {
     request(method: string, params: unknown): Promise<unknown>
@@ -1251,6 +1359,7 @@ function startHost(platform: NodeJS.Platform = 'darwin'): {
     dataDir: '',
     resourcesPath: null,
     allowDevices: true,
+    desktop,
   })
   let calls = 0
   return {
@@ -1301,6 +1410,222 @@ function startHost(platform: NodeJS.Platform = 'darwin'): {
     },
   }
 }
+
+describe('desktop virtual devices', () => {
+  const desktop = DESKTOP_DEVICES
+
+  it('only joins running virtual phones for local windows and respects a disconnect across windows', async () => {
+    const host = startHost('darwin', true)
+    const local = host.port()
+    const paired = host.port({ id: '1'.repeat(32), name: 'Remote', deviceListWatch: true })
+    const another = host.port()
+    const scope = { sessionId: desktop }
+    const list = async () => (await local.request('devices.list', {})) as DeviceInfo[]
+    const held = async () => (await list()).filter((d) => d.desktop).map((d) => d.id)
+    try {
+      await expect(paired.request('devices.watchList', scope)).rejects.toMatchObject({
+        code: 'forbidden',
+      })
+      await local.request('devices.watchList', {})
+      expect(await held()).toEqual([])
+      // A pane can request its first list before main sends the window visibility update.
+      host.tell({ type: 'device-host:windows-visible', visible: false })
+      await local.request('devices.watchList', scope)
+      expect(await held()).toEqual([USERS_SIMULATOR.id, EMULATOR.id])
+      host.tell({ type: 'device-host:windows-visible', visible: true })
+      expect(fake.boots).toEqual([])
+      expect(fake.drivers).toEqual([])
+      const phone = { ...scope, deviceId: EMULATOR.id }
+      await local.request('devices.close', phone)
+      await local.request('devices.unwatchList', {})
+      await another.request('devices.watchList', scope)
+      expect(await held()).toEqual([USERS_SIMULATOR.id])
+      expect((await list()).find((d) => d.id === EMULATOR.id)).toMatchObject({
+        state: 'booted',
+        leaseId: null,
+      })
+      await another.request('devices.open', phone)
+      expect(await held()).toContain(EMULATOR.id)
+    } finally {
+      local.close()
+      paired.close()
+      another.close()
+    }
+  })
+
+  it('upgrades saved local emulators without transferring real phones or plugin boots', async () => {
+    const file = path.join(dataDir, 'state', 'device-leases.json')
+    const usb = 'android:usb-phone'
+    await mkdir(path.dirname(file))
+    await writeFile(
+      file,
+      JSON.stringify({
+        leases: {
+          [EMULATOR.id]: 'old',
+          [USERS_SIMULATOR.id]: 'plugin-caller:1:test',
+          [usb]: 'old',
+        },
+        booted: { [EMULATOR.id]: 'avd:Pixel_9' },
+      }),
+    )
+    const devices = manager(undefined, true)
+    await devices.list()
+    expect(devices.holder(EMULATOR.id)).toBe(desktop)
+    expect(devices.holder(USERS_SIMULATOR.id)).toBe('plugin-caller:1:test')
+    expect(devices.holder(usb)).toBe('old')
+    const restored = await restart(devices, true)
+    expect(JSON.parse(await readFile(file, 'utf8')).desktop).toEqual([EMULATOR.id])
+    await restored.endSessions(['old'])
+    expect(restored.holder(EMULATOR.id)).toBe(desktop)
+    expect(fake.shutdowns).toEqual([])
+  })
+
+  it('releases an auto-joined simulator when it shuts down outside Kettu', async () => {
+    const devices = manager(undefined, true)
+    devices.setPolling(false, true)
+    await devices.list()
+    const id = USERS_SIMULATOR.id
+    const lease = devices.info(id)?.leaseId
+    expect(devices.holder(id)).toBe(desktop)
+    devices.setPolling(false)
+    fake.devices = fake.devices.map((phone) =>
+      phone.id === id ? { ...phone, state: 'shutdown' } : phone,
+    )
+    await devices.list()
+    expect(devices.info(id)).toMatchObject({ state: 'shutdown', leaseId: null })
+    expect(fake.shutdowns).toEqual([])
+    fake.devices = fake.devices.map((phone) => (phone.id === id ? { ...USERS_SIMULATOR } : phone))
+    devices.setPolling(false, true)
+    await devices.list()
+    expect(devices.holder(id)).toBe(desktop)
+    expect(devices.info(id)?.leaseId).not.toBe(lease)
+  })
+
+  it('keeps the desktop lease while preparing to start a shut-down simulator', async () => {
+    const env = vi.fn(async () => fake.env)
+    const devices = manager(undefined, true, env)
+    await devices.list()
+    const preparing = Promise.withResolvers<typeof fake.env>()
+    env.mockReturnValueOnce(preparing.promise)
+    const opening = devices.open(SIMULATOR.id, desktop)
+    await vi.waitFor(() => expect(devices.holder(SIMULATOR.id)).toBe(desktop))
+    await devices.list()
+    preparing.resolve(fake.env)
+    await expect(opening).resolves.toMatchObject({ desktop: true, state: 'booted' })
+    expect(fake.shutdowns).toEqual([])
+  })
+
+  it('forgets a deleted desktop simulator only after a successful listing past the grace period', async () => {
+    let now = 0
+    const devices = manager(() => now, true)
+    const { id } = await devices.open(SIMULATOR.id, desktop)
+    fake.devices = fake.devices.filter((phone) => phone.id !== id)
+    await devices.list()
+    now += 3_000
+    await devices.list()
+    expect(devices.holder(id)).toBe(desktop)
+    now += 2_000
+    fake.simulatorsError = new Error('simctl failed')
+    await devices.list()
+    expect(devices.holder(id)).toBe(desktop)
+    fake.simulatorsError = null
+    await devices.list()
+    expect(devices.holder(id)).toBeNull()
+    const restored = await restart(devices, true)
+    await restored.list()
+    expect(restored.holder(id)).toBeNull()
+    expect(fake.shutdowns).toEqual([])
+  })
+
+  it.each([AVD, SIMULATOR])(
+    'keeps a desktop $kind running when disconnected during boot',
+    async (phone) => {
+      const devices = manager(undefined, true)
+      devices.setPolling(true, true)
+      const boot = Promise.withResolvers<void>()
+      fake.booting = boot.promise
+      const opening = devices.open(phone.id, desktop).catch((error: unknown) => error)
+      await vi.waitFor(() => expect(fake.inBoot).toBe(1))
+      const closing = devices.close(phone.id, desktop, false)
+      await devices.endSessions(['old'])
+      boot.resolve()
+      await Promise.all([opening, closing])
+      expect(fake.shutdowns).toEqual([])
+      const running = (await devices.list()).find((device) => device.name === phone.name)
+      expect(running).toMatchObject({ state: 'booted', sessionId: null, leaseId: null })
+    },
+  )
+
+  it('keeps a local AVD across turns, session cleanup and host restart until power off', async () => {
+    let devices = manager(undefined, true)
+    const started = await devices.open(AVD.id, desktop)
+    expect(started).toMatchObject({ desktop: true, sessionId: null, state: 'booted' })
+    await devices.watch('window', started.id, desktop)
+    devices.unwatch('window', started.id, desktop)
+    await devices.endSessions(['first', 'second'])
+    devices = await restart(devices, true)
+    await devices.list()
+    expect(devices.info(started.id)).toMatchObject({ desktop: true, sessionId: null })
+    await devices.close(started.id, desktop, false)
+    expect(fake.shutdowns).toEqual([])
+    expect(devices.info(started.id)?.state).toBe('booted')
+    await devices.open(started.id, desktop)
+    await devices.shutdown(started.id, desktop)
+    expect(fake.shutdowns).toEqual([started.id.slice('android:'.length)])
+    expect(devices.info(AVD.id)).toMatchObject({ sessionId: null, state: 'shutdown' })
+  })
+
+  it('rejects the desktop scope from a paired client and prevents competing agent turns', async () => {
+    const host = startHost('darwin', true)
+    const local = host.port()
+    const paired = host.port({ id: '1'.repeat(32), name: 'Remote' })
+    const deviceId = EMULATOR.id
+    const owner = { sessionId: desktop, deviceId }
+    const device = (await local.request('devices.open', owner)) as { leaseId: string }
+    await expect(paired.request('devices.watch', owner)).rejects.toMatchObject({
+      code: 'forbidden',
+    })
+    await expect(
+      paired.request('devices.move', { sessionId: 's2', deviceId }),
+    ).rejects.toMatchObject({ code: 'forbidden' })
+    await local.request('devices.watch', owner)
+    const act = (sessionId: string, leaseId = device.leaseId) =>
+      host.call({
+        kind: 'action',
+        sessionId,
+        leaseId,
+        agentName: 'Agent',
+        deviceId,
+        action: { type: 'button', button: 'back' },
+        projectPath: null,
+      })
+    expect(await act('s1', 'stale')).toMatchObject({ error: { code: 'not_open' } })
+    const opening = { kind: 'open' as const, sessionId: 's1', deviceId, agentName: 'Agent' }
+    expect(await host.call({ ...opening, leaseId: 'stale' })).toMatchObject({
+      error: { code: 'not_open' },
+    })
+    expect(await host.call({ ...opening, leaseId: device.leaseId })).toHaveProperty('result')
+    expect(await act('s1')).toHaveProperty('result')
+    expect(await act('s2')).toMatchObject({ error: { code: 'busy' } })
+    host.tell({ type: 'device-host:turn-ended', sessionId: 's1' })
+    expect(await act('s2')).toHaveProperty('result')
+    await host.call({ kind: 'reclaim_ended', sessionIds: ['s2'] })
+    expect(await act('s1')).toHaveProperty('result')
+    await host.call({
+      kind: 'close',
+      sessionId: 's1',
+      deviceId,
+      leaseId: device.leaseId,
+      shutdown: false,
+    })
+    expect(await act('s2')).toHaveProperty('result')
+    await local.request('devices.close', owner)
+    expect(await act('s1')).toMatchObject({ error: { code: 'not_open' } })
+    expect(fake.shutdowns).toEqual([])
+    paired.close()
+    local.close()
+  })
+})
 
 describe('emulators the host booted', () => {
   it('shuts one down when its only tab closes, and leaves the one the user started on', async () => {
@@ -1361,6 +1686,117 @@ describe('emulators the host booted', () => {
 
     await devices.close(started.id, 's1', false)
     expect(fake.shutdowns).toEqual([])
+  })
+
+  it('keeps a host-booted emulator when adb briefly omits its serial during a reboot', async () => {
+    let now = 0
+    const devices = manager(() => now)
+    const started = await devices.open(AVD.id, 's1')
+    const online = fake.devices
+    fake.devices = [...online.filter((device) => device.id !== started.id), { ...AVD }]
+    await devices.list()
+    now += 5_000
+    fake.devices = online
+    await devices.list()
+    expect(devices.info(started.id)).toMatchObject({
+      sessionId: 's1',
+      leaseId: started.leaseId,
+      bootedByHost: true,
+    })
+    const after = await restart(devices)
+    await after.list()
+    expect(after.info(started.id)?.bootedByHost).toBe(true)
+    await after.close(started.id, 's1', false)
+    expect(fake.shutdowns).toEqual([started.id.slice('android:'.length)])
+  })
+
+  it('frees the serial of an externally stopped emulator after two successful misses', async () => {
+    let now = 0
+    const devices = manager(() => now)
+    const started = await devices.open(AVD.id, 's1')
+    fake.stopEmulator(started.id.slice('android:'.length))
+    await devices.list()
+    expect(devices.holder(started.id)).toBe('s1')
+
+    now += 5_000
+    fake.androidError = new Error('adb timed out')
+    await devices.list()
+    expect(devices.holder(started.id)).toBe('s1')
+    fake.androidError = null
+    await devices.list()
+    expect(devices.holder(started.id)).toBeNull()
+    expect(devices.info(AVD.id)?.sessionId).toBeNull()
+    expect(fake.shutdowns).toEqual([])
+  })
+
+  it('does not transfer a lease when another AVD takes the port during the discovery grace period', async () => {
+    const devices = manager()
+    const started = await devices.open(AVD.id, 's1')
+    const serial = started.id.slice('android:'.length)
+    fake.stopEmulator(serial)
+    await devices.list()
+    fake.runEmulator('Other_Phone', serial)
+    await devices.list()
+    expect(devices.info(started.id)).toMatchObject({ name: 'Other Phone', sessionId: null })
+    await devices.close(started.id, 's1', true)
+    expect(fake.shutdowns).toEqual([])
+  })
+
+  it('keeps an emulator with missing properties visible only if the console confirms the AVD', async () => {
+    const devices = manager()
+    const opened = await devices.open(EMULATOR.id, 's1')
+    delete fake.devices.find((device) => device.id === opened.id)!.avdName
+    await devices.list()
+    expect(devices.info(opened.id)?.leaseId).toBe(opened.leaseId)
+
+    fake.stopEmulator(EMULATOR.target)
+    fake.runEmulator('Other_Phone', EMULATOR.target)
+    const replacement = fake.devices.find((device) => device.id === opened.id)!
+    delete replacement.avdName
+    await devices.list()
+    expect(devices.target(opened.id)).toBeNull()
+    replacement.avdName = 'Other_Phone'
+    await devices.list()
+    expect(devices.info(opened.id)?.sessionId).toBeNull()
+    expect(fake.shutdowns).toEqual([])
+  })
+
+  it('releases a powered-off AVD only after a complete inventory confirms deletion', async () => {
+    let now = 0
+    const devices = manager(() => now)
+    const started = await devices.open(AVD.id, 's1')
+    await devices.shutdown(started.id, 's1')
+    fake.devices = fake.devices.filter((device) => device.id !== AVD.id)
+    await devices.list()
+    now += 5_000
+    fake.noEmulator = true
+    await devices.list()
+    expect(devices.holder(AVD.id)).toBe('s1')
+    fake.noEmulator = false
+    await devices.list()
+    expect(devices.holder(AVD.id)).toBeNull()
+  })
+
+  it('checks the original identity of a user-started emulator after restarting the host', async () => {
+    const devices = manager()
+    await devices.open(EMULATOR.id, 's1')
+    const after = await restart(devices)
+    fake.stopEmulator(EMULATOR.target)
+    fake.runEmulator('Other_Phone', EMULATOR.target)
+    await after.refreshTools()
+    expect(after.holder(EMULATOR.id)).toBeNull()
+    expect(fake.shutdowns).toEqual([])
+  })
+
+  it('checks the console before stopping a host-booted emulator whose serial changed hands between polls', async () => {
+    const devices = manager()
+    const started = await devices.open(AVD.id, 's1')
+    const serial = started.id.slice('android:'.length)
+    fake.stopEmulator(serial)
+    fake.runEmulator('Other_Phone', serial)
+    await devices.close(started.id, 's1', false)
+    expect(fake.shutdowns).toEqual([])
+    expect(devices.info(started.id)).toMatchObject({ name: 'Other Phone', sessionId: null })
   })
 
   const SERIAL = 'emulator-5556'
@@ -1503,6 +1939,274 @@ describe('who uses a device in a turn', () => {
 
   const home: DeviceInput = { type: 'button', button: 'home' }
   const scroll: DeviceInput = { type: 'scroll', x: 0.5, y: 0.5, dx: 0, dy: 40 }
+
+  describe('device sequence control', () => {
+    const ids = { deviceId: EMULATOR.id, sessionId: 's1' }
+    const sequence = (deadline = Date.now() + 20_000): Extract<DeviceCall, { kind: 'action' }> => ({
+      kind: 'action',
+      ...ids,
+      agentName: 'Agent',
+      projectPath: null,
+      action: {
+        type: 'sequence',
+        sequenceId: 'current',
+        deadline,
+        steps: [
+          { type: 'launch', app: 'com.android.settings' },
+          { type: 'tap', label: 'Search' },
+          { type: 'type', text: 'Battery' },
+        ],
+      },
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+    })
+
+    it('rejects an action authorized for an earlier attachment to the same session', async () => {
+      const { host } = await opened()
+      const run = vi.spyOn(AgentActions.prototype, 'run')
+      const stale = { ...sequence(), leaseId: 'previous' }
+      expect(await host.call(stale)).toMatchObject({ error: { code: 'not_open' } })
+      expect(run).not.toHaveBeenCalled()
+    })
+
+    it('holds one device slot across a takeover, gates the next step and returns only the last screen', async () => {
+      const { host, port } = await opened()
+      const run = vi.spyOn(AgentActions.prototype, 'run')
+      run.mockImplementationOnce(async () => {
+        await port.request('devices.takeOver', ids)
+        return { text: 'Intermediate screen' }
+      })
+      run.mockImplementation(async (_, _device, action) => ({ text: action.type }))
+      const result = host.call(sequence())
+      expect(await settled(result)).toBe('waiting')
+      expect(run).toHaveBeenCalledOnce()
+      expect(await host.call(tap())).toMatchObject({ error: { code: 'busy' } })
+      await port.request('devices.handBack', ids)
+      const answer = await result
+      expect(run.mock.calls.map(([, , action]) => action.type)).toEqual([
+        'launch',
+        'tap',
+        'type',
+        'snapshot',
+      ])
+      expect(answer).toMatchObject({
+        progress: { completedSteps: 3, totalSteps: 3 },
+        result: { text: expect.stringContaining('snapshot') },
+      })
+      expect(JSON.stringify(answer)).not.toContain('Intermediate screen')
+    })
+
+    it('stops on the first error and excludes raw command output from the progress report', async () => {
+      const { host } = await opened()
+      const run = vi.spyOn(AgentActions.prototype, 'run')
+      run.mockResolvedValueOnce({ text: 'Started.' })
+      run.mockRejectedValueOnce(new ActionError('AMBIGUOUS_MATCH', 'secret command output'))
+      run.mockResolvedValueOnce({ text: 'Current screen' })
+      const result = await host.call(sequence())
+      expect(run.mock.calls.map(([, , step]) => step.type)).toEqual(['launch', 'tap', 'snapshot'])
+      expect(result).toMatchObject({
+        error: {
+          code: 'failed',
+          message: expect.stringContaining('AMBIGUOUS_MATCH'),
+          screen: 'Current screen',
+        },
+        progress: { completedSteps: 1, totalSteps: 3, failedStep: 2 },
+      })
+      expect(JSON.stringify(result)).not.toContain('secret command output')
+      expect(await host.call(tap())).toHaveProperty('result')
+    })
+
+    it('invalidates a pending plan when the user changes the device during takeover', async () => {
+      const { host, port, input } = await opened()
+      const run = vi.spyOn(AgentActions.prototype, 'run')
+      run.mockImplementationOnce(async () => {
+        await port.request('devices.takeOver', ids)
+        await input(home)
+        await port.request('devices.handBack', ids)
+        return { text: 'Started.' }
+      })
+      run.mockResolvedValue({ text: 'Unexpected dispatch' })
+      const result = await host.call(sequence())
+      expect(result).toMatchObject({
+        error: { code: 'stopped' },
+        progress: { completedSteps: 1, failedStep: 2 },
+      })
+      expect(run).toHaveBeenCalledOnce()
+    })
+
+    it('reports a sent input separately and reads the live screen once before replanning', async () => {
+      const { host } = await opened()
+      const run = vi.spyOn(AgentActions.prototype, 'run')
+      run.mockImplementationOnce(async (_, _target, _action, _signal, context) => {
+        context?.dispatched?.({ text: 'Intermediate' })
+        throw new ReadbackError('The expected element did not appear.')
+      })
+      run.mockResolvedValueOnce({ text: 'Fresh screen' })
+      const result = await host.call(sequence())
+      expect(result).toMatchObject({
+        error: { code: 'failed', screen: 'Fresh screen' },
+        progress: { completedSteps: 0, inputSent: true, failedStep: 1 },
+      })
+      expect(run.mock.calls.map(([, , action]) => action.type)).toEqual(['launch', 'snapshot'])
+    })
+
+    it('reports a stop during Android readback with the dispatched step marked as sent', async () => {
+      const { host } = await opened()
+      const run = vi.spyOn(AgentActions.prototype, 'run')
+      run.mockImplementationOnce(async (_, _device, _action, signal, context) => {
+        context?.dispatched?.({ text: 'Done.' })
+        await host.call({ kind: 'cancel_sequence', ...ids, sequenceId: 'current' })
+        signal.throwIfAborted()
+        throw new Error('Expected cancellation')
+      })
+      expect(await host.call(sequence())).toMatchObject({
+        error: { code: 'stopped' },
+        progress: { completedSteps: 0, failedStep: 1, inputSent: true },
+      })
+      expect(run).toHaveBeenCalledOnce()
+    })
+
+    it('distinguishes an interrupted input from an acknowledged one', async () => {
+      const { host } = await opened()
+      const run = vi.spyOn(AgentActions.prototype, 'run')
+      run.mockImplementationOnce(async (_, _device, _action, _signal, context) => {
+        context?.dispatched?.('unknown')
+        throw new ActionError('stopped', 'Stopped')
+      })
+      expect(await host.call(sequence())).toMatchObject({
+        error: { code: 'stopped', message: expect.stringContaining('may have been sent') },
+        progress: { completedSteps: 0, failedStep: 1, inputSent: 'unknown' },
+      })
+      expect(run).toHaveBeenCalledOnce()
+    })
+
+    it('matches cancellations by sequence, session and device even while awaiting handback', async () => {
+      const { host, port } = await opened()
+      const run = vi.spyOn(AgentActions.prototype, 'run').mockImplementationOnce(async () => {
+        await port.request('devices.takeOver', ids)
+        return { text: 'Started.' }
+      })
+      const pending = host.call(sequence())
+      expect(await settled(pending)).toBe('waiting')
+      const cancel = { kind: 'cancel_sequence', ...ids, sequenceId: 'current' } as const
+      await host.call({ ...cancel, sessionId: 's2' })
+      await host.call({ ...cancel, sequenceId: 'previous' })
+      await host.call({ ...cancel, deviceId: SIMULATOR.id })
+      expect(await settled(pending)).toBe('waiting')
+      await host.call(cancel)
+      expect(await pending).toMatchObject({
+        error: { code: 'stopped' },
+        progress: { completedSteps: 1, totalSteps: 3, failedStep: 2 },
+      })
+      await port.request('devices.handBack', ids)
+      expect(run).toHaveBeenCalledOnce()
+    })
+
+    it.each(['offline', 'new transport'])(
+      'stops before handback after a USB reconnect (%s)',
+      async (change) => {
+        const phone: FoundDevice = {
+          ...EMULATOR,
+          id: 'android:serial-1',
+          target: 'serial-1',
+          kind: 'physical',
+          state: 'connected',
+          connection: 'usb',
+          avdName: undefined,
+          transportId: '11',
+        }
+        fake.devices = [phone]
+        const host = startHost()
+        const port = host.port()
+        const device = { sessionId: ids.sessionId, deviceId: phone.id }
+        await host.call({ kind: 'open', agentName: 'Agent', ...device })
+        const run = vi.spyOn(AgentActions.prototype, 'run')
+        run.mockImplementationOnce(async () => {
+          await port.request('devices.takeOver', device)
+          return { text: 'Started.' }
+        })
+        run.mockResolvedValue({ text: 'Done.' })
+        const pending = host.call({ ...sequence(), ...device })
+        expect(await settled(pending)).toBe('waiting')
+        const refresh = () => host.call({ kind: 'list', sessionId: ids.sessionId })
+        fake.androidError = new Error('Discovery timed out')
+        await refresh()
+        expect(await settled(pending)).toBe('waiting')
+        fake.androidError = null
+        if (change === 'offline') {
+          fake.devices = []
+          await refresh()
+        }
+        fake.devices = [{ ...phone, transportId: '12' }]
+        await refresh()
+        const stopped = await settled(pending)
+        await port.request('devices.handBack', device)
+        await pending
+        expect(stopped).toMatchObject({
+          error: { code: 'unavailable' },
+          progress: { completedSteps: 1, failedStep: 2 },
+        })
+        expect(run).toHaveBeenCalledOnce()
+      },
+    )
+
+    it('reports an uncertain fill as already sent and stops before submitting the form', async () => {
+      const { host } = await opened()
+      const request = sequence()
+      if (request.action.type !== 'sequence') throw new Error('Expected sequence')
+      request.action.steps = [
+        { type: 'fill', id: 'amount', text: 'private value' },
+        { type: 'tap', label: 'Submit' },
+      ]
+      const run = vi.spyOn(AgentActions.prototype, 'run')
+      run.mockRejectedValueOnce(new ActionError('unconfirmed_fill', 'private value'))
+      const answer = await host.call(request)
+      expect(run).toHaveBeenCalledOnce()
+      expect(answer).toMatchObject({
+        error: { code: 'failed', message: expect.stringContaining('fill was sent') },
+        progress: { completedSteps: 0, totalSteps: 2, failedStep: 1 },
+      })
+      expect(JSON.stringify(answer)).not.toContain('private value')
+    })
+
+    it('interrupts an in-flight step on turn end, even if a new turn immediately uses the same lease', async () => {
+      const { host } = await opened()
+      const started = Promise.withResolvers<void>()
+      const run = vi
+        .spyOn(AgentActions.prototype, 'run')
+        .mockImplementationOnce(async (_, _device, _action, signal) => {
+          started.resolve()
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+          throw new ActionError('stopped', 'Stopped')
+        })
+      const pending = host.call(sequence())
+      await started.promise
+      host.tell({ type: 'device-host:turn-ended', sessionId: 's1' })
+      expect(await settled(pending)).toMatchObject({ error: { code: 'stopped' } })
+      expect(run).toHaveBeenCalledOnce()
+      expect(await host.call(tap())).toHaveProperty('result')
+    })
+
+    it('limits the whole operation and marks a failed final snapshot separately from completed inputs', async () => {
+      const { host } = await opened()
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      const run = vi.spyOn(AgentActions.prototype, 'run')
+      expect(await host.call(sequence(Date.now() - 1))).toMatchObject({
+        error: { code: 'stopped' },
+      })
+      expect(run).not.toHaveBeenCalled()
+      const pending = host.call(sequence(Date.now() + 100))
+      await vi.advanceTimersByTimeAsync(100)
+      expect(await pending).toMatchObject({
+        error: { code: 'stopped' },
+        progress: { completedSteps: 3, totalSteps: 3, failedStep: 'snapshot' },
+      })
+      expect(fake.abortedActions).toBe(1)
+    })
+  })
 
   it('holds all user input including scroll from the first call to the end of the turn', async () => {
     const { host, input, latest, driver } = await opened()

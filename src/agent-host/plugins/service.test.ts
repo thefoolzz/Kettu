@@ -1,5 +1,14 @@
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -169,6 +178,12 @@ async function host(
       options.onLog?.(level, message)
     },
     appVersion: options.appVersion ?? '0.3.0',
+    settingTargets: {
+      homeDir: dir,
+      platform: process.platform,
+      hasAgent: () => false,
+      hasProvider: () => false,
+    },
     settings: async () => ({ skills: [...settings.skills], servers: [...settings.servers] }),
     editSettings: async (edit) => {
       if (edit.skills) settings.skills = applyListEdit(settings.skills, edit.skills)
@@ -1901,6 +1916,67 @@ describe("a plugin's tools, settings and storage", () => {
     settings: SETTINGS,
   }
   const files = packageFiles({ 'sh.kettu/main.js': 'exports.lookup = () => 1' }, entry)
+
+  const manager = packageFiles(
+    { 'sh.kettu/main.js': 'export default {}' },
+    {
+      script: './sh.kettu/main.js',
+      api: 1,
+      permissions: ['devices.control', 'process.run'],
+      views: [{ id: 'manage', title: 'Manage', kind: 'page' }],
+      slots: [{ slot: 'devices.action', id: 'manage', title: 'Manage', view: 'manage' }],
+      settings: [{ key: 'androidSdk', type: 'folder', title: 'SDK', default: '~/sdk' }],
+    },
+  )
+
+  it('shares an Android SDK only while its device manager is enabled and the user chose it', async () => {
+    const h = await host()
+    const sdk = path.join(root, 'sdk')
+    await mkdir(sdk)
+    const { plugin } = await installFolder(h, manager)
+    expect(h.plugins.deviceManager()).toEqual({ available: true, androidSdk: null })
+    await h.plugins.setSetting(plugin.id, 'androidSdk', '~/sdk')
+    const choice = { path: sdk, real: await realpath(sdk) }
+    expect(h.plugins.deviceManager().androidSdk).toEqual(choice)
+    await h.plugins.setEnabled(plugin.id, false)
+    expect(h.plugins.deviceManager()).toEqual({ available: false, androidSdk: null })
+    await h.plugins.setEnabled(plugin.id, true)
+    expect(h.plugins.deviceManager().androidSdk).toEqual(choice)
+    await h.plugins.setSetting(plugin.id, 'androidSdk', root)
+    expect(h.plugins.deviceManager().androidSdk).toBeNull()
+    await h.plugins.setSetting(plugin.id, 'androidSdk', sdk)
+    await h.plugins.uninstall(plugin.id)
+    expect(h.plugins.deviceManager().androidSdk).toBeNull()
+  })
+
+  it('rejects conflicting SDKs, missing choices and managers missing either permission', async () => {
+    const h = await host()
+    const { plugin, folder } = await installFolder(h, manager)
+    await h.plugins.setSetting(plugin.id, 'androidSdk', folder)
+    const saved = h.saved()
+    const record = saved.plugins[plugin.id]!
+    const contents = record.contents
+    for (const change of [
+      { permissions: ['devices.control'] },
+      { permissions: ['process.run'] },
+      { script: null },
+      { slots: [] },
+      { settings: [{ key: 'androidSdk', type: 'string' as const, title: 'SDK' }] },
+    ]) {
+      record.contents = { ...contents, ...change }
+      expect((await host(saved)).plugins.deviceManager().androidSdk).toBeNull()
+    }
+    record.contents = contents
+    delete record.chosen
+    expect((await host(saved)).plugins.deviceManager().androidSdk).toBeNull()
+
+    h.market.files = manager
+    const other = await h.plugins.install((await h.plugins.inspect(fromMarket)).token)
+    await h.plugins.setSetting(other.id, 'androidSdk', folder)
+    expect(h.plugins.deviceManager().androidSdk?.path).toBe(folder)
+    await h.plugins.setSetting(other.id, 'androidSdk', h.plugins.root)
+    expect(h.plugins.deviceManager().androidSdk).toBeNull()
+  })
 
   it('lists the tools of a plugin that is on, has a script and holds the permission', async () => {
     const h = await host()

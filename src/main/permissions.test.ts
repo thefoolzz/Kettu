@@ -185,6 +185,7 @@ interface Handlers {
 function installed(
   isFramed: (webContents: WebContents) => boolean = () => false,
   capturing?: () => boolean,
+  microphone?: (page: WebContents, consume: boolean) => boolean,
 ): Handlers {
   const handlers: Partial<Handlers> = {}
   const session = {
@@ -192,7 +193,14 @@ function installed(
     setPermissionCheckHandler: (handler: Handlers['check']) => (handlers.check = handler),
     setDevicePermissionHandler: (handler: Handlers['device']) => (handlers.device = handler),
   }
-  restrictPermissions(session as unknown as Session, isOwnUrl, isFramed, capturing)
+  restrictPermissions(
+    session as unknown as Session,
+    isOwnUrl,
+    isFramed,
+    capturing,
+    undefined,
+    microphone,
+  )
   return handlers as Handlers
 }
 
@@ -212,6 +220,44 @@ describe('restrictPermissions', () => {
     const { check } = installed()
     const details = { isMainFrame: true, requestingUrl: APP_URL }
     expect(check(webContents, 'clipboard-sanitized-write', APP_URL, details)).toBe(true)
+    expect(check(webContents, 'media', APP_URL, details)).toBe(false)
+  })
+
+  it('only consumes dictation permission for an audio-only request from the owning main frame', () => {
+    let pending = true
+    let blocked = false
+    const { request, check } = installed(
+      () => blocked,
+      undefined,
+      (page, consume) => {
+        if (page !== webContents || !pending) return false
+        if (consume) pending = false
+        return true
+      },
+    )
+    const details = { isMainFrame: true, requestingUrl: APP_URL, mediaType: 'audio' }
+    const ask = (mediaTypes: string[], page = webContents, options = details) => {
+      let answer: boolean | undefined
+      request(page, 'media', (granted: boolean) => (answer = granted), { ...options, mediaTypes })
+      return answer
+    }
+    blocked = true
+    expect(check(webContents, 'media', APP_URL, details)).toBe(false)
+    expect(ask(['audio'])).toBe(false)
+    blocked = false
+    expect(ask(['audio'], {})).toBe(false)
+    expect(ask(['audio'], webContents, { ...details, isMainFrame: false })).toBe(false)
+    expect(ask(['audio'], webContents, { ...details, requestingUrl: 'about:blank' })).toBe(false)
+    for (const types of [[], ['video'], ['audio', 'video'], ['audio', 'audio']]) {
+      expect(ask(types)).toBe(false)
+    }
+    for (const mediaType of ['video', 'unknown', undefined]) {
+      expect(check(webContents, 'media', APP_URL, { ...details, mediaType })).toBe(false)
+    }
+    expect(check(webContents, 'media', APP_URL, details)).toBe(true)
+    expect(check(webContents, 'media', APP_URL, details)).toBe(true)
+    expect(ask(['audio'])).toBe(true)
+    expect(ask(['audio'])).toBe(false)
     expect(check(webContents, 'media', APP_URL, details)).toBe(false)
   })
 

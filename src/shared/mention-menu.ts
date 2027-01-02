@@ -49,6 +49,8 @@ export interface MentionMenuLayoutInput {
   artifactCount?: number
   /** Number of matching browser tab rows. */
   browserTabCount: number
+  /** Number of connected devices matching the query. */
+  deviceCount?: number
   /** True when at least one plugin mention group or searching/error note is shown. */
   pluginVisible: boolean
 }
@@ -56,7 +58,7 @@ export interface MentionMenuLayoutInput {
 export interface MentionMenuLayout {
   /** Whether the upper delegation / Bot / project-session zone is shown. */
   showTopZone: boolean
-  /** Whether the lower workspace resource zone (files, artifacts, browser tabs, plugins) is shown. */
+  /** Whether the lower workspace resource zone (files, artifacts, tabs, devices, plugins) is shown. */
   showBottomZone: boolean
   /** Whether a clear visual divider separates the upper and lower zones. */
   showDivider: boolean
@@ -149,6 +151,7 @@ export function resolveMentionMenuLayout(input: MentionMenuLayoutInput): Mention
     Boolean(input.hasBrowseArtifactsEntry) ||
     (input.artifactCount ?? 0) > 0 ||
     input.browserTabCount > 0 ||
+    (input.deviceCount ?? 0) > 0 ||
     input.pluginVisible
   const showDivider = showTopZone && showBottomZone
 

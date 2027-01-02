@@ -204,6 +204,7 @@ import { PromptStashControl } from './composer/prompt-stash-menu'
 import { StartFoot } from './composer/start-foot'
 import { ThemedTools } from './composer/themed-tools'
 import { usePromptStash } from './composer/use-prompt-stash'
+import { VoiceInput } from './composer/voice-input'
 import { useAgentNewestLimits } from './composer/use-agent-plan-limits'
 import { useBlockedEnter } from './composer/use-blocked-enter'
 import { useSlashCommands } from './composer/use-slash-commands'
@@ -2252,6 +2253,7 @@ function DraftComposer({
           extra={
             <>
               <ComposerSlot box={box} />
+              <VoiceInput box={box} />
               <PromptStashControl
                 scopeKey={stash.scopeKey}
                 items={stash.items}

@@ -10,6 +10,7 @@ import {
 import { Popover } from '@base-ui/react/popover'
 import { useTranslation } from 'react-i18next'
 import type { ModelMentionRef } from '@shared/model-mentions'
+import { parseBotDraftBotId } from '@shared/sidebar-drafts'
 import { isSkillCommand, isStackableCommand, type SlashCommand } from '@shared/thread'
 import { emitAppEvent } from '@renderer/app/events'
 import { HostPopoverTopLayer } from '@renderer/components/ui/top-layer'
@@ -208,7 +209,8 @@ export function usePromptChips({
   }, [projectPath, mentions])
   const project = files ? projectOf(files.paths, files.known, files.folders) : null
   const panel = sidePanel !== undefined ? sidePanel : sessionId
-  const surfaces = useMentionSurfaces(panel)
+  const botDraftHost = !panel && parseBotDraftBotId(draft) ? hostId : undefined
+  const surfaces = useMentionSurfaces(panel, botDraftHost)
   const plugins = useDraftMentions(draft)
   const quotes = useDraftQuotes(draft)
   const sessionMentions = useDraftSessionMentions(draft)

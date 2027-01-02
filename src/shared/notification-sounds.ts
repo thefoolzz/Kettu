@@ -340,12 +340,12 @@ export function synthesizeNotificationSoundPcm(
 export function encodeWavPcm16(
   samples: Float32Array,
   sampleRate = NOTIFICATION_SOUND_SAMPLE_RATE,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const channels = 1
   const bitsPerSample = 16
   const bytesPerSample = bitsPerSample / 8
   const dataSize = samples.length * bytesPerSample
-  const bytes = new Uint8Array(44 + dataSize)
+  const bytes = encodePcm16(samples, 44)
   const view = new DataView(bytes.buffer)
 
   writeAscii(bytes, 0, 'RIFF')
@@ -361,8 +361,14 @@ export function encodeWavPcm16(
   view.setUint16(34, bitsPerSample, true)
   writeAscii(bytes, 36, 'data')
   view.setUint32(40, dataSize, true)
+  return bytes
+}
 
-  let offset = 44
+/** Signed little-endian PCM, optionally reserving space for a WAV header. */
+export function encodePcm16(samples: Float32Array, headerBytes = 0): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(headerBytes + samples.length * 2)
+  const view = new DataView(bytes.buffer)
+  let offset = headerBytes
   for (let i = 0; i < samples.length; i++) {
     const clamped = Math.max(-1, Math.min(1, samples[i]!))
     const int16 = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff)

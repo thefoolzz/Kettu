@@ -135,6 +135,31 @@
     "discardRecording": "Discard recording",
     "useRecording": "Use recording"
   },
+  "dictation": {
+    "starting": "Getting the microphone ready…",
+    "reading": "Reading the recording…",
+    "listening": "Listening…",
+    "ready": "Recording ready",
+    "transcribing": "Transcribing…",
+    "local": "Speech is recognized on this Mac.",
+    "cloud": "Transcription sends the recording to DeepSeek and charges your account balance based on its duration.",
+    "transcribe": "Transcribe and insert",
+    "choose": "Choose recording…",
+    "recordAgain": "Record again",
+    "limits": "Up to {{seconds}} seconds and {{size}} MiB.",
+    "error": {
+      "denied": "Allow microphone access for Kettu in system settings.",
+      "noDevice": "No microphone found. Connect one or choose a recording.",
+      "micBusy": "The microphone is unavailable. Close other apps using it or choose a recording.",
+      "unavailable": "On-device speech recognition is unavailable. Check your Mac’s dictation language and language pack.",
+      "noAccount": "Sign in to a Kettu account with voice transcription enabled.",
+      "balance": "Your account balance is too low for transcription.",
+      "noSpeech": "No speech was detected in the recording.",
+      "busy": "Another recording is in progress.",
+      "invalidFile": "Choose an audio file your device can play.",
+      "failed": "Voice input failed. Try again."
+    }
+  },
   "switchAgent": {
     "menu": "Switch agent…",
     "betweenTurns": "Switch between turns",

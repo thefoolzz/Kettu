@@ -21,7 +21,7 @@ patchedDependencies:
     hash: 6fea0f7d0df3faeff6baa557d4d369dbe7a45cce70629e4bbefe986e2617d1e2
     path: patches/@xterm__addon-webgl@0.19.0.patch
   agent-device@0.22.7:
-    hash: f5c661cf6bad3e67aee0c6b3b4ccac0f5ee9009b4a4efea6a573d1f7c331993b
+    hash: 917b7c4b33102bf0fdf37fa54182b90f117945c68392bcde403af54b0e1ba504
     path: patches/agent-device@0.22.7.patch
   app-builder-lib@26.18.0:
     hash: 44381aff4bfa7e04051e5fd2ccd78c2a30ce265378dff16a22da841b510bfd0d
@@ -48,7 +48,7 @@ importers:
         version: 4.0.552(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       agent-device:
         specifier: 0.22.7
-        version: 0.22.7(patch_hash=f5c661cf6bad3e67aee0c6b3b4ccac0f5ee9009b4a4efea6a573d1f7c331993b)
+        version: 0.22.7(patch_hash=917b7c4b33102bf0fdf37fa54182b90f117945c68392bcde403af54b0e1ba504)
       decompress:
         specifier: 4.2.1
         version: 4.2.1
@@ -10848,7 +10848,7 @@ snapshots:
 
   agent-base@7.1.4: {}
 
-  agent-device@0.22.7(patch_hash=f5c661cf6bad3e67aee0c6b3b4ccac0f5ee9009b4a4efea6a573d1f7c331993b): {}
+  agent-device@0.22.7(patch_hash=917b7c4b33102bf0fdf37fa54182b90f117945c68392bcde403af54b0e1ba504): {}
 
   ajv-formats@2.1.1(ajv@8.20.0):
     optionalDependencies:

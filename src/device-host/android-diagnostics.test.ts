@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ActionError, AgentActions } from './agent'
+import { ActionError, AgentActions, buildAgentDeviceEnv } from './agent'
 import {
   classifyAndroidFailure,
   detectSilentAndroidActionFailure,
@@ -529,6 +529,30 @@ describe('patched agent-device Android snapshot fail-fast and input error detect
       ...(extra.spawn ? { spawn: extra.spawn } : {}),
     }
   }
+
+  it('keeps the Android helper for a device-only Kettu session but releases transient reads', async () => {
+    const { execMod, hostCtx } = await loadPatchedModules()
+    const { s: ownership } = (await import(agentDeviceModuleUrl('c0n0h.js'))) as {
+      s: (
+        key: string,
+        options: { helperSessionScope: 'command'; transient: boolean },
+      ) => Promise<{ ownsHelperSession: boolean; releaseHelperSession: boolean }>
+    }
+    const read = (transient: boolean) =>
+      execMod.b(hostCtx, () =>
+        ownership(fakeDevice.id, { helperSessionScope: 'command', transient }),
+      )
+    hostCtx.host.env = {}
+    expect((await read(false)).releaseHelperSession).toBe(true)
+    hostCtx.host.env = buildAgentDeviceEnv({
+      base: {},
+      dataDir: await makeTempDir(),
+      tools: TOOLS,
+      platform: 'darwin',
+    })
+    expect(await read(false)).toEqual({ ownsHelperSession: true, releaseHelperSession: false })
+    expect((await read(true)).releaseHelperSession).toBe(true)
+  })
 
   it('fails fast on persistent helper UiAutomationService already-registered conflict without falling back to one-shot instrumentation', async () => {
     const { execMod, mechanics, hostCtx } = await loadPatchedModules()

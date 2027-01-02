@@ -890,7 +890,17 @@ function savedPanels(from: Partial<Persisted>): SidePanels {
   for (const [panel, tabs] of Object.entries(from.sideTabs ?? {})) {
     if (!Array.isArray(tabs)) continue
     const kept = tabs.filter((tab) => isSingleTab(tab) && offersPane(tab))
-    if (kept.length > 0) sideTabs[panel] = kept
+    if (kept.length > 0) sideTabs[panel] = [...new Set(kept)]
+  }
+  // Several legacy device tabs now share one pane, in the first one's position.
+  for (const [panel, order] of Object.entries(sideOrder)) {
+    if (!order.some((key) => key.startsWith('devices:') && key !== 'devices:')) continue
+    sideOrder[panel] = [
+      ...new Set(order.map((key) => (key.startsWith('devices:') ? 'devices:' : key))),
+    ]
+    if (!sideTabs[panel]?.includes('devices')) {
+      sideTabs[panel] = [...(sideTabs[panel] ?? []), 'devices']
+    }
   }
   for (const [panel, pane] of [...Object.entries(sideLast), ...Object.entries(sidePane)]) {
     if (isSingleTab(pane) && !sideTabs[panel]?.includes(pane)) {

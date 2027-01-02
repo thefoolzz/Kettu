@@ -3,6 +3,186 @@ import { PlatformModels } from './platform-models'
 import { TurnReceiptIndex } from './turn-receipts'
 import type { PlatformCatalog } from '@shared/host-control'
 
+function dictationAccount() {
+  const model = {
+    id: 'deepseek-asr',
+    protocol: 'transcription',
+    version: 4,
+    ready: true,
+    simulated: false,
+  }
+  const uploads: RequestInit[] = []
+  const checked = Promise.withResolvers<void>()
+  const account = {
+    grants: 0,
+    upload: async () => Response.json({ text: '  Search settings  ', duration_ms: 3600 }),
+  }
+  const platform = new PlatformModels(
+    {
+      base: 'https://account.example',
+      account: () => ({
+        withAccessToken: (run) => run('member'),
+        check: async () => {
+          checked.resolve()
+          return { state: 'signed-out', reason: null, failure: null }
+        },
+      }),
+      fetch: async (url, init) => {
+        if (url.endsWith('/api/member/gateway'))
+          return Response.json({
+            token: 'grant-' + ++account.grants,
+            expires: Date.now() + 1800000,
+          })
+        if (url.endsWith('/v1/models')) return Response.json({ data: [model] })
+        expect(url).toBe('https://account.example/v1/tools/asr')
+        uploads.push(init)
+        return account.upload()
+      },
+    },
+    () => {},
+  )
+  const wav = Buffer.alloc(128)
+  wav.write('RIFF')
+  wav.write('WAVE', 8)
+  return {
+    platform,
+    model,
+    account,
+    checked,
+    uploads,
+    wav: new Uint8Array(wav),
+    signal: new AbortController().signal,
+  }
+}
+
+it('binds a recording to one account session and live transcription version', async () => {
+  const { platform, model, uploads, wav, signal } = dictationAccount()
+  try {
+    expect(platform.dictationTranscriber()).toBeNull()
+    model.simulated = true
+    await platform.connect('first')
+    expect(platform.dictationTranscriber()).toBeNull()
+    model.simulated = false
+    await platform.models()
+    const outdated = platform.dictationTranscriber()!
+    model.version++
+    await platform.models()
+    expect(await outdated(wav, signal)).toEqual({ error: 'unavailable' })
+    const revoked = platform.dictationTranscriber()!
+    model.ready = false
+    await platform.models()
+    expect(platform.dictationTranscriber()).toBeNull()
+    model.ready = true
+    await platform.models()
+    expect(await revoked(wav, signal)).toEqual({ error: 'unavailable' })
+    const switched = platform.dictationTranscriber()!
+    await platform.connect('second')
+    await platform.connect('first')
+    expect(await switched(wav, signal)).toEqual({ error: 'unavailable' })
+    expect(uploads).toHaveLength(0)
+  } finally {
+    await platform.connect(null)
+  }
+})
+
+it('submits dictation once with the pinned rate, renews a refused grant and refreshes the balance', async () => {
+  const { platform, account, checked, uploads, wav, signal } = dictationAccount()
+  try {
+    await platform.connect('member')
+    const transcribe = platform.dictationTranscriber()!
+    const success = account.upload
+    account.upload = async () =>
+      uploads.length === 1 ? new Response(null, { status: 401 }) : success()
+    const sent = transcribe(wav, signal)
+    expect(await transcribe(wav, signal)).toEqual({ error: 'busy' })
+    expect(await sent).toEqual({ text: 'Search settings' })
+    expect(uploads).toHaveLength(2)
+    const requestKey = new Headers(uploads[0].headers).get('idempotency-key')
+    expect(requestKey).toBeTruthy()
+    for (const [index, request] of uploads.entries()) {
+      const headers = new Headers(request.headers)
+      expect(headers.get('authorization')).toBe('Bearer grant-' + (index + 1))
+      expect(headers.get('x-model-version')).toBe('4')
+      expect(headers.get('content-type')).toBe('application/octet-stream')
+      expect(headers.get('idempotency-key')).toBe(requestKey)
+      expect(request).toMatchObject({ method: 'POST', redirect: 'error', credentials: 'omit' })
+      expect(request.body).toEqual(wav)
+    }
+    await checked.promise
+  } finally {
+    await platform.connect(null)
+  }
+})
+
+it('blocks dictation renewal when access changed before the refusal arrived', async () => {
+  const { platform, account, model, uploads, wav, signal } = dictationAccount()
+  const refusal = Promise.withResolvers<Response>()
+  const started = Promise.withResolvers<void>()
+  try {
+    await platform.connect('member')
+    account.upload = async () => {
+      started.resolve()
+      return refusal.promise
+    }
+    const result = platform.dictationTranscriber()!(wav, signal)
+    await started.promise
+    model.version++
+    await platform.models()
+    refusal.resolve(new Response(null, { status: 401 }))
+    expect(await result).toEqual({ error: 'unavailable' })
+    expect(uploads[0].signal?.aborted).toBe(true)
+    expect(uploads).toHaveLength(1)
+  } finally {
+    await platform.connect(null)
+  }
+})
+
+it('never retries ambiguous billing or forwards provider details to a draft', async () => {
+  const { platform, account, uploads, wav, signal } = dictationAccount()
+  try {
+    await platform.connect('member')
+    const run = () => platform.dictationTranscriber()!(wav, signal)
+    account.upload = async () => new Response('private details', { status: 502 })
+    expect(await run()).toEqual({ error: 'failed' })
+    account.upload = async () => new Response(null, { status: 402 })
+    expect(await run()).toEqual({ error: 'balance' })
+    account.upload = async () => Response.json({ text: ' ' })
+    expect(await run()).toEqual({ error: 'noSpeech' })
+    account.upload = async () => Response.json({ text: 'a'.repeat(140000) })
+    expect(await run()).toEqual({ error: 'failed' })
+    expect(uploads).toHaveLength(4)
+  } finally {
+    await platform.connect(null)
+  }
+})
+
+it.each(['cancel', 'sign out'])(
+  'drops late dictation after %s without repeating the request',
+  async (action) => {
+    const { platform, account, uploads, wav } = dictationAccount()
+    const pending = Promise.withResolvers<Response>()
+    const started = Promise.withResolvers<void>()
+    try {
+      await platform.connect('member')
+      account.upload = async () => {
+        started.resolve()
+        return pending.promise
+      }
+      const cancel = new AbortController()
+      const result = platform.dictationTranscriber()!(wav, cancel.signal)
+      await started.promise
+      if (action === 'cancel') cancel.abort()
+      else await platform.connect(null)
+      expect(uploads[0].signal?.aborted).toBe(true)
+      pending.resolve(Response.json({ text: 'late' }))
+      expect(await result).toEqual({ error: action === 'cancel' ? 'cancelled' : 'unavailable' })
+      expect(uploads).toHaveLength(1)
+    } finally {
+      await platform.connect(null)
+    }
+  },
+)
+
 it('confirms only fully observed request windows and ignores pre-dispatch refusals', async () => {
   const receipts = new TurnReceiptIndex()
   const scope = 'a'.repeat(32)

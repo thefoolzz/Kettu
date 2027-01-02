@@ -3,7 +3,12 @@
 // HTTP with JSON responses, stateful sessions for push notifications, and a stateless fallback for
 // direct requests without a session id.
 
-import { DeviceTools, isDeviceToolName, type DeviceToolDeps } from '../devices/tools'
+import {
+  DeviceTools,
+  hasSequenceTools,
+  isDeviceToolName,
+  type DeviceToolDeps,
+} from '../devices/tools'
 import {
   callGuide,
   GUIDE_TOOL,
@@ -263,7 +268,7 @@ export interface ArtifactServiceDeps extends ArtifactToolsDeps {
   /** Whether the agent's session `id` is a subagent that runs under a session of its own. */
   subagentCall?(process: AgentProcess, id: string): boolean
   /** The mobile devices behind the `device_*` tools; without them every call fails. */
-  devices?: Omit<DeviceToolDeps, 'sessionOf' | 'projectOf'>
+  devices?: Omit<DeviceToolDeps, 'sessionOf' | 'projectOf' | 'isDisabled'>
   /** The terminal host behind the `terminal_*` tools; without it every call fails. */
   terminals?: Omit<TerminalToolDeps, 'sessionOf' | 'folderOf'>
   /** The computer use tools; without it the service lists none. */
@@ -622,6 +627,7 @@ export class ArtifactService {
     this.deviceTools = devices
       ? new DeviceTools({
           ...devices,
+          isDisabled: (name, sessionId) => this.isToolDisabledForSession(name, sessionId),
           sessionOf: (sessionId) => deps.browserSession?.(sessionId) ?? sessionId,
           projectOf: (sessionId) =>
             this.contextOf(sessionId)?.folder ||
@@ -651,6 +657,10 @@ export class ArtifactService {
     this.deviceTools?.revoke(sessionId, deviceId)
   }
 
+  deviceTurnEnded(sessionId: string): void {
+    this.deviceTools?.turnEnded(sessionId)
+  }
+
   /** The MCP SDK; a failed load is tried again with the next request rather than kept. */
   private loadedSdk(): Promise<Sdk> {
     this.sdk ??= loadSdk().catch((error: unknown) => {
@@ -678,8 +688,7 @@ export class ArtifactService {
     ]
     return tools.filter(
       (tool) =>
-        !this.isToolDisabledForSession(tool.name, null) &&
-        (this.computerOn || !isComputerToolName(tool.name)),
+        this.offersBuiltin(tool.name, null) && (this.computerOn || !isComputerToolName(tool.name)),
     )
   }
 
@@ -890,8 +899,7 @@ export class ArtifactService {
   /** 对外开放给外部 Agent 的工具列表（过滤强会话 UI、审批卡片工具以及主机全局禁用的内置能力）。 */
   externalTools(): Tool[] {
     return this.hostTools().filter(
-      (tool) =>
-        !EXTERNAL_EXCLUDED_TOOLS.has(tool.name) && !this.isToolDisabledForSession(tool.name, null),
+      (tool) => !EXTERNAL_EXCLUDED_TOOLS.has(tool.name) && this.offersBuiltin(tool.name, null),
     )
   }
 
@@ -1079,6 +1087,13 @@ export class ArtifactService {
     return isBuiltinToolDisabled(filter, group, name)
   }
 
+  /** Both direct and saved sequences need an allowed action and a final screen read. */
+  private offersBuiltin(name: string, sessionId: string | null): boolean {
+    if (this.isToolDisabledForSession(name, sessionId)) return false
+    if (name !== 'device_sequence' && name !== 'device_run_script') return true
+    return hasSequenceTools(this.deps.builtinFilter?.()?.disabledTools)
+  }
+
   /** 计算当前实际关闭的内置能力组集合（含显式整组关闭以及组内工具已被单工具项全关的分组）。 */
   private effectiveDisabledGroups(): KettuBuiltinGroup[] {
     const filter = this.deps.builtinFilter?.()
@@ -1150,6 +1165,11 @@ export class ArtifactService {
     const disabledTools = (filter?.disabledTools ?? []).filter(
       (name) => !this.isRuntimeProtected(name, sessionId),
     )
+    if (!hasSequenceTools(disabledTools)) {
+      for (const name of ['device_sequence', 'device_run_script']) {
+        if (!disabledTools.includes(name)) disabledTools.push(name)
+      }
+    }
     const disabledSkills = this.deps.disabledBuiltinSkills?.()
     const browserNavigateOff = this.isToolDisabledForSession('browser_navigate', sessionId)
     return {
@@ -1545,13 +1565,13 @@ export class ArtifactService {
     return this.availableTools(grant, callerSessionId, hasGuideTopics).filter((tool) => {
       if (folderSessions !== null) {
         // 共享目录授权下只要目录内任一活跃会话对该工具受保护（或全局未禁用），就保留在清单中，调用阶段再按具体会话把关。
-        if (!this.isToolDisabledForSession(tool.name, null)) return true
+        if (this.offersBuiltin(tool.name, null)) return true
         for (const id of folderSessions) {
-          if (!this.isToolDisabledForSession(tool.name, id)) return true
+          if (this.offersBuiltin(tool.name, id)) return true
         }
         return false
       }
-      return !this.isToolDisabledForSession(tool.name, sessionId)
+      return this.offersBuiltin(tool.name, sessionId)
     })
   }
 
@@ -1841,6 +1861,7 @@ export class ArtifactService {
   revoke(sessionId: string): void {
     this.tools.forget(sessionId)
     this.dataTools?.forget(sessionId)
+    this.deviceTools?.forget(sessionId)
     this.planTools.forget(sessionId)
     this.leave(sessionId)
   }
@@ -3221,7 +3242,7 @@ export class ArtifactService {
         throw new McpError(ErrorCode.InternalError, `${name} is not available on this host`)
       }
       try {
-        return await this.deviceTools.call(caller, name, input)
+        return await this.deviceTools.call(caller, name, input, signal)
       } catch (error) {
         this.deps.log('error', `${name} failed: ${(error as Error).message}`)
         throw new McpError(ErrorCode.InternalError, `${name} failed: ${(error as Error).message}`)

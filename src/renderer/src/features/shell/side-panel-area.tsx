@@ -1049,7 +1049,7 @@ export function SidePanelArea({
                         ) : held === 'browser' ? (
                           <BrowserPane panel={renderPanel} maximized={maximized} />
                         ) : held === 'devices' ? (
-                          panelSession(renderPanel) ? (
+                          panelSession(renderPanel) || isNewSessionPanel(renderPanel) ? (
                             <DevicesPane panel={renderPanel} />
                           ) : (
                             <UnavailablePane kind="devices" reason="firstMessage" />

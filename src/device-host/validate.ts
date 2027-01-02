@@ -1,6 +1,7 @@
 // Validators for every request on the device host port: small hand-written type guards.
 
 import {
+  DESKTOP_DEVICES,
   DEVICE_FLOW,
   type DeviceButton,
   type DeviceInput,
@@ -163,8 +164,10 @@ export const validators: { [M in DeviceMethod]: (raw: unknown) => DeviceParams<M
     return params.sessionId === undefined ? {} : { sessionId: sessionId(params) }
   },
   'devices.watchList': (raw) => {
-    object(raw ?? {}, [])
-    return {}
+    const params = object(raw ?? {}, ['sessionId'])
+    if (params.sessionId === undefined) return {}
+    if (params.sessionId !== DESKTOP_DEVICES) throw new ValidationError('Invalid device list scope')
+    return { sessionId: DESKTOP_DEVICES }
   },
   'devices.unwatchList': (raw) => {
     object(raw ?? {}, [])

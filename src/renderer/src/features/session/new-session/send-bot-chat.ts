@@ -74,7 +74,7 @@ export async function startNewSessionBotChat(
       liveText = left
       onMentionsRemoved?.(left)
     }
-    return buildBotFirstPromptContent({
+    const taken = {
       prompt: liveText,
       held: attachments,
       mentions: draftMentions(draftKey),
@@ -84,7 +84,9 @@ export async function startNewSessionBotChat(
       hostMentions: draftHostMentions(draftKey),
       artifacts,
       browserAnnotations: draftBrowserAnnotations(draftKey),
-    })
+    }
+    const home = resolveBotHomeHost(botId, useBotsStore.getState().homes)
+    return buildBotFirstPromptContent(taken, home)
   }
   let payload = checkedPayload()
   if (payload.content.length === 0) return null

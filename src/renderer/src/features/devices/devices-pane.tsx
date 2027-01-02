@@ -1,11 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { IconSvgElement } from '@hugeicons/react'
 import {
   Alert02Icon,
+  ArrowDown01Icon,
+  ArrowExpand01Icon,
   ArrowTurnBackwardIcon,
   Camera01Icon,
-  DashboardSquare01Icon,
+  Cursor02Icon,
+  GridViewIcon,
   Home01Icon,
+  MessageAdd01Icon,
   Moon02Icon,
   MoreHorizontalIcon,
   PlayIcon,
@@ -14,6 +18,7 @@ import {
   RotateClockwiseIcon,
   ShutDownIcon,
   SmartPhone01Icon,
+  SquareIcon,
   SquareLock02Icon,
   StopIcon,
   Sun03Icon,
@@ -23,8 +28,20 @@ import {
 } from '@hugeicons/core-free-icons'
 import { AnimatePresence } from 'motion/react'
 import { useTranslation } from 'react-i18next'
-import { useSessionBotWorkReadOnly } from '@renderer/stores/bots'
-import type { DeviceAppearance, DeviceButton, DeviceInfo } from '@shared/device-host'
+import { emitAppEvent } from '@renderer/app/events'
+import { currentComposerTarget } from '@renderer/features/files/mention-lines'
+import { surfaceMention } from '@renderer/features/session/composer/chips'
+import { newSessionDraftId } from '@renderer/features/session/composer/drafts'
+import { findPane } from '@renderer/features/split/layout'
+import { useBotsStore, useSessionBotWorkReadOnly } from '@renderer/stores/bots'
+import { resolveBotHomeHost } from '@shared/new-session-targets'
+import {
+  DESKTOP_DEVICES,
+  SESSION_DEVICE_LIMIT,
+  type DeviceAppearance,
+  type DeviceButton,
+  type DeviceInfo,
+} from '@shared/device-host'
 import {
   canRecordDeviceVideo,
   canTakeDeviceScreenshot,
@@ -32,6 +49,11 @@ import {
 } from '@shared/device-pane-state'
 import { Button } from '@renderer/components/affect/button'
 import { Badge } from '@renderer/components/ui/badge'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@renderer/components/ui/collapsible'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +63,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@renderer/components/ui/dropdown-menu'
 import {
@@ -52,18 +77,14 @@ import {
   EmptyTitle,
 } from '@renderer/components/ui/empty'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
+import { Skeleton } from '@renderer/components/ui/skeleton'
 import { PillDock } from '@renderer/components/control/pill-dock'
 import { SurfacePill } from '@renderer/components/control/surface-pill'
 import { useControlAgent } from '@renderer/components/control/use-control-agent'
-import {
-  PaneBody,
-  PaneContext,
-  PaneIcon,
-  PaneSpinner,
-  PanelButton,
-} from '@renderer/features/shell/panel-button'
+import { PaneBody, PaneIcon, PaneSpinner, PanelButton } from '@renderer/features/shell/panel-button'
 import { errorMessage } from '@renderer/lib/host'
 import { hostOfPath } from '@renderer/lib/host-paths'
+import { isWeb } from '@renderer/lib/platform'
 import { useSeconds } from '@renderer/lib/use-now'
 import { cn } from '@renderer/lib/utils'
 import { toast } from '@renderer/components/ui/toast'
@@ -74,81 +95,108 @@ import {
   loadDevices,
   openDevice,
   seenDevices,
+  selectDevice,
   setDeviceStream,
   shutDownDevice,
   useDevicePolling,
   useDevicesStore,
 } from '@renderer/stores/devices'
 import { useSessionsStore } from '@renderer/stores/sessions'
-import { panelSession } from '@renderer/stores/view'
+import {
+  isNewSessionPanel,
+  newSessionPanelHost,
+  panelSession,
+  useViewStore,
+} from '@renderer/stores/view'
 import { canRecord, saveScreenshot, startRecording, stopRecording } from './device-capture'
+import {
+  DeviceExtensionProvider,
+  DeviceExtensions,
+  DeviceMenuExtensions,
+  NewDeviceActions,
+} from './device-extensions'
 import { DeviceRequest } from './device-request'
 import { DeviceScreen } from './device-screen'
-import { rowOf, useAddable } from './device-marks'
-import { DeviceRow } from './device-row'
+import { isRunning, statusOf, systemOf } from './device-marks'
+import { StandbyDevice } from './device-row'
 import { DeviceSetup, HostSetup } from './device-setup'
-import { rowGlide } from '@renderer/lib/row-glide'
 
-const DEVICES_GLIDE = rowGlide('.kp-devrow', ':focus-visible')
+const HARDWARE = [
+  { button: 'back', icon: ArrowTurnBackwardIcon },
+  { button: 'home', icon: Home01Icon },
+  { button: 'recents', icon: SquareIcon },
+  { button: 'rotate', icon: RotateClockwiseIcon },
 
-// The hardware buttons in groups: navigation, volume, then turning the device.
-const BUTTONS: {
-  button: DeviceButton
-  platforms: DeviceInfo['platform'][]
-  icon: IconSvgElement
-}[][] = [
-  [
-    { button: 'back', platforms: ['android'], icon: ArrowTurnBackwardIcon },
-    { button: 'home', platforms: ['ios', 'android'], icon: Home01Icon },
-    { button: 'recents', platforms: ['android'], icon: DashboardSquare01Icon },
-    { button: 'lock', platforms: ['ios', 'android'], icon: SquareLock02Icon },
-  ],
-  [
-    { button: 'volumeDown', platforms: ['ios', 'android'], icon: VolumeLowIcon },
-    { button: 'volumeUp', platforms: ['ios', 'android'], icon: VolumeHighIcon },
-  ],
-  [{ button: 'rotate', platforms: ['ios', 'android'], icon: RotateClockwiseIcon }],
-]
+  { button: 'volumeDown', icon: VolumeLowIcon },
+  { button: 'volumeUp', icon: VolumeHighIcon },
+  { button: 'lock', icon: SquareLock02Icon },
+] as const
 
-/**
- * What a device's tab shows in the side panel: the context bar with the device and its tools,
- * and its screen. With no device selected it lists the ones the session can open.
- */
+function press(device: DeviceInfo, sessionId: string, button: DeviceButton) {
+  if (device.operator?.control.kind === 'agent' || !isRunning(device)) return
+  void window.kettu.devices
+    .request('devices.input', { deviceId: device.id, sessionId, input: { type: 'button', button } })
+    .catch((error: unknown) => toast(errorMessage(error)))
+}
+
+/** Keep the distinguishing suffix visible when a long name is clipped. */
+function DeviceName({ device, sessionId }: { device: DeviceInfo; sessionId: string }) {
+  const { t } = useTranslation('devices')
+  const { name } = device
+  const stream = useDevicesStore((s) => s.streams[device.id])
+  const opening = useDevicesStore((s) => s.opening[sessionId] === device.id)
+  const status = statusOf(t, device, stream, opening)
+  const suffix = name.match(/\s*\d+$/)?.[0] ?? ''
+  return (
+    <b
+      title={[name, systemOf(device), status].filter(Boolean).join(' · ')}
+      className="kp-device-name"
+    >
+      <span>{name.slice(0, name.length - suffix.length)}</span>
+      {suffix}
+    </b>
+  )
+}
+
+/** Virtual phones belong to the desktop. Physical devices keep their session access. */
 export function DevicesPane({ panel }: { panel: string }) {
   const { t } = useTranslation('devices')
   const sessionId = panelSession(panel)
   const readOnly = useSessionBotWorkReadOnly(sessionId)
   const devices = useDevicesStore((s) => s.devices)
   const loaded = useDevicesStore((s) => s.loaded)
-  const environment = useDevicesStore((s) => s.environment)
   const error = useDevicesStore((s) => s.error)
-  const opening = useDevicesStore((s) => (sessionId ? s.opening[sessionId] : undefined))
-  const selectedId = useDevicesStore((s) => (sessionId ? s.selected[sessionId] : undefined))
-  const held = devicesOf(devices, sessionId)
+  const localDraft = !isWeb && isNewSessionPanel(panel) && newSessionPanelHost(panel) === null
+  const selectedId = useDevicesStore((s) => s.selected[panel])
+  const held = readOnly
+    ? devices.filter((device) => device.sessionId === panel)
+    : devicesOf(devices, panel)
   const selected = held.find((device) => device.id === selectedId) ?? held[0] ?? null
-  const stream = useDevicesStore((s) => (selected ? s.streams[selected.id] : undefined))
-  const recording = useDevicesStore((s) =>
-    selected && s.recording?.deviceId === selected.id ? s.recording : null,
-  )
+  const recordingId = useDevicesStore((s) => s.recording?.deviceId)
+  const [zoomed, setZoomed] = useState<string | null>(null)
+  const visible = readOnly ? held : devices
+  const full = held.length >= SESSION_DEVICE_LIMIT && visible.length > held.length
+  const multiple = visible.length > 1
+  const focused = multiple && !!zoomed && zoomed === selected?.id
+  const grid = multiple && !focused
+  if (zoomed && !focused) setZoomed(null)
 
-  useDevicePolling(true)
+  const focusDevice = (id: string | null) => {
+    if (id) selectDevice(panel, id)
+    setZoomed(id)
+  }
+
+  useDevicePolling(!readOnly && (!!sessionId || localDraft))
 
   useEffect(() => {
     if (sessionId) seenDevices(sessionId)
   }, [sessionId])
 
-  const running =
-    !!selected &&
-    selected.problems.length === 0 &&
-    (selected.state === 'booted' || selected.state === 'connected')
-  const canScreenshot = canTakeDeviceScreenshot(running, stream)
-  const canRecordVideo = canRecordDeviceVideo(running, stream, canRecord())
-
   let body: ReactNode
-  if (!sessionId) {
+  if (!sessionId && !localDraft) {
     body = <Notice icon={SmartPhone01Icon} title={t('empty.noSession')} />
   } else if (!loaded) {
-    body = null
+    body = <Skeleton className="m-3 flex-1" />
   } else if (error && devices.length === 0) {
     body = (
       <Notice icon={Alert02Icon} title={t('empty.failed')} text={error}>
@@ -162,24 +210,175 @@ export function DevicesPane({ panel }: { panel: string }) {
         </Button>
       </Notice>
     )
-  } else if (opening && !selected) {
-    body = <Starting name={devices.find((device) => device.id === opening)?.name ?? null} />
-  } else if (!selected) {
-    body = <NoDevice sessionId={sessionId} readOnly={readOnly} />
-  } else if (selected.problems.length > 0) {
+  } else if (!visible.length) {
+    body = <NoDevice readOnly={readOnly} />
+  } else {
     body = (
-      <div className="kp-device-scroll">
-        <DeviceSetup device={selected} environment={environment} />
+      <div className="kp-device-layout" data-grid={grid || undefined} data-count={visible.length}>
+        {visible.map((device) => {
+          const active = device.id === selected?.id
+          // Keep the recording canvas mounted even while another device fills the pane.
+          if (focused && !active && recordingId !== device.id) return null
+          if (!held.includes(device)) {
+            return (
+              <section key={device.id} className="kp-device-tile" aria-label={device.name}>
+                <div className="kp-ctx kp-device-caption-row">
+                  <div className="kp-device-caption">
+                    <DeviceName device={device} sessionId={panel} />
+                  </div>
+                </div>
+                <StandbyDevice device={device} sessionId={panel} full={full} />
+              </section>
+            )
+          }
+          return (
+            <DeviceTile
+              key={device.leaseId ?? device.id}
+              device={device}
+              panel={panel}
+              readOnly={readOnly}
+              active={active}
+              grid={grid}
+              onExpand={multiple ? () => focusDevice(grid ? device.id : null) : undefined}
+            />
+          )
+        })}
       </div>
     )
-  } else if (selected.state === 'booting' || opening === selected.id) {
+  }
+
+  return (
+    <DeviceExtensionProvider sessionId={readOnly ? null : panel}>
+      <PaneBody
+        data-devices-panel=""
+        onKeyDownCapture={(event) => {
+          if (
+            !focused ||
+            event.key !== 'Escape' ||
+            event.nativeEvent.isComposing ||
+            event.keyCode === 229 ||
+            !event.currentTarget.contains(event.target as Node)
+          )
+            return
+          event.preventDefault()
+          event.stopPropagation()
+          focusDevice(null)
+        }}
+      >
+        {!readOnly && (
+          <DeviceExtensions
+            count={visible.length}
+            full={full}
+            connected={held.some((device) => device.platform === 'android' && isRunning(device))}
+          />
+        )}
+        <div className="kp-body">
+          {!readOnly && sessionId && <DeviceRequest sessionId={sessionId} />}
+          {body}
+        </div>
+      </PaneBody>
+    </DeviceExtensionProvider>
+  )
+}
+
+function DeviceTile({
+  device,
+  panel,
+  readOnly,
+  active,
+  grid,
+  onExpand,
+}: {
+  device: DeviceInfo
+  panel: string
+  readOnly: boolean
+  active: boolean
+  grid: boolean
+  onExpand?: () => void
+}) {
+  const { t } = useTranslation('devices')
+  const tile = useRef<HTMLElement>(null)
+  const sessionId = device.desktop ? DESKTOP_DEVICES : panel
+  const selectedHere = useRef(false)
+  const recording = useDevicesStore((s) => s.recording?.deviceId === device.id)
+  const select = () => {
+    if (active && !useDevicesStore.getState().opening[panel]) return
+    selectedHere.current = !active
+    selectDevice(panel, device.id)
+  }
+  useEffect(() => {
+    // Reveal a device chosen from chat, without scrolling a phone under a finger mid-gesture.
+    if (active && grid && !selectedHere.current) {
+      tile.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    selectedHere.current = false
+    const input = document.activeElement
+    if (!active && input instanceof HTMLTextAreaElement && tile.current?.contains(input)) {
+      input.blur()
+    }
+  }, [active, grid])
+  useEffect(() => () => setDeviceStream(device.id, null), [device.id])
+
+  return (
+    <section
+      ref={tile}
+      className="kp-device-tile"
+      data-selected={active || undefined}
+      aria-label={device.name}
+      hidden={!grid && !active}
+      onPointerDownCapture={select}
+      onFocusCapture={select}
+    >
+      <div className="kp-ctx kp-device-caption-row">
+        {onExpand && (
+          <PanelButton
+            label={grid ? t('actions.focus', { name: device.name }) : t('actions.grid')}
+            shortcut={grid ? undefined : 'Esc'}
+            onClick={onExpand}
+          >
+            <PaneIcon icon={grid ? ArrowExpand01Icon : GridViewIcon} />
+          </PanelButton>
+        )}
+        <div className="kp-device-caption" tabIndex={-1} onDoubleClick={onExpand}>
+          {recording && <PaneIcon icon={RecordIcon} className="text-danger" size={12} />}
+          <DeviceName device={device} sessionId={panel} />
+        </div>
+        <DeviceActions device={device} sessionId={sessionId} panel={panel} readOnly={readOnly} />
+      </div>
+      <DeviceContent device={device} sessionId={sessionId} readOnly={readOnly} />
+    </section>
+  )
+}
+
+function DeviceContent({
+  device,
+  sessionId,
+  readOnly,
+}: {
+  device: DeviceInfo
+  sessionId: string
+  readOnly: boolean
+}) {
+  const { t } = useTranslation('devices')
+  const environment = useDevicesStore((s) => s.environment)
+  const opening = useDevicesStore((s) => s.opening[sessionId])
+  const stream = useDevicesStore((s) => s.streams[device.id])
+  if (device.problems.length > 0) {
+    return (
+      <div className="kp-device-scroll">
+        <DeviceSetup device={device} environment={environment} />
+      </div>
+    )
+  }
+  if (device.state === 'booting' || opening === device.id) {
     // The host refuses to stream a device until it has booted.
-    body = <Starting name={selected.name} />
-  } else if (selected.state === 'shutdown') {
-    body = (
+    return <Starting name={device.name} />
+  }
+  if (device.state === 'shutdown') {
+    return (
       <Notice
         icon={ShutDownIcon}
-        title={t('screen.shutdown', { name: selected.name })}
+        title={t('screen.shutdown', { name: device.name })}
         text={t('screen.shutdownHint')}
       >
         {!readOnly && (
@@ -187,26 +386,28 @@ export function DevicesPane({ panel }: { panel: string }) {
             variant="secondary"
             size="sm"
             icon={<PaneIcon icon={PlayIcon} size={14} />}
-            onClick={() => void openDevice(sessionId, selected.id)}
+            onClick={() => void openDevice(sessionId, device.id)}
           >
             {t('actions.boot')}
           </Button>
         )}
       </Notice>
     )
-  } else if (selected.state === 'unavailable') {
-    body = (
+  }
+  if (device.state === 'unavailable') {
+    return (
       <Notice
         icon={Unlink01Icon}
-        title={t('screen.unavailable', { name: selected.name })}
+        title={t('screen.unavailable', { name: device.name })}
         text={t('screen.unavailableHint')}
       />
     )
-  } else if ((stream?.state === 'error' || stream?.state === 'stopped') && !stream.drawn) {
-    body = (
+  }
+  if ((stream?.state === 'error' || stream?.state === 'stopped') && !stream.drawn) {
+    return (
       <Notice
         icon={Alert02Icon}
-        title={t('screen.failed', { name: selected.name })}
+        title={t('screen.failed', { name: device.name })}
         text={
           stream.error ? (
             <code className="kp-device-reason">{stream.error}</code>
@@ -219,79 +420,49 @@ export function DevicesPane({ panel }: { panel: string }) {
           variant="secondary"
           size="sm"
           icon={<PaneIcon icon={RefreshIcon} size={14} />}
-          onClick={() => setDeviceStream(selected.id, null)}
+          onClick={() => setDeviceStream(device.id, null)}
         >
           {t('actions.retry')}
         </Button>
       </Notice>
     )
-  } else {
-    body = <Stage device={selected} sessionId={sessionId} readOnly={readOnly} />
   }
+  return <Stage device={device} sessionId={sessionId} readOnly={readOnly} />
+}
 
+function CaptureItems({ device, sessionId }: { device: DeviceInfo; sessionId: string }) {
+  const { t } = useTranslation('devices')
+  const stream = useDevicesStore((s) => s.streams[device.id])
+  const recording = useDevicesStore((s) => s.recording)
+  const running = isRunning(device)
   return (
-    <PaneBody data-devices-panel="">
-      {selected && (
-        <PaneContext
-          tools={
-            <>
-              <PanelButton
-                label={t('actions.screenshot')}
-                disabled={!canScreenshot || !sessionId}
-                onClick={() => selected && sessionId && void saveScreenshot(selected, sessionId)}
-              >
-                <PaneIcon icon={Camera01Icon} />
-              </PanelButton>
-              {recording ? (
-                <>
-                  <Elapsed since={recording.since} />
-                  <PanelButton
-                    label={t('actions.stopRecording')}
-                    className="kp-tool--stop"
-                    onClick={stopRecording}
-                  >
-                    <PaneIcon icon={StopIcon} />
-                  </PanelButton>
-                </>
-              ) : (
-                <PanelButton
-                  label={t('actions.record')}
-                  disabled={!canRecordVideo}
-                  onClick={() => selected && startRecording(selected)}
-                >
-                  <PaneIcon icon={RecordIcon} />
-                </PanelButton>
-              )}
-              {!readOnly && (
-                <MoreMenu
-                  key={`${sessionId ?? ''}:${selected.id}`}
-                  device={selected}
-                  sessionId={sessionId}
-                  running={running}
-                />
-              )}
-            </>
-          }
+    <>
+      <DropdownMenuItem
+        disabled={!canTakeDeviceScreenshot(running, stream)}
+        onClick={() => void saveScreenshot(device, sessionId)}
+      >
+        <PaneIcon icon={Camera01Icon} size={16} />
+        {t('actions.screenshot')}
+      </DropdownMenuItem>
+      {recording?.deviceId === device.id ? (
+        <DropdownMenuItem onClick={stopRecording}>
+          <PaneIcon icon={StopIcon} size={16} />
+          {t('actions.stopDeviceRecording', { name: device.name })}
+          <Elapsed since={recording.since} />
+        </DropdownMenuItem>
+      ) : (
+        <DropdownMenuItem
+          disabled={!!recording || !canRecordDeviceVideo(running, stream, canRecord())}
+          onClick={() => startRecording(device)}
         >
-          <span className="kp-ctx__place" title={selected.name}>
-            <b>{selected.name}</b>
-            {selected.osVersion && (
-              <span>
-                {selected.platform === 'ios' ? 'iOS' : 'Android'} {selected.osVersion}
-              </span>
-            )}
-          </span>
-        </PaneContext>
+          <PaneIcon icon={RecordIcon} size={16} />
+          {t('actions.record')}
+        </DropdownMenuItem>
       )}
-      <div className="kp-body">
-        {!readOnly && sessionId && <DeviceRequest sessionId={sessionId} />}
-        {body}
-      </div>
-    </PaneBody>
+    </>
   )
 }
 
-/** A state in the screen's place: an icon, a title, one line and the next step. */
 function Notice({
   icon,
   media,
@@ -330,7 +501,7 @@ function Starting({ name }: { name: string | null }) {
   )
 }
 
-/** How long the recording has run, as the red badge before Stop. */
+/** How long the recording has run, in the recording menu. */
 function Elapsed({ since }: { since: number }) {
   const { t } = useTranslation('devices')
   const seconds = Math.max(0, Math.floor((useSeconds() - since) / 1000))
@@ -348,10 +519,7 @@ function Elapsed({ since }: { since: number }) {
   )
 }
 
-/**
- * The device on its stage: the screen, and its hardware buttons under it; while a turn uses it,
- * the pill over the buttons says who has it.
- */
+/** Each screen has its own takeover control, including when another device is selected. */
 function Stage({
   device,
   sessionId,
@@ -361,7 +529,6 @@ function Stage({
   sessionId: string
   readOnly: boolean
 }) {
-  const { t } = useTranslation('devices')
   const { t: tc } = useTranslation('control')
   const operator = device.operator
   const control = operator?.control ?? null
@@ -412,55 +579,43 @@ function Stage({
           )}
         </AnimatePresence>
       </PillDock>
-      {!readOnly && (
-        <div role="toolbar" aria-label={t('buttons.label')} className="kp-hw">
-          {BUTTONS.map((group, index) => {
-            const shown = group.filter((entry) => entry.platforms.includes(device.platform))
-            return (
-              shown.length > 0 && (
-                <span key={index} className="contents">
-                  {index > 0 && <span aria-hidden className="kp-hw__gap" />}
-                  {shown.map(({ button, icon }) => (
-                    <PanelButton
-                      key={button}
-                      label={t(`buttons.${button}`)}
-                      onClick={() =>
-                        control?.kind === 'agent'
-                          ? held()
-                          : void window.kettu.devices
-                              .request('devices.input', {
-                                deviceId: device.id,
-                                sessionId,
-                                input: { type: 'button', button },
-                              })
-                              .catch(() => undefined)
-                      }
-                    >
-                      <PaneIcon icon={icon} />
-                    </PanelButton>
-                  ))}
-                </span>
-              )
-            )
-          })}
-        </div>
-      )}
     </div>
   )
 }
 
-/** The devices a session can add, by system: every one of this host it does not hold yet. */
-function MoreMenu({
+function mentionDevice(panel: string, deviceId: string): void {
+  const target = currentComposerTarget(panel)
+  // New session keeps its previous project panel while the composer targets a Bot.
+  const view =
+    target && isNewSessionPanel(panel)
+      ? findPane(useViewStore.getState().layout, target.paneId)?.view
+      : null
+  const botId = view?.kind === 'new' && !view.parentId ? view.botId : null
+  if (botId && resolveBotHomeHost(botId, useBotsStore.getState().homes) !== null) return
+  emitAppEvent({
+    kind: 'mention-into-composer',
+    draft: botId ? newSessionDraftId({ botId }) : (target?.draft ?? panel),
+    mention: surfaceMention('device', deviceId),
+  })
+}
+
+function DeviceActions({
   device,
   sessionId,
-  running,
+  panel,
+  readOnly,
 }: {
-  device: DeviceInfo | null
-  sessionId: string | null
-  running: boolean
+  device: DeviceInfo
+  sessionId: string
+  panel: string
+  readOnly: boolean
 }) {
   const { t } = useTranslation('devices')
-  const deviceId = device?.id ?? null
+  const { t: tc } = useTranslation('control')
+  const running = isRunning(device)
+  const agent = device.operator?.control.kind === 'agent'
+  const { t: shell } = useTranslation('shell')
+  const deviceId = device.id
   const targetKey = `${sessionId ?? ''}:${deviceId ?? ''}:${running ? 1 : 0}`
   const defaultAppearance: DeviceAppearance | null | undefined =
     deviceId && sessionId && running ? undefined : null
@@ -474,8 +629,7 @@ function MoreMenu({
   }>(() => ({ targetKey, value: controller.current() }))
   const appearance =
     appearanceState.targetKey === targetKey ? appearanceState.value : defaultAppearance
-  const usable = device !== null && sessionId !== null
-  const virtual = device !== null && device.kind !== 'physical'
+  const virtual = device.kind !== 'physical'
 
   useEffect(() => {
     controller.activate()
@@ -486,7 +640,7 @@ function MoreMenu({
     controller.syncTarget({ deviceId, sessionId, running })
   }, [controller, deviceId, sessionId, running])
 
-  const onOpenChange = (shown: boolean): void => {
+  const onOpenChange = (shown: boolean) => {
     controller.syncTarget({ deviceId, sessionId, running })
     const { changed, token } = controller.onMenuOpenChange(shown)
     if (changed) setAppearanceState({ targetKey, value: controller.current() })
@@ -524,7 +678,7 @@ function MoreMenu({
   }
 
   return (
-    <DropdownMenu onOpenChange={onOpenChange}>
+    <DropdownMenu onOpenChange={readOnly ? undefined : onOpenChange}>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -532,8 +686,10 @@ function MoreMenu({
               render={
                 <button
                   type="button"
-                  aria-label={t('actions.more')}
-                  disabled={!usable}
+                  aria-label={t('actions.manageDevice', {
+                    action: t('actions.more'),
+                    name: device.name,
+                  })}
                   className="kp-tool app-region-no-drag"
                 />
               }
@@ -544,106 +700,127 @@ function MoreMenu({
         </TooltipTrigger>
         <TooltipContent>{t('actions.more')}</TooltipContent>
       </Tooltip>
-      {usable && (
-        <DropdownMenuContent align="end" className="min-w-60">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>{t('more.appearance')}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={appearance ?? ''}
-              onValueChange={(value) => {
-                if (value === 'light' || value === 'dark') choose(value)
-              }}
-            >
-              <DropdownMenuRadioItem value="light" disabled={!appearance} closeOnClick={false}>
-                <PaneIcon icon={Sun03Icon} size={16} />
-                {t('more.light')}
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="dark" disabled={!appearance} closeOnClick={false}>
-                <PaneIcon icon={Moon02Icon} size={16} />
-                {t('more.dark')}
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            className="h-auto items-start py-1.5"
-            onClick={() => void closeDevice(sessionId, device.id)}
-          >
-            <PaneIcon icon={Unlink01Icon} size={16} className="mt-0.5" />
-            <span className="flex min-w-0 flex-col">
-              <span>{t('more.disconnect')}</span>
-              <span className={cn('text-small text-tertiary')}>
-                {device.bootedByHost
-                  ? t('more.disconnectShutsDown')
-                  : virtual
-                    ? t('more.disconnectStaysOn')
-                    : t('more.disconnectStaysConnected')}
-              </span>
-            </span>
-          </DropdownMenuItem>
-          {virtual && (
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={device.state === 'shutdown'}
-              onClick={() => void shutDownDevice(sessionId, device.id)}
-            >
-              <PaneIcon icon={ShutDownIcon} size={16} />
-              {t('more.shutDown')}
+      <DropdownMenuContent align="end" className="min-w-60">
+        <CaptureItems device={device} sessionId={sessionId} />
+        {!readOnly && (
+          <>
+            <DropdownMenuSeparator />
+            {agent && (
+              <DropdownMenuItem
+                onClick={() => controlDevice('devices.takeOver', device.id, sessionId)}
+              >
+                <PaneIcon icon={Cursor02Icon} size={16} />
+                {tc('actions.takeOver')}
+              </DropdownMenuItem>
+            )}
+            <DeviceMenuExtensions device={device} />
+            <DropdownMenuItem onClick={() => mentionDevice(panel, device.id)}>
+              <PaneIcon icon={MessageAdd01Icon} size={16} />
+              {shell('surfaces.reference')}
             </DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      )}
+            <DropdownMenuSeparator />
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <PaneIcon icon={SmartPhone01Icon} size={16} />
+                {t('buttons.label')}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {HARDWARE.map(({ button, icon }) => {
+                  if (device.platform === 'ios' && (button === 'back' || button === 'recents'))
+                    return null
+                  return (
+                    <DropdownMenuItem
+                      key={button}
+                      disabled={agent || !running}
+                      closeOnClick={button === 'lock'}
+                      onClick={() => press(device, sessionId, button)}
+                    >
+                      <PaneIcon icon={icon} size={16} />
+                      {t(`buttons.${button}`)}
+                    </DropdownMenuItem>
+                  )
+                })}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{t('more.appearance')}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={appearance ?? ''}
+                onValueChange={(value) => {
+                  if (value === 'light' || value === 'dark') choose(value)
+                }}
+              >
+                <DropdownMenuRadioItem value="light" disabled={!appearance} closeOnClick={false}>
+                  <PaneIcon icon={Sun03Icon} size={16} />
+                  {t('more.light')}
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="dark" disabled={!appearance} closeOnClick={false}>
+                  <PaneIcon icon={Moon02Icon} size={16} />
+                  {t('more.dark')}
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="h-auto items-start py-1.5"
+              onClick={() => void closeDevice(sessionId, device.id)}
+            >
+              <PaneIcon icon={Unlink01Icon} size={16} className="mt-0.5" />
+              <span className="flex min-w-0 flex-col">
+                <span>{t('more.disconnect')}</span>
+                <span className={cn('text-small text-tertiary')}>
+                  {device.bootedByHost && !device.desktop
+                    ? t('more.disconnectShutsDown')
+                    : virtual
+                      ? t('more.disconnectStaysOn')
+                      : t('more.disconnectStaysConnected')}
+                </span>
+              </span>
+            </DropdownMenuItem>
+            {virtual && (
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={device.state === 'shutdown'}
+                onClick={() => void shutDownDevice(sessionId, device.id)}
+              >
+                <PaneIcon icon={ShutDownIcon} size={16} />
+                {t('more.shutDown')}
+              </DropdownMenuItem>
+            )}
+          </>
+        )}
+      </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
-/** With nothing open yet, the pane lists what can be opened, as the add menu does. */
-function NoDevice({ sessionId, readOnly }: { sessionId: string; readOnly: boolean }) {
+function NoDevice({ readOnly }: { readOnly: boolean }) {
   const { t } = useTranslation('devices')
   const environment = useDevicesStore((s) => s.environment)
-  const groups = useAddable(sessionId)
-  if (readOnly) {
-    return <Notice icon={SmartPhone01Icon} title={t('picker.none')} />
-  }
-  const list = groups.length > 0 && (
-    <div ref={DEVICES_GLIDE} className="kp-devlist">
-      {groups.map((group) => (
-        <section key={group.title}>
-          <h3 className="kp-devlist__head">{group.title}</h3>
-          {group.devices.map((device) => (
-            <button
-              key={device.id}
-              type="button"
-              onClick={() => void rowOf(device).act(sessionId)}
-              className={cn('kp-devrow', device.sessionId !== null && 'items-start py-1.5')}
-            >
-              <DeviceRow device={device} />
-            </button>
-          ))}
-        </section>
-      ))}
-    </div>
-  )
-  // A Mac without Xcode, or a computer with neither system's tools, is set up first.
-  const setUp =
-    environment !== null &&
-    !environment.ios &&
-    (environment.platform === 'darwin' || !environment.android)
-  if (setUp) {
+  if (readOnly) return <Notice icon={SmartPhone01Icon} title={t('picker.none')} />
+  if (environment && !environment.ios && !environment.android) {
     return (
       <div className="kp-device-scroll">
         <HostSetup environment={environment} />
-        {list}
       </div>
     )
   }
-  if (!list) {
-    return <Notice icon={SmartPhone01Icon} title={t('picker.none')} text={t('picker.noneHint')} />
-  }
   return (
     <div className="kp-device-center">
-      <Notice icon={SmartPhone01Icon} title={t('picker.title')} text={t('picker.hint')} />
-      {list}
+      <Notice icon={SmartPhone01Icon} title={t('picker.none')} text={t('picker.noneHint')} />
+      <NewDeviceActions />
+      {environment?.platform === 'darwin' && (!environment.ios || !environment.android) && (
+        <Collapsible className="kp-device-extra">
+          <CollapsibleTrigger className="kp-tool kp-tool--count">
+            {environment.ios ? t('picker.setupAndroid') : t('picker.setupIos')}
+            <PaneIcon icon={ArrowDown01Icon} size={14} />
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <HostSetup environment={environment} />
+          </CollapsibleContent>
+        </Collapsible>
+      )}
     </div>
   )
 }

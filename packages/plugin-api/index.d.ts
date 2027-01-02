@@ -1994,6 +1994,7 @@ export interface ChannelNotice {
 
 export type ViewIcon =
   | 'alert'
+  | 'apps'
   | 'bell'
   | 'branch'
   | 'bug'
@@ -2004,6 +2005,7 @@ export type ViewIcon =
   | 'code'
   | 'comment'
   | 'database'
+  | 'download'
   | 'file'
   | 'flag'
   | 'folder'
@@ -2013,6 +2015,7 @@ export type ViewIcon =
   | 'list'
   | 'lock'
   | 'mail'
+  | 'phone'
   | 'play'
   | 'plus'
   | 'pull-request'
@@ -2226,6 +2229,8 @@ export interface ViewAction {
   confirm?: string
   disabled?: boolean
   open?: { view: string; params?: Record<string, string> }
+  /** Only in devices.action. A click starts this idle avd:<name> on the local desktop. */
+  openDevice?: string
 }
 
 export interface ViewBadge {
@@ -2336,6 +2341,8 @@ export type FormField =
       required?: boolean
       /** 2 to 20: a field of that many lines, where Return starts a new one. */
       lines?: number
+      /** In a local Devices page, offer a file chooser for this single-line path field. */
+      pickFile?: true
     })
 
 /**
@@ -4759,6 +4766,18 @@ export interface PluginManifestBrowserSlot extends PluginManifestSlotMore {
   when?: { hosts?: string[] }
 }
 
+/** Opens a view inside Devices. Requires devices.control. The Android device ids are in
+ * params.deviceId0, deviceId1, ... with comma-separated lease ids in params.leases in the same
+ * order. Compare both against device_list before acting. params.selected identifies the selected
+ * phone in a group. A device button scopes the list to that device and also sets params.deviceId.
+ * params.devicePanel is "1" on entry from the pane. Add entries receive no device list. */
+export interface PluginManifestDevicesSlot extends PluginManifestSlotMore {
+  slot: 'devices.action'
+  view: string
+  /** The toolbar with no Android device or with one or more, a phone's menu, or Add device. */
+  when?: { at?: ('empty' | 'connected' | 'device' | 'add')[] }
+}
+
 /** An item of one or more of Kettu's menus. `session` needs the permission `sessions.summary`. */
 export interface PluginManifestMenuSlot extends PluginManifestSlotMore {
   slot: 'menu.item'
@@ -4823,6 +4842,7 @@ export type PluginManifestSlot =
   | PluginManifestComposerSlot
   | PluginManifestArtifactSlot
   | PluginManifestBrowserSlot
+  | PluginManifestDevicesSlot
   | PluginManifestMenuSlot
   | PluginManifestToolSlot
   | PluginManifestFileSlot

@@ -7,7 +7,7 @@ import type {
   DeviceLeaseHolder,
 } from '@shared/device-agent'
 import type { DeviceInfo } from '@shared/device-host'
-import { DeviceTools } from './tools'
+import { actionOf, DeviceArgsError, type DeviceToolDeps, DeviceTools } from './tools'
 
 const SIMULATOR: DeviceInfo = {
   id: 'sim-1',
@@ -40,6 +40,378 @@ const PHYSICAL_PHONE: DeviceInfo = {
   input: true,
   bootedByHost: false,
 }
+
+describe('DeviceTools element references', () => {
+  it.each(['device_tap', 'device_fill'] as const)(
+    'preserves current and legacy snapshot generations for %s and rejects malformed arguments',
+    (name) => {
+      for (const ref of ['@e3', '@e3-s123', '@e3~s123']) {
+        expect(actionOf(name, { ref, text: 'test' })).toMatchObject({ ref })
+        expect(actionOf(name, { ref: ref.slice(1), text: 'test' })).toMatchObject({ ref })
+      }
+      for (const ref of ['@e3-s', '@e3-s1-s2', '@e3-s1 --session other']) {
+        expect(() => actionOf(name, { ref, text: 'test' })).toThrow(DeviceArgsError)
+      }
+    },
+  )
+})
+
+describe('device_sequence request boundaries', () => {
+  const caller = { sessionId: 'child', project: '/repo' }
+  const deviceId = PHYSICAL_PHONE.id
+  const steps = [
+    { type: 'tap', ref: 'e3-s42', long: true },
+    { type: 'fill', id: 'android:id/search_src_text', text: 'Battery' },
+    { type: 'tap', label: 'Battery usage' },
+  ]
+
+  function setup() {
+    const call = vi.fn(async (request: DeviceCall): Promise<DeviceCallAnswer> => {
+      if (request.kind === 'list') {
+        return { result: { text: '', value: { devices: [PHYSICAL_PHONE] } } }
+      }
+      return { result: { text: 'Done.' } }
+    })
+    const ask = vi.fn<DeviceToolDeps['ask']>(async () => 'session')
+    const allowAlways = vi.fn()
+    const tools = new DeviceTools({
+      call,
+      ask,
+      sessionOf: () => 'parent',
+      agentName: () => 'Agent',
+      projectOf: () => '/repo',
+      alwaysAllowed: () => false,
+      allowAlways,
+    })
+    return { tools, call, ask, allowAlways }
+  }
+
+  it('validates every step and target before requesting access or forwarding any command', async () => {
+    const { tools, call, ask } = setup()
+    for (const invalid of [
+      null,
+      [],
+      Array(9).fill(steps[2]),
+      [null],
+      [steps[0], { type: 'sequence', steps }],
+      [steps[0], { type: 'install', path: '/app.apk' }],
+      [steps[0], { type: 'launch', app: '--session' }],
+      [steps[0], { type: 'button', button: 'rotate' }],
+      [steps[0], { type: 'scroll', direction: 'next' }],
+      [steps[0], { type: 'type', text: 'test\0--session=elsewhere' }],
+      [steps[0], { type: 'fill', label: '   ', text: 'test' }],
+      [steps[0], { type: 'tap', label: 'OK', id: 'ok' }],
+      [steps[0], { type: 'tap', ref: '@e1' }],
+      [steps[0], { type: 'tap', label: null, id: null, ref: '@e1' }],
+      [{ type: 'tap', label: null, id: null, ref: null }],
+      [{ type: 'tap', label: 'OK', id: 'ok', ref: null }],
+      [{ type: 'fill', label: 'Search', text: null }],
+      [{ type: 'button', button: null }],
+      [{ type: 'scroll', direction: 'down', long: false }],
+      [{ type: 'tap', label: 'OK', deviceId: null }],
+      [{ type: 'type', text: 'test', args: null }],
+      [{ type: 'tap', ref: '@e1-s2 --session other' }],
+      [{ type: 'tap', ref: '@e1', long: 'false' }],
+      [{ type: 'tap', x: 1, y: 1 }],
+      [{ type: 'tap', label: 'OK', deviceId: 'other' }],
+      [{ type: 'type', text: 'test', args: ['--session', 'other'] }],
+    ]) {
+      const result = await tools.call(caller, 'device_sequence', { deviceId, steps: invalid })
+      expect(result.structuredContent).toMatchObject({ code: 'invalid_params' })
+    }
+    const forged = await tools.call(caller, 'device_sequence', { deviceId, steps, sequenceId: 'x' })
+    expect(forged.structuredContent).toMatchObject({ code: 'invalid_params' })
+    expect(call).not.toHaveBeenCalled()
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  it('accepts null placeholders only for the known optional fields of each step', () => {
+    const planned = [
+      ...steps,
+      { type: 'launch', app: 'com.android.settings' },
+      { type: 'type', text: 'Battery' },
+      { type: 'scroll', direction: 'down' },
+      { type: 'button', button: 'back' },
+    ]
+    const padded = planned.map((step) => ({
+      app: null,
+      label: null,
+      id: null,
+      ref: null,
+      long: null,
+      text: null,
+      direction: null,
+      button: null,
+      ...step,
+    }))
+    const action = actionOf('device_sequence', { deviceId, steps: padded })
+    if (action?.type !== 'sequence') throw new Error('Missing sequence')
+    expect(action.steps).toEqual([
+      { ...steps[0], ref: '@e3-s42' },
+      steps[1],
+      { ...steps[2], long: false },
+      ...planned.slice(3),
+    ])
+  })
+
+  it('allows only an exact label or id as a postcondition and validates it before access', async () => {
+    const { tools, ask, call } = setup()
+    const tap = { type: 'tap', label: 'Settings' }
+    for (const condition of [
+      {},
+      { ref: 'e3' },
+      { label: ' ' },
+      { label: 'A', id: 'b' },
+      { label: 'A', goneLabel: ' A ' },
+      { id: 'a', goneLabel: ' ' },
+      { id: 'a', checked: 'false' },
+      { id: 'a', command: 'tap' },
+      'A',
+    ]) {
+      const answer = await tools.call(caller, 'device_sequence', {
+        deviceId,
+        steps: [tap, { ...tap, expect: condition }],
+      })
+      expect(answer.structuredContent).toMatchObject({ code: 'invalid_params' })
+    }
+    expect(ask).not.toHaveBeenCalled()
+    expect(call).not.toHaveBeenCalled()
+    expect(
+      actionOf('device_sequence', {
+        steps: [
+          { ...tap, expect: { label: ' Apps ', id: null } },
+          { ...tap, expect: { id: 'switch', checked: false, goneLabel: ' Connecting ' } },
+          { type: 'button', button: 'back', expect: null },
+        ],
+      }),
+    ).toMatchObject({
+      steps: [
+        { ...tap, expect: { label: 'Apps' } },
+        { ...tap, expect: { id: 'switch', checked: false, goneLabel: 'Connecting' } },
+        { type: 'button', button: 'back' },
+      ],
+    })
+  })
+
+  it('asks once on the parent session and sends one scoped operation with the full first ref', async () => {
+    const { tools, call, ask } = setup()
+    ask.mockResolvedValueOnce('deny')
+    const denied = await tools.call(caller, 'device_sequence', { deviceId, steps })
+    expect(denied.structuredContent).toMatchObject({ code: 'not_allowed' })
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(call).toHaveBeenCalledWith({ kind: 'list', sessionId: 'parent' })
+    const result = await tools.call(caller, 'device_sequence', { deviceId, steps })
+    expect(result.isError).toBeUndefined()
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(ask).toHaveBeenLastCalledWith(
+      'parent',
+      deviceId,
+      PHYSICAL_PHONE.name,
+      expect.any(AbortSignal),
+    )
+    expect(call).toHaveBeenCalledTimes(3)
+    expect(call.mock.calls[2]![0]).toMatchObject({
+      kind: 'action',
+      sessionId: 'parent',
+      deviceId,
+      action: {
+        type: 'sequence',
+        sequenceId: expect.any(String),
+        steps: [{ ...steps[0], ref: '@e3-s42' }, steps[1], steps[2]],
+      },
+    })
+  })
+
+  it('withdraws a cancelled request before a delayed device list can raise a card', async () => {
+    const { tools, call, ask } = setup()
+    const listed = Promise.withResolvers<DeviceCallAnswer>()
+    call.mockReturnValueOnce(listed.promise)
+    const controller = new AbortController()
+    const result = tools.call(caller, 'device_sequence', { deviceId, steps }, controller.signal)
+    controller.abort()
+    expect((await result).structuredContent).toMatchObject({ code: 'stopped' })
+    listed.resolve({ result: { text: '', value: { devices: [PHYSICAL_PHONE] } } })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(ask).not.toHaveBeenCalled()
+    expect(call).toHaveBeenCalledOnce()
+  })
+
+  it('withdraws the last cancelled request and discards a late access grant', async () => {
+    const { tools, call, ask, allowAlways } = setup()
+    const permission = Promise.withResolvers<DeviceAccessAnswer>()
+    ask.mockReturnValueOnce(permission.promise).mockResolvedValueOnce('deny')
+    const controller = new AbortController()
+    const result = tools.call(caller, 'device_sequence', { deviceId, steps }, controller.signal)
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
+    controller.abort()
+    expect((await result).structuredContent).toMatchObject({ code: 'stopped' })
+    permission.resolve('always')
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(allowAlways).not.toHaveBeenCalled()
+    expect(ask.mock.calls[0]![3].aborted).toBe(true)
+    const next = await tools.call(caller, 'device_sequence', { deviceId, steps })
+    expect(next.structuredContent).toMatchObject({ code: 'not_allowed' })
+    expect(ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('withdraws a shared card only when the last device call is cancelled', async () => {
+    const { tools, call, ask } = setup()
+    const permission = Promise.withResolvers<DeviceAccessAnswer>()
+    ask.mockReturnValueOnce(permission.promise).mockResolvedValueOnce('deny')
+    const controller = new AbortController()
+    const first = tools.call(caller, 'device_sequence', { deviceId, steps })
+    const sibling = { ...caller, sessionId: 'sibling' }
+    const second = tools.call(sibling, 'device_snapshot', { deviceId }, controller.signal)
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
+    tools.turnEnded(caller.sessionId)
+    expect((await first).structuredContent).toMatchObject({ code: 'stopped' })
+    const signal = ask.mock.calls[0]![3]
+    expect(signal.aborted).toBe(false)
+    controller.abort()
+    permission.resolve('session')
+    expect((await second).structuredContent).toMatchObject({ code: 'stopped' })
+    expect(signal.aborted).toBe(true)
+    const retry = await tools.call(sibling, 'device_snapshot', { deviceId })
+    expect(retry.structuredContent).toMatchObject({ code: 'not_allowed' })
+    expect(call.mock.calls.map(([request]) => request.kind)).toEqual(['list', 'list'])
+  })
+
+  it.each(['device_snapshot', 'device_sequence'])(
+    'keeps the shared access card for %s when its sibling sequence is cancelled',
+    async (tool) => {
+      const { tools, call, ask } = setup()
+      const permission = Promise.withResolvers<DeviceAccessAnswer>()
+      ask.mockReturnValueOnce(permission.promise)
+      const controller = new AbortController()
+      const first = tools.call(caller, 'device_sequence', { deviceId, steps }, controller.signal)
+      const input = tool === 'device_sequence' ? { deviceId, steps } : { deviceId }
+      const other = tools.call({ ...caller, sessionId: 'sibling' }, tool, input)
+      await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
+      controller.abort()
+      expect((await first).structuredContent).toMatchObject({ code: 'stopped' })
+      expect(ask.mock.calls[0]![3].aborted).toBe(false)
+      permission.resolve('session')
+      expect((await other).isError).toBeUndefined()
+      expect(call).toHaveBeenCalledTimes(2)
+      expect(call.mock.calls[1]![0]).toMatchObject({ kind: 'action', sessionId: 'parent' })
+    },
+  )
+
+  it('requires a session grant for a desktop phone and binds actions to that attachment', async () => {
+    const { tools, call, ask } = setup()
+    const device = {
+      ...SIMULATOR,
+      id: 'android:emulator-5554',
+      platform: 'android',
+      kind: 'emulator',
+      desktop: true,
+      sessionId: null,
+      leaseId: 'local',
+    }
+    const list = { result: { text: '', value: { devices: [device] } } }
+    call.mockResolvedValueOnce(list).mockResolvedValueOnce(list)
+    ask.mockResolvedValueOnce('deny')
+    const input = { deviceId: device.id }
+    expect((await tools.call(caller, 'device_open', input)).isError).toBe(true)
+    expect((await tools.call(caller, 'device_snapshot', input)).isError).toBeUndefined()
+    expect(call.mock.calls[2]?.[0]).toMatchObject({ kind: 'action', leaseId: 'local' })
+    call.mockResolvedValueOnce(list)
+    await tools.call(caller, 'device_open', input)
+    expect(call.mock.calls.at(-1)?.[0]).toMatchObject({ kind: 'open', leaseId: 'local' })
+    expect(ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses only the new lease when an AVD opens under a running emulator serial', async () => {
+    const { tools, call, ask } = setup()
+    const avd = {
+      ...SIMULATOR,
+      platform: 'android',
+      kind: 'emulator',
+      id: 'avd:Test',
+      sessionId: null,
+    }
+    const running = {
+      ...avd,
+      id: 'android:running-test-avd',
+      sessionId: 'parent',
+      leaseId: 'opened',
+    }
+    ask.mockResolvedValue('timeout')
+    call.mockResolvedValueOnce({ result: { text: '', value: { devices: [avd] } } })
+    call.mockResolvedValueOnce({ result: { text: 'Opened.', value: { device: running } } })
+    await tools.call(caller, 'device_open', { deviceId: avd.id })
+    const input = { deviceId: running.id, steps }
+    const result = await tools.call(caller, 'device_sequence', input)
+    expect(result.isError).toBeUndefined()
+    expect(call.mock.calls[2]![0]).toMatchObject({
+      kind: 'action',
+      deviceId: running.id,
+      leaseId: 'opened',
+    })
+    expect(ask).not.toHaveBeenCalled()
+    call.mockResolvedValueOnce({ error: { code: 'not_open', message: 'Lease changed' } })
+    expect((await tools.call(caller, 'device_sequence', input)).isError).toBe(true)
+    call.mockResolvedValueOnce({
+      result: { text: '', value: { devices: [{ ...running, leaseId: 'replacement' }] } },
+    })
+    expect((await tools.call(caller, 'device_sequence', input)).structuredContent).toMatchObject({
+      code: 'not_allowed',
+    })
+    expect(ask).toHaveBeenCalledOnce()
+  })
+
+  it.each(['revoke', 'forget'])('invalidates a delayed permission reply on %s', async (stop) => {
+    const { tools, ask } = setup()
+    const permission = Promise.withResolvers<DeviceAccessAnswer>()
+    ask.mockReturnValueOnce(permission.promise).mockResolvedValueOnce('deny')
+    const first = tools.call(caller, 'device_sequence', { deviceId, steps })
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
+    if (stop === 'revoke') tools.revoke('parent', deviceId)
+    else tools.forget('parent')
+    expect((await first).structuredContent).toMatchObject({ code: 'stopped' })
+    permission.resolve('session')
+    await new Promise((resolve) => setImmediate(resolve))
+    const next = await tools.call(caller, 'device_sequence', { deviceId, steps })
+    expect(next.structuredContent).toMatchObject({ code: 'not_allowed' })
+    expect(ask).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['abort', 'revoke', 'forget', 'child turn end', 'parent turn end'])(
+    'cancels only its own in-flight request on %s',
+    async (stop) => {
+      const { tools, call } = setup()
+      const response = Promise.withResolvers<DeviceCallAnswer>()
+      call.mockResolvedValueOnce({ result: { text: '', value: { devices: [PHYSICAL_PHONE] } } })
+      call.mockReturnValueOnce(response.promise)
+      const controller = new AbortController()
+      const result = tools.call(caller, 'device_sequence', { deviceId, steps }, controller.signal)
+      await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(2))
+      const sent = call.mock.calls[1]![0]
+      if (sent.kind !== 'action' || sent.action.type !== 'sequence')
+        throw new Error('Missing sequence')
+      tools.revoke('parent', 'other')
+      tools.forget('other')
+      tools.turnEnded('other')
+      expect(call).toHaveBeenCalledTimes(2)
+      if (stop === 'abort') controller.abort()
+      if (stop === 'revoke') tools.revoke('parent', deviceId)
+      if (stop === 'forget') tools.forget('parent')
+      if (stop === 'child turn end') tools.turnEnded('child')
+      if (stop === 'parent turn end') tools.turnEnded('parent')
+      expect(call).toHaveBeenLastCalledWith({
+        kind: 'cancel_sequence',
+        sessionId: 'parent',
+        deviceId,
+        sequenceId: sent.action.sequenceId,
+      })
+      response.resolve({ error: { code: 'stopped', message: 'Stopped.' } })
+      expect((await result).structuredContent).toMatchObject({ code: 'stopped' })
+      controller.abort()
+      expect(call).toHaveBeenCalledTimes(3)
+    },
+  )
+})
 
 describe('DeviceTools simulator vs physical phone guardrails', () => {
   it('auto-allows simulators when fullAccess/relaxedSurfaceAccess is true, while physical phones always ask unless alwaysAllowed or shared', async () => {
@@ -404,7 +776,7 @@ describe('DeviceTools lease holder diagnostics and safe auto-reclaim (#6621)', (
 
   it('shows holder title, internal ID, status, and watched state in device_list and reclaims orphan leases', async () => {
     let devices: DeviceInfo[] = [
-      { ...EMULATOR, sessionId: 'sess-closed' },
+      { ...EMULATOR, sessionId: 'sess-closed', leaseId: 'current-lease' },
       { ...SIMULATOR, sessionId: 'sess-archived' },
       { ...PHYSICAL_PHONE, sessionId: 'sess-running' },
     ]
@@ -472,6 +844,70 @@ describe('DeviceTools lease holder diagnostics and safe auto-reclaim (#6621)', (
       'in use by session "Release Check" [id: sess-running, status: running, watched]',
     )
     expect(output).not.toContain('sess-archived')
+    expect(JSON.stringify(res)).not.toContain('current-lease')
+
+    const pluginList = await tools.call(
+      {
+        sessionId: 'plugin-caller',
+        project: '/repo/app',
+        external: { transport: 'plugin', starterId: 'plugin', label: 'Devices' },
+      },
+      'device_list',
+      {},
+    )
+    expect(pluginList.structuredContent).toMatchObject({
+      devices: [
+        { id: EMULATOR.id, held: true, leaseId: 'current-lease' },
+        { id: SIMULATOR.id, held: false, leaseId: null },
+        { id: PHYSICAL_PHONE.id, held: true },
+      ],
+    })
+    expect(JSON.stringify(pluginList)).not.toMatch(
+      /sess-closed|LDPlayer Debug|sess-running|Release Check/,
+    )
+  })
+
+  it('gives a plugin the resulting boot lease without reclaiming another session on a race', async () => {
+    const device = { ...EMULATOR, leaseId: 'new-lease', sessionId: 'plugin-caller' }
+    const caller = {
+      sessionId: device.sessionId,
+      project: '/repo/app',
+      external: { transport: 'plugin' as const, starterId: 'plugin', label: 'Devices' },
+    }
+    const call = vi.fn(async (): Promise<DeviceCallAnswer> => ({
+      result: { text: 'Opened.', value: { device } },
+    }))
+    const tools = new DeviceTools({
+      call,
+      sessionOf: (sid) => sid,
+      agentName: () => 'Devices',
+      projectOf: () => '/repo/app',
+      ask: vi.fn(async (): Promise<DeviceAccessAnswer> => 'deny'),
+      alwaysAllowed: () => true,
+      allowAlways: () => {},
+      inspectHolder: () => ({
+        sessionId: 'other-session',
+        title: 'Other session',
+        status: 'ready',
+        ended: false,
+        showing: false,
+        running: false,
+      }),
+    })
+    const input = { deviceId: 'avd:My_phone' }
+    const result = await tools.call(caller, 'device_open', input)
+    expect(result.structuredContent).toEqual({ deviceId: device.id, leaseId: device.leaseId })
+    call.mockResolvedValueOnce({
+      error: {
+        code: 'busy',
+        message: 'Busy',
+        data: { sessionId: 'other-session', kind: 'emulator' },
+      },
+    })
+    const busy = await tools.call(caller, 'device_open', input)
+    expect(busy.isError).toBe(true)
+    expect(JSON.stringify(busy)).not.toContain('other-session')
+    expect(call).toHaveBeenCalledTimes(2)
   })
 
   it('auto-reclaims an idle unwatched historical emulator on device_open and names the source session', async () => {

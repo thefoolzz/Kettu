@@ -163,6 +163,8 @@ function charOf(entry: ThreadEntry | undefined): string {
   if (entry.kind === 'plan') return 'n'
   if (entry.kind === 'compaction') return 'p'
   if (entry.kind === 'memory') return isMemoryStep(entry) ? 'm' : 'o'
+  // The Devices pane shows control changes. Keep adjacent tool calls in the same run.
+  if (entry.kind === 'control_note' && entry.surface === 'device') return 'd'
   if (entry.kind === 'notice' && entry.dismissed) return 'd'
   if (entry.kind === 'notice' && entry.backgroundEnded) return 'b'
   if (isStepInfoNotice(entry)) return 'i'

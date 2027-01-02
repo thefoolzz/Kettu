@@ -198,9 +198,10 @@ export class RequestCards {
     deviceId: string,
     deviceName: string,
     waitMs: number,
+    signal?: AbortSignal,
   ): Promise<DeviceAccessAnswer> {
     const live = this.host.live.get(sessionId)
-    if (!live) return Promise.resolve('timeout')
+    if (!live || signal?.aborted) return Promise.resolve('timeout')
     const entry: DeviceAccessEntry = {
       kind: 'device_access',
       id: this.host.nextId(live),
@@ -218,22 +219,24 @@ export class RequestCards {
       this.host.update(live, { status: 'awaiting_permission' })
     this.host.touch(live.id)
     this.host.updateBadge()
-    this.host.deps.events.attention(
-      live.id,
-      'permission',
-      this.host.titleOf(live),
-      t('attention.deviceAccess', { device: deviceName }),
-      { id: entry.id },
-    )
+    const body = t('attention.deviceAccess', { device: deviceName })
+    if (live.record.origin === 'routine' && !live.routineTurnEnded) {
+      this.host.deps.routine?.current?.waiting(live.id, true, body)
+    } else {
+      this.host.deps.events.attention(live.id, 'permission', this.host.titleOf(live), body, {
+        id: entry.id,
+      })
+    }
     return new Promise((resolve) => {
-      const timer = setTimeout(
-        () => this.settleDeviceAccess(sessionId, entry.id, 'timeout'),
-        waitMs,
-      )
+      const expire = () => this.settleDeviceAccess(sessionId, entry.id, 'timeout')
+      const timer = setTimeout(expire, waitMs)
       this.host.deviceWaits.set(sessionId, entry.id, (answer) => {
         clearTimeout(timer)
+        signal?.removeEventListener('abort', expire)
         resolve(answer)
       })
+      if (signal?.aborted) expire()
+      else signal?.addEventListener('abort', expire, { once: true })
     })
   }
 
@@ -435,6 +438,9 @@ export class RequestCards {
         ])
       }
       this.host.stopWaiting(live)
+      if (live.record.origin === 'routine' && this.host.waitingCountOf(live) === 0) {
+        this.host.deps.routine?.current?.waiting(live.id, false)
+      }
       this.host.touch(live.id)
       this.host.updateBadge()
     }

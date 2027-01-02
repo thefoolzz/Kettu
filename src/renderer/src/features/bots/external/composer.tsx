@@ -39,6 +39,7 @@ import {
   type Taken,
 } from '@renderer/features/session/composer/use-prompt-box'
 import { useStableCallback } from '@renderer/features/session/composer/use-stable-callback'
+import { VoiceInput } from '@renderer/features/session/composer/voice-input'
 import { FirstMessage } from '@renderer/features/session/session-states'
 import { firstWaiting, pressWaitingCard } from '@renderer/features/session/waiting-card'
 import {
@@ -193,22 +194,27 @@ function ExternalBox({
           />
         }
         onFieldFocus={box.focus}
-        addSections={[
-          {
-            rows: [
-              {
-                id: 'files',
-                label: t('external.composer.addImages'),
-                icon: <Glyph icon={ImageAdd02Icon} />,
-                disabled: disabled || box.full,
-              },
-            ],
-          },
-        ]}
+        addSections={
+          images
+            ? [
+                {
+                  rows: [
+                    {
+                      id: 'files',
+                      label: t('external.composer.addImages'),
+                      icon: <Glyph icon={ImageAdd02Icon} />,
+                      disabled: disabled || box.full,
+                    },
+                  ],
+                },
+              ]
+            : []
+        }
         onAttach={() => box.pick('files')}
         addRequest={images ? box.addRequest : 0}
         approvalModes={[]}
         models={[]}
+        extra={<VoiceInput box={box} />}
         voice={false}
         send={button}
         labels={{

@@ -2,7 +2,15 @@
 // block, such as the tab they are on or what they typed, is kept by the block's id, or by its
 // place when it has none, so the page can be read again under it.
 
-import { Fragment, memo, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import {
+  Fragment,
+  memo,
+  useContext,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
 import {
   Alert02Icon,
   ArrowRight01Icon,
@@ -49,15 +57,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@renderer/components/u
 import { Markdown, type MarkdownProps } from '@renderer/features/session/markdown'
 import { CodeFrame } from '@renderer/features/session/markdown/code-frame'
 import { Glyph } from '@renderer/features/shell/glyph'
+import { useIsMobile } from '@renderer/hooks/use-mobile'
 import { duration, percent } from '@renderer/lib/format'
+import { rowGlide } from '@renderer/lib/row-glide'
 import { useSeconds } from '@renderer/lib/use-now'
+import { DeviceViewContext } from './device-context'
 import { PluginForm } from './form-body'
 import { VIEW_ICONS } from './icons'
 import { ListRows, ProgressBar } from './list-rows'
 import { PageChart } from './page-chart'
 import { PageTable } from './page-table'
 import { Value } from './page-values'
-import { ActionButtons, Badges, FootActions, ViewGlyph } from './parts'
+import { ActionButton, ActionButtons, Badges, FootActions, ViewGlyph } from './parts'
 import { toneFill, TONES } from './tones'
 import type { ActionHandle } from './use-plugin-view'
 import './plugin-page.css'
@@ -320,8 +331,15 @@ function Notice({ block, handle }: BlockProps<PluginNoticeBlock>) {
   )
 }
 
+const glideTabs = rowGlide('[role="tab"]', '[aria-selected="true"]')
+
 /** Parts of which one shows; one that was opened stays in the page, with what was typed there. */
-function PageTabs({ block, handle }: BlockProps<PluginTabsBlock>) {
+function PageTabs({
+  block,
+  handle,
+  device,
+}: BlockProps<PluginTabsBlock> & { device?: { rail: boolean; intro: PluginPageBlock[] } }) {
+  const rail = device?.rail === true
   const { tabs } = block
   const [picked, setPicked] = useState(tabs[0]!.id)
   const [opened, setOpened] = useState<readonly string[]>([picked])
@@ -329,6 +347,7 @@ function PageTabs({ block, handle }: BlockProps<PluginTabsBlock>) {
   return (
     <Tabs
       className="kpv-tabs"
+      orientation={rail ? 'vertical' : 'horizontal'}
       value={current}
       onValueChange={(next: string) => {
         setPicked(next)
@@ -336,11 +355,11 @@ function PageTabs({ block, handle }: BlockProps<PluginTabsBlock>) {
       }}
     >
       <div className="kpv-tabs__scroll">
-        <TabsList>
+        <TabsList variant={rail ? 'rail' : 'default'} ref={rail ? glideTabs : undefined}>
           {tabs.map((tab) => (
             <TabsTrigger key={tab.id} value={tab.id}>
               {tab.icon && <Glyph icon={VIEW_ICONS[tab.icon]} size={14} />}
-              {tab.label}
+              {rail ? <span className="truncate">{tab.label}</span> : tab.label}
             </TabsTrigger>
           ))}
         </TabsList>
@@ -352,10 +371,75 @@ function PageTabs({ block, handle }: BlockProps<PluginTabsBlock>) {
           keepMounted={opened.includes(tab.id)}
           className="kpv-blocks"
         >
-          <Blocks blocks={tab.blocks} handle={handle} />
+          {device ? (
+            <DeviceSection
+              tab={tab}
+              handle={handle}
+              rail={rail}
+              intro={tab.id === current ? device.intro : []}
+            />
+          ) : (
+            <Blocks blocks={tab.blocks} handle={handle} />
+          )}
         </TabsContent>
       ))}
     </Tabs>
+  )
+}
+
+/** The primary link of a device list goes beside its title, as in project settings. */
+function DeviceSection({
+  tab,
+  handle,
+  rail,
+  intro,
+}: {
+  tab: PluginTabsBlock['tabs'][number]
+  handle: ActionHandle
+  rail: boolean
+  intro: PluginPageBlock[]
+}) {
+  const last = tab.blocks.at(-1)
+  const link =
+    rail &&
+    last?.type === 'buttons' &&
+    last.actions.length === 1 &&
+    last.actions[0]?.primary &&
+    last.actions[0].open
+      ? last.actions[0]
+      : null
+  return (
+    <>
+      {rail && (
+        <header className="kp-device-section">
+          <h2>{tab.label}</h2>
+          {link && (
+            <ActionButton
+              action={{ ...link, primary: false }}
+              handle={handle}
+              extra={last?.id ? { block: last.id } : undefined}
+            />
+          )}
+        </header>
+      )}
+      <div className={rail ? 'kp-device-section-body kpv-blocks' : 'kpv-blocks'}>
+        <Blocks blocks={intro} handle={handle} />
+        <Blocks blocks={link ? tab.blocks.slice(0, -1) : tab.blocks} handle={handle} />
+      </div>
+    </>
+  )
+}
+
+function DevicePages({
+  block,
+  handle,
+  intro,
+}: BlockProps<PluginTabsBlock> & { intro: PluginPageBlock[] }) {
+  const compact = useIsMobile()
+  return (
+    <div className="kpv-doc" data-device-rail={!compact || undefined}>
+      <PageTabs block={block} handle={handle} device={{ rail: !compact, intro }} />
+    </div>
   )
 }
 
@@ -528,6 +612,21 @@ function Blocks({ blocks, handle }: { blocks: PluginPageBlock[]; handle: ActionH
 }
 
 export function PageBody({ view, handle }: { view: PluginPageContent; handle: ActionHandle }) {
+  const device = useContext(DeviceViewContext)
+  // Progress and license prompts can appear above the tabs while an SDK installs.
+  const last = view.blocks.at(-1)
+  if (
+    device &&
+    last?.type === 'tabs' &&
+    last.tabs.length > 2 &&
+    view.blocks.slice(0, -1).every((item) => ['notice', 'code', 'progress'].includes(item.type)) &&
+    !view.actions?.length &&
+    !view.scope?.length
+  ) {
+    return (
+      <DevicePages key={last.id} block={last} handle={handle} intro={view.blocks.slice(0, -1)} />
+    )
+  }
   return (
     <div className="kpv-doc">
       <div className="kpv-blocks">

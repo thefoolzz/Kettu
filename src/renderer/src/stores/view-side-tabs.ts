@@ -8,7 +8,7 @@ import type { AgentId } from '@shared/thread'
 
 /**
  * What the side panel shows: the kind of its row's selected tab, or `surfaces`, the blank tab,
- * while no real tab is selected. A session has several terminals, browser pages, devices and side
+ * while no real tab is selected. A session has several terminals, browser pages and side
  * chats, and one of each other kind.
  */
 export type SidePane =
@@ -36,7 +36,7 @@ export type SidePane =
 export type DocKind = 'file' | 'diff' | 'artifact' | 'plugin' | 'side'
 
 /** The kinds a session has one tab of. */
-export type SingleTab = Exclude<SidePane, 'terminal' | 'browser' | 'devices' | 'surfaces' | DocKind>
+export type SingleTab = Exclude<SidePane, 'terminal' | 'browser' | 'surfaces' | DocKind>
 
 /** What a file, diff, artifact, plugin or side chat tab shows; `id` tells it from the others. */
 export type DocTarget =
@@ -124,6 +124,7 @@ export const RETIRED_PANES: ReadonlySet<string> = new Set([
 ])
 
 const SINGLE_TABS: readonly SidePane[] = [
+  'devices',
   'files',
   'git',
   'board',
@@ -137,7 +138,7 @@ export function isSingleTab(pane: SidePane | null | undefined): pane is SingleTa
   return !!pane && SINGLE_TABS.includes(pane)
 }
 
-const SURFACE_PANES: readonly SidePane[] = ['terminal', 'browser', 'devices', 'surfaces']
+const SURFACE_PANES: readonly SidePane[] = ['terminal', 'browser', 'surfaces']
 
 export function isSidePane(pane: SidePane): boolean {
   return isDocKind(pane) || isSingleTab(pane) || SURFACE_PANES.includes(pane)
@@ -326,7 +327,7 @@ export function defaultFallbackExcluding(
     .filter((other) => {
       if (other.kind === exclude || other.kind === 'surfaces') return false
       if (isDocKind(other.kind)) return docKeys.has(other.key)
-      if (other.kind === 'browser' || other.kind === 'devices') return true
+      if (other.kind === 'browser') return true
       return singleTabs.has(other.kind)
     })
   const next = others.find((other) => other.index > lastExcluded) ?? others.at(-1)

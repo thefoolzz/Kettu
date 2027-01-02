@@ -314,6 +314,7 @@ export function usePromptBox({
   const [remoteFilePickerOpen, setRemoteFilePickerOpen] = useState(false)
   const [remoteFilePickerMounted, setRemoteFilePickerMounted] = useState(false)
   const editor = useRef<ComposerEditorHandle>(null)
+  const cancelDictationRef = useRef<(() => void) | null>(null)
   const {
     position: historyPosition,
     isBrowsing: isBrowsingHistory,
@@ -906,6 +907,7 @@ export function usePromptBox({
 
   /** Empties the box for a send. */
   const take = useStableCallback((): Taken => {
+    cancelDictationRef.current?.()
     closeHistory()
     // The editor's own text: keys typed just before the send may not have reached a render.
     const prompt = editor.current?.text() ?? source.text
@@ -1130,6 +1132,7 @@ export function usePromptBox({
       take,
       restore,
       editor,
+      cancelDictationRef,
       shows,
       focus,
       changed,

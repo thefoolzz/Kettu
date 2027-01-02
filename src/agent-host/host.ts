@@ -20,7 +20,7 @@ import {
 } from '@shared/device-agent'
 import type { ProtocolBridgeStatus } from '@shared/protocol-bridge'
 import type { TerminalCall, TerminalCallAnswer } from '@shared/terminal-agent'
-import { DeviceAccessStore } from './devices/access'
+import { DeviceAccessStore, DeviceMentions } from './devices/access'
 import { ArtifactPositionStore, LOCAL_DEVICE } from './artifacts/positions'
 import { ArtifactProjectFiles, csvShapeOf } from './artifacts/project-files'
 import { changesFor, forCaller } from './artifacts/known-types'
@@ -888,9 +888,9 @@ export class AgentHost {
   // Terminals the user referenced in a message, by id, with the session it went to; null for New
   // session's, whose terminals go to the session it creates. Each allows that session's agent.
   private readonly sharedTerminals = new Map<string, string | null>()
-  // Browser tabs and devices the user referenced the same way.
+  // Browser tabs the user referenced the same way.
   private readonly sharedTabs = new Map<string, string | null>()
-  private readonly sharedDevices = new Map<string, string | null>()
+  private readonly deviceRefs = new DeviceMentions()
   /** Sessions whose running turn acted on a device, which the device host hears the end of. */
   private readonly deviceTurns = new Set<string>()
   private nextDeviceCall = 1
@@ -1486,20 +1486,16 @@ export class AgentHost {
     )
     this.env.setAgentProxies(options.settings.agentProxies ?? {})
     this.env.setConfigFolders(configFolders(catalog, options.settings))
-    if (CREATOR_DESKTOP) {
-      this.devicesFound = false
-    } else {
-      void this.env
-        .ready()
-        .then(() => hasDeviceTools(this.env.agentEnv(), platform))
-        .then(
-          (found) => {
-            this.devicesFound = found
-          },
-          (error: unknown) =>
-            log('warn', `Cannot look for device tools: ${(error as Error).message}`),
-        )
-    }
+    void this.env
+      .ready()
+      .then(() => hasDeviceTools(this.env.agentEnv(), platform))
+      .then(
+        (found) => {
+          this.devicesFound = found
+        },
+        (error: unknown) =>
+          log('warn', `Cannot look for device tools: ${(error as Error).message}`),
+      )
     const ready = (): Promise<void> => this.env.ready()
     this.execRunner = createExec(() => this.env.agentEnv() as NodeJS.ProcessEnv, { ready })
     const resolveSystemProxy: SystemProxyResolver | undefined =
@@ -2986,11 +2982,12 @@ export class AgentHost {
       },
       browserSession: (sessionId) => this.sessions.browserSession(sessionId),
       devices: {
+        scriptFile: path.join(options.userDataPath, 'state', 'device-scripts.json'),
         call: (call) => this.deviceCall(call),
         agentName: (sessionId) =>
           isExternalStarter(sessionId) ? 'External MCP' : this.sessions.agentName(sessionId),
-        ask: (sessionId, deviceId, deviceName) =>
-          this.sessions.deviceAccessAsked(sessionId, deviceId, deviceName, DEVICE_ACCESS_WAIT_MS),
+        ask: (sessionId, deviceId, name, signal) =>
+          this.sessions.deviceAccessAsked(sessionId, deviceId, name, DEVICE_ACCESS_WAIT_MS, signal),
         alwaysAllowed: (deviceId) => this.deviceAccess.has(deviceId),
         fullAccess: (sessionId) =>
           isExternalStarter(sessionId)
@@ -3000,9 +2997,9 @@ export class AgentHost {
         physicalDirect: (sessionId) =>
           !isExternalStarter(sessionId) && this.sessions.gatePasses(sessionId, 'device.physical'),
         used: (sessionId, name) => this.sessions.surfaceUsed(sessionId, 'device', name),
-        shared: (sessionId, deviceId) => sharedWith(this.sharedDevices, deviceId, sessionId),
+        mentions: this.deviceRefs,
         allowAlways: (deviceId) => this.deviceAccess.add(deviceId),
-        found: () => this.devicesFound !== false,
+        found: () => this.devicesFound !== false || this.plugins.deviceManager().available,
         inspectHolder: (sessionId) => this.inspectDeviceLeaseHolder(sessionId),
       },
       terminals: {
@@ -3935,6 +3932,7 @@ export class AgentHost {
         detached: (sessionId) => {
           this.mcpProblems.detached(sessionId)
           this.artifactService.revoke(sessionId)
+          this.deviceRefs.forget(sessionId)
           this.publishing?.end(sessionId)
           this.artifacts.stopUsing(sessionId)
           this.computer?.forget(sessionId)
@@ -3946,9 +3944,7 @@ export class AgentHost {
         },
         hasConnected: (sessionId) => this.artifactService.hasSessionConnected(sessionId),
         given: (id) => givenTools(this.artifactService, this.sshVault, this, id),
-        toolsChanged: (sessionId) => {
-          void this.artifactService.notifySessionToolsChanged(sessionId)
-        },
+        toolsChanged: (sessionId) => void this.artifactService.notifySessionToolsChanged(sessionId),
         guide: (agentId, suggests, plan = true, record, sessionId, version) => {
           const listing =
             record?.provider && harnessOf(agentId) === 'claude-code'
@@ -3982,6 +3978,7 @@ export class AgentHost {
           this.decisionTools.turnEnded(sessionId)
           this.fileAccessTools.turnEnded(sessionId)
           this.sshTools.abortTurn(sessionId)
+          this.artifactService.deviceTurnEnded(sessionId)
           if (this.deviceTurns.delete(sessionId)) {
             this.options.send({ type: 'host:device-turn-ended', sessionId })
           }
@@ -4152,7 +4149,10 @@ export class AgentHost {
       botMentionTargets: (sessionId, handles) =>
         this.bots?.mentionTargetsForSession(sessionId, handles) ?? Promise.resolve([]),
       sshOutcomeOwed: (sessionId) => this.sshTools.owesOutcome(sessionId),
-      turnStopped: (sessionId) => this.sshTools.turnStopped(sessionId),
+      turnStopped: (sessionId, scope) => {
+        this.artifactService.deviceTurnEnded(sessionId)
+        if (scope === 'turn') this.sshTools.turnStopped(sessionId)
+      },
       botMainHasActiveWork: (sessionId) =>
         this.bots?.hasActiveWorkForMainSession(sessionId) ?? false,
       botMainServingHandoff: (sessionId) => this.bots?.isMainServingHandoff(sessionId) ?? false,
@@ -4223,6 +4223,7 @@ export class AgentHost {
       },
       showingPorts: (sessionId) => this.bots?.showingPortsForMainSession(sessionId) ?? [],
       onUserPrompt: (sessionId) => this.bots?.onMainUserMessage(sessionId),
+      shareDevice: (sessionId, deviceId) => this.deviceRefs.add(sessionId, deviceId),
       onBotWorkActivity: (sessionId, kind) => this.bots?.onLocalSessionActivity(sessionId, kind),
       task: taskHooks,
       cards: {
@@ -4557,15 +4558,12 @@ export class AgentHost {
         workAsked: (requestId, sessionId) =>
           this.sessions.followedBrowser.workStarted(requestId, { sessionId }),
         sendMessage: async (sessionId, content, options) => {
-          const { portId, device, ...queueOptions } = options ?? {}
-          await this.sessions.queue(
-            sessionId,
-            content,
-            portId,
-            device,
-            undefined,
-            Object.keys(queueOptions).length > 0 ? queueOptions : undefined,
-          )
+          const { portId, device, ...origin } = options ?? {}
+          const queueOptions = Object.keys(origin).length > 0 ? origin : undefined
+          if (!queueOptions && portId && this.hub.isUserPort(portId)) {
+            this.deviceRefs.addFromContent(sessionId, content)
+          }
+          await this.sessions.queue(sessionId, content, portId, device, undefined, queueOptions)
         },
         sendFromTool: (sessionId, text, from, now) =>
           this.sessions.sendFromTool(sessionId, text, from, now),
@@ -5509,7 +5507,7 @@ export class AgentHost {
       host.plugins.start()
       host.applyRecalls()
       host.pluginRecalls.start()
-      host.lastPluginTools = JSON.stringify(host.plugins.tools())
+      host.lastPluginTools = host.pluginToolSignature()
       await host.pluginScripts.sync(host.plugins.scripts())
       host.enabledPluginIds = new Set(
         Object.keys(host.plugins.pluginPermissionSnapshot().permissions),
@@ -8498,6 +8496,10 @@ export class AgentHost {
     return this.pluginSecrets[pluginId]?.[key] ?? null
   }
 
+  private pluginToolSignature(): string {
+    return JSON.stringify([this.plugins.tools(), this.plugins.deviceManager().available])
+  }
+
   /**
    * Syncs plugin scripts first, then broadcasts `plugins.changed` and notifies live MCP sessions
    * when plugin tools changed so clients never hit an unload/register race window.
@@ -8522,7 +8524,7 @@ export class AgentHost {
       this.pushPluginState()
       this.hub.broadcast({ type: 'plugins.changed' })
       this.sessions.toolPluginsChanged(this.pluginHooks.wants('session.beforeTool'))
-      const nextTools = JSON.stringify(this.plugins.tools())
+      const nextTools = this.pluginToolSignature()
       if (nextTools !== this.lastPluginTools) {
         this.lastPluginTools = nextTools
         void this.artifactService.notifyToolsChanged()
@@ -8537,7 +8539,8 @@ export class AgentHost {
     const listed = this.plugins.syncBackends(this.settings.locale)
     const syncBackends = this.pluginSyncBackends.withRevisions(listed)
     const { permissions, titles } = this.plugins.pluginPermissionSnapshot()
-    const payload = { syncBackends, permissions, titles }
+    const { androidSdk } = this.plugins.deviceManager()
+    const payload = { syncBackends, permissions, titles, androidSdk }
     const serialized = JSON.stringify(payload)
     if (serialized === this.lastPluginStateJson) return
     this.lastPluginStateJson = serialized
@@ -10213,17 +10216,12 @@ export class AgentHost {
     this.options.send({ type: 'host:device-leases-reconciled', requestId, endedSessionIds })
   }
 
-  /**
-   * The terminals, browser tabs and devices a user's message references: the session's agent may
-   * use them from now on, as the user shared them. A terminal of a session that exists gets the
-   * allow at once, so its tab says so; the rest is given on the agent's first call, as New
-   * session's terminals reach their session only later.
-   */
+  /** Bind mentions of desktop phones once the first prompt has a session id. */
   private shareSurfaces(sessionId: string | null, content: readonly UserContent[]): void {
     for (const item of content) {
       if (item.type !== 'ref') continue
       if (item.ref.kind === 'page') this.sharedTabs.set(item.ref.tabId, sessionId)
-      if (item.ref.kind === 'device') this.sharedDevices.set(item.ref.deviceId, sessionId)
+      if (sessionId && item.ref.kind === 'device') this.deviceRefs.add(sessionId, item.ref.deviceId)
       if (item.ref.kind !== 'terminal') continue
       const terminalId = item.ref.terminalId
       this.sharedTerminals.set(terminalId, sessionId)

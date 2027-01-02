@@ -140,7 +140,9 @@ import {
   registerKettuProtocolClient,
 } from './deep-link'
 import { findKettuDeepLinkInArgv } from '@shared/provider-links'
-import { broadcast, sendCommand } from './events'
+import { broadcast, sendCommand, sendEvent } from './events'
+import { Dictation } from './dictation'
+import { startLocalDictation } from './local-dictation'
 import { createMainDiagnostics } from './perf'
 import { fullDiskAccessStatus } from './file-access'
 import { AreaCapture } from './area-capture'
@@ -510,6 +512,11 @@ async function start(): Promise<void> {
     process.platform === 'darwin' ? app.getLoginItemSettings().wasOpenedAtLogin : false
   // The session holding the computer, which the overlay draws and the Computer pane shows.
   let computerHold: ComputerHold | null = null
+  const dictation = new Dictation({
+    local: process.platform === 'darwin' ? startLocalDictation : undefined,
+    transcriber: () => agentHost.dictationTranscriber(),
+    send: (page, event) => sendEvent(page, 'dictation:update', event),
+  })
   // The window's page only: the menu bar panel's needs no clipboard.
   restrictPermissions(
     session.defaultSession,
@@ -517,6 +524,7 @@ async function start(): Promise<void> {
     (contents) => isRevoked(contents) || hasPendingFrame(contents),
     () => !!computerHold?.window,
     (url) => rendererPage(url) === 'screen',
+    (page, consume) => dictation.microphone(page, consume),
   )
   allowCallStacks(session.defaultSession, (url) => rendererPage(url) !== null)
   const windowHangs = createWindowHangWatch(app.commandLine.hasSwitch('remote-debugging-port'))
@@ -1451,6 +1459,7 @@ async function start(): Promise<void> {
   let startupGc: MainStartupGcHandle | null = null
   const stopWatchingThemes = watchThemeFolder(themesDir, () => themes.refresh({ rescan: true }))
   app.on('will-quit', () => {
+    dictation.revoke()
     startupGc?.cancel()
     startupGc = null
     stopWatchingThemes()
@@ -1600,7 +1609,8 @@ async function start(): Promise<void> {
         log.error('Could not read the themes plugins bring', error)
       }),
     onPluginRecalls: (list) => void nativePluginsReady.then(() => nativePlugins.applyRecalls(list)),
-    onPluginStateChanged: () => {
+    onPluginStateChanged: (androidSdk) => {
+      deviceHost.setAndroidSdk(androidSdk)
       const snapshot = agentHost.pluginPermissionSnapshot()
       remoteHostRef?.pushPluginPermissions(snapshot.permissions, snapshot.titles)
       void configSyncRef?.onPluginBackendsChanged()
@@ -3553,6 +3563,7 @@ async function start(): Promise<void> {
   watchIslandDisplays((displays) => broadcast('island:displays-changed', displays))
 
   registerIpcHandlers({
+    dictation,
     settings,
     account,
     accountBase,
@@ -3771,6 +3782,7 @@ async function start(): Promise<void> {
       isOpenedArtifact: (url) => artifacts.origins.isOpenedIn(contents, url),
       isOpenedIsolatedFrame: (url) => genUiFrames.isOpenedIn(contents, url),
       onRevoked: () => {
+        dictation.revoke(contents)
         browserViews.hideWindow(window)
         agentHost.revoke(contents)
         terminalHost.revoke(contents)
@@ -3820,7 +3832,9 @@ async function start(): Promise<void> {
     })
   })
   powerMonitor.on('shutdown', () => handleSystemShutdown())
+  powerMonitor.on('lock-screen', () => dictation.revoke())
   powerMonitor.on('suspend', () => {
+    dictation.revoke()
     windowHangs.setSuspended(true)
     betaVerification.pause()
     account.onSuspend()

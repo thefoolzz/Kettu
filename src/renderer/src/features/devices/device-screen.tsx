@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -8,12 +9,13 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ActiveControl, ControlPoint } from '@shared/control'
-import type {
-  DeviceFrame as Frame,
-  DeviceInfo,
-  DeviceInput,
-  DeviceOrientation,
-  DeviceScreen as Screen,
+import {
+  DEVICE_FLOW,
+  type DeviceFrame as Frame,
+  type DeviceInfo,
+  type DeviceInput,
+  type DeviceOrientation,
+  type DeviceScreen as Screen,
 } from '@shared/device-host'
 import {
   StillScreenController,
@@ -21,6 +23,7 @@ import {
   type DeviceStreamSnapshot,
   type DeviceStreamState,
 } from '@shared/device-pane-state'
+import { createImeCompositionGuard, isImeComposingKeyEvent } from '@shared/ime-guard'
 import { closeVideoDecoder, teardownVideoStream } from '@shared/video-decoder'
 import { RefreshIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@renderer/components/affect/button'
@@ -31,7 +34,7 @@ import { PaneIcon, PaneSpinner } from '@renderer/features/shell/panel-button'
 import { createShellResizeDeferrer } from '@renderer/features/shell/shell-resize'
 import { errorCode, errorMessage } from '@renderer/lib/host'
 import { i18n } from '@renderer/lib/i18n'
-import { setDeviceStream } from '@renderer/stores/devices'
+import { onDeviceEvent, setDeviceStream } from '@renderer/stores/devices'
 import { shareCanvas } from './device-capture'
 import { DeviceFrame, type DeviceAgentActs } from './device-frame'
 
@@ -99,7 +102,7 @@ export function DeviceScreen({
   onTakeOver,
 }: {
   device: DeviceInfo
-  /** The session whose pane shows the device; the host serves it to that session alone. */
+  /** The desktop or session that holds the device and can request frames and input. */
   sessionId: string
   /** Who uses it in a turn now; null when no turn does. */
   control: ActiveControl | null
@@ -129,6 +132,8 @@ export function DeviceScreen({
   })
   const canvas = useRef<HTMLCanvasElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
+  const [ime] = useState(createImeCompositionGuard)
+  const pressedKeys = useRef(new Set<string>())
   const videoCapable = canDecodeVideo()
   const streamMode: DeviceStreamMode = videoCapable ? 'video' : 'screenshot'
   const [stream, setStream] = useState<{ state: DeviceStreamState; error: string | null }>({
@@ -156,6 +161,23 @@ export function DeviceScreen({
   const id = device.id
   const ownFrame = device.platform === 'ios' && device.kind === 'simulator'
   const ready = room !== null && (!ownFrame || frame !== undefined)
+
+  // A key released after focus moves may never send its keyup to this screen.
+  const releaseKeys = useCallback(() => {
+    ime.reset()
+    for (const code of pressedKeys.current) {
+      send(id, sessionId, { type: 'key', phase: 'up', code }, () => undefined)
+    }
+    pressedKeys.current.clear()
+  }, [id, sessionId, ime])
+  useEffect(() => {
+    if (blocksInput) return
+    window.addEventListener('blur', releaseKeys)
+    return () => {
+      window.removeEventListener('blur', releaseKeys)
+      releaseKeys()
+    }
+  }, [blocksInput, releaseKeys])
 
   // The pane's head and tab say how the stream is doing, and its Record takes this canvas.
   useEffect(() => {
@@ -297,8 +319,8 @@ export function DeviceScreen({
       waitingKey = true
     }
 
-    const unsubscribe = window.kettu.devices.onEvent((event) => {
-      if (closed || !('deviceId' in event) || event.deviceId !== id) return
+    const unsubscribe = onDeviceEvent(id, (event) => {
+      if (closed) return
       if (event.type === 'device.act') {
         setActs((last) => ({ count: last.count + 1, at: event.at }))
         return
@@ -460,7 +482,7 @@ export function DeviceScreen({
         watch()
       }
     })
-    const stopRestarted = window.kettu.devices.onEvent((event) => {
+    const stopRestarted = onDeviceEvent(null, (event) => {
       if (closed) return
       if (event.type === 'devices.restarted') {
         waitingKey = true
@@ -528,29 +550,43 @@ export function DeviceScreen({
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
-    if (event.metaKey || event.ctrlKey) return
+    if (ime.isComposingKeyDown(event)) {
+      // A trailing Enter after compositionend would insert a newline into the textarea.
+      if (event.key === 'Enter' && !isImeComposingKeyEvent(event)) event.preventDefault()
+      return
+    }
+    if (event.metaKey || event.ctrlKey || (event.shiftKey && event.code === 'Tab')) return
     if (KEY_CODES.has(event.code)) {
       event.preventDefault()
       if (blocksInput) {
         if (!event.repeat) held(null)
         return
       }
+      pressedKeys.current.add(event.code)
       send(id, sessionId, { type: 'key', phase: 'down', code: event.code }, inputFailed)
     }
   }
 
   const onKeyUp = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.nativeEvent.isComposing || event.metaKey || event.ctrlKey) return
-    if (KEY_CODES.has(event.code) && !blocksInput)
-      send(id, sessionId, { type: 'key', phase: 'up', code: event.code }, inputFailed)
+    if (blocksInput || !pressedKeys.current.delete(event.code)) return
+    send(id, sessionId, { type: 'key', phase: 'up', code: event.code }, inputFailed)
+  }
+
+  const sendText = (value: string): void => {
+    if (!value) return
+    if (blocksInput) return held(null)
+    const text = value.replaceAll('\r\n', '\n')
+    if (text.length > DEVICE_FLOW.maxTextBytes) {
+      toast(t('screen.textTooLong', { limit: DEVICE_FLOW.maxTextBytes }))
+      return
+    }
+    send(id, sessionId, { type: 'text', text }, inputFailed)
   }
 
   const flushText = (): void => {
     const element = field.current
-    if (!element || !element.value) return
-    if (blocksInput) held(null)
-    else send(id, sessionId, { type: 'text', text: element.value }, inputFailed)
+    if (!element) return
+    sendText(element.value)
     element.value = ''
   }
 
@@ -599,7 +635,7 @@ export function DeviceScreen({
   }
 
   const agent: DeviceAgentActs | null = control
-    ? { light: control.kind === 'agent', act: acts.count, at: acts.at }
+    ? { light: control.kind === 'agent' && control.acting, act: acts.count, at: acts.at }
     : null
 
   return (
@@ -703,6 +739,7 @@ export function DeviceScreen({
       {/* The keyboard goes to the device through this field, so input methods compose as usual. */}
       <textarea
         ref={field}
+        tabIndex={-1}
         aria-label={t('screen.keyboard', { name: device.name })}
         className="pointer-events-none absolute size-px opacity-0"
         autoCapitalize="off"
@@ -710,18 +747,23 @@ export function DeviceScreen({
         autoCorrect="off"
         spellCheck={false}
         onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onBlur={() => {
+          releaseKeys()
+          setFocused(false)
+        }}
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
         onInput={(event) => {
           if (!(event.nativeEvent as InputEvent).isComposing) flushText()
         }}
-        onCompositionEnd={flushText}
+        onCompositionStart={ime.onCompositionStart}
+        onCompositionEnd={() => {
+          ime.onCompositionEnd()
+          flushText()
+        }}
         onPaste={(event) => {
           event.preventDefault()
-          const text = event.clipboardData.getData('text/plain')
-          if (text && blocksInput) held(null)
-          else if (text) send(id, sessionId, { type: 'text', text }, inputFailed)
+          sendText(event.clipboardData.getData('text/plain'))
         }}
       />
     </div>

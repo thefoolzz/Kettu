@@ -2,6 +2,7 @@
 // `timeout` error, so a host or agent that stopped answering never leaves the window waiting.
 
 import type { HostMethod } from './agent-host'
+import { PLUGIN_TOOL_ANSWER_MAX_MS } from './plugin-host'
 
 /** What the host answers from its own state, files and database. */
 const HOST_MS = 30_000
@@ -505,7 +506,8 @@ export const HOST_REQUEST_LIMITS: Readonly<Record<HostMethod, number | null>> = 
   'plugins.rollBack': AGENT_MS,
   'plugins.startProgram': NONE,
   'plugins.viewData': AGENT_MS,
-  'plugins.viewAction': AGENT_MS,
+  // An action can wait on a host tool (for example a cold emulator boot) beyond the script timer.
+  'plugins.viewAction': PLUGIN_TOOL_ANSWER_MAX_MS + HOST_MS,
   'plugins.frameOpen': HOST_MS,
   'plugins.frameSay': AGENT_MS,
   'plugins.frameLog': HOST_MS,

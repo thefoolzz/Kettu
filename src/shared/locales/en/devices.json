@@ -1,13 +1,18 @@
 {
   "tabs": "Devices",
   "actions": {
-    "addDevice": "Add device",
+    "add": "Add",
+    "manageDevice": "{{action}} · {{name}}",
+    "focus": "Expand {{name}}",
+    "grid": "Show all devices",
     "boot": "Start",
+    "connect": "Connect",
     "reconnect": "Reconnect",
     "retry": "Try again",
     "screenshot": "Screenshot",
     "record": "Record",
     "stopRecording": "Stop recording",
+    "stopDeviceRecording": "Stop recording {{name}}",
     "more": "More",
     "disconnect": "Disconnect {{name}}"
   },
@@ -17,6 +22,7 @@
     "physical": "Device"
   },
   "state": {
+    "live": "Connected",
     "shutdown": "Shut down",
     "unavailable": "Not connected",
     "notReady": "Not ready",
@@ -28,13 +34,15 @@
     "network": "Wi-Fi"
   },
   "picker": {
-    "title": "Open a device",
-    "hint": "Simulators that are shut down start when you choose them.",
+    "local": "Local devices · {{count}}",
+    "hint": "Use up to {{limit}} devices at once.",
+    "setupIos": "Set up iOS devices",
+    "setupAndroid": "Set up Android devices",
     "none": "No devices found",
-    "noneHint": "Install Xcode for iOS simulators, or the Android SDK for emulators, and connect a phone with a cable."
+    "noneHint": "Connect a phone by USB or create a virtual device."
   },
   "empty": {
-    "noSession": "Devices belong to a session. Send a message first.",
+    "noSession": "Send a message to use devices on this host.",
     "opening": "Starting the device…",
     "openingHint": "A simulator or emulator can take a minute to boot.",
     "starting": "Starting {{name}}…",
@@ -43,6 +51,7 @@
   "screen": {
     "label": "Screen of {{name}}",
     "keyboard": "Keyboard for {{name}}",
+    "textTooLong": "You can send up to {{limit}} characters at a time.",
     "starting": "Waiting for the screen…",
     "stopped": "Kettu stopped getting frames from {{name}}. It still runs.",
     "error": "The screen could not be shown.",
@@ -84,10 +93,11 @@
   },
   "title": "Mobile devices",
   "add": {
-    "title": "Add device · {{open}} of {{limit}} open",
-    "full": "This session already has {{count}} devices open. Disconnect one first."
+    "full": "{{count}} devices connected. Disconnect one first."
   },
   "row": {
+    "running": "Running in the background",
+    "needsSession": "Open a conversation to connect a physical device",
     "shutdown": "Shut down",
     "unavailable": "Not connected",
     "plugIn": "Plug in",
@@ -117,7 +127,7 @@
     "dark": "Dark",
     "disconnect": "Disconnect",
     "disconnectShutsDown": "Kettu started it, so it shuts down",
-    "disconnectStaysOn": "It stays on",
+    "disconnectStaysOn": "The phone keeps running in the background",
     "disconnectStaysConnected": "It stays connected",
     "shutDown": "Shut down"
   },

@@ -10,7 +10,7 @@ import {
   type DeviceCall,
   type DeviceCallAnswer,
 } from '@shared/device-agent'
-import type { DeviceHostToMain, MainToDeviceHost } from '@shared/host-control'
+import type { AndroidSdkChoice, DeviceHostToMain, MainToDeviceHost } from '@shared/host-control'
 import { electronNodeRuntime } from '@shared/node-runtime'
 import type { PortDevice } from '@shared/remote/device'
 import deviceHostPath from '../device-host/index?modulePath'
@@ -60,6 +60,7 @@ export class DeviceHost {
   private nextDevicePortId = 1
   private nextCall = 1
   private windowsVisible = true
+  private androidSdk: AndroidSdkChoice | null = null
 
   constructor(private readonly deps: DeviceHostDeps) {
     this.host = new UtilityHost<MainToDeviceHost, DeviceHostToMain>({
@@ -81,6 +82,7 @@ export class DeviceHost {
         for (const sessionId of endedSessionIds) this.inflightEndedSessions.add(sessionId)
         return {
           type: 'device-host:init',
+          desktop: true,
           platform: process.platform,
           appVersion: app.getVersion(),
           locale: currentLocale(),
@@ -89,6 +91,7 @@ export class DeviceHost {
           resourcesPath: app.isPackaged ? process.resourcesPath : null,
           allowDevices: deps.allowDevices(),
           windowsVisible: this.windowsVisible,
+          androidSdk: this.androidSdk,
           ...(endedSessionIds.length > 0 ? { endedSessionIds } : {}),
           ...(deps.reconcileLeases ? { reconcileLeases: true } : {}),
         }
@@ -192,6 +195,12 @@ export class DeviceHost {
     this.host.post({ type: 'device-host:windows-visible', visible })
   }
 
+  setAndroidSdk(choice: AndroidSdkChoice | null): void {
+    if (choice?.path === this.androidSdk?.path && choice?.real === this.androidSdk?.real) return
+    this.androidSdk = choice
+    this.host.post({ type: 'device-host:android-sdk', androidSdk: choice })
+  }
+
   /** Tells the process the interface language changed, for the text it writes. */
   localeChanged(): void {
     this.host.post({ type: 'device-host:locale', locale: currentLocale() })
@@ -263,7 +272,7 @@ export class DeviceHost {
   private trackLease(call: DeviceCall, answer: DeviceCallAnswer): void {
     if (call.kind === 'open' && 'result' in answer) {
       const value = answer.result.value as
-        { device?: { id?: unknown }; reclaimedFrom?: unknown } | undefined
+        { device?: { id?: unknown; desktop?: boolean }; reclaimedFrom?: unknown } | undefined
       const openedId = typeof value?.device?.id === 'string' ? value.device.id : call.deviceId
       if (typeof value?.reclaimedFrom === 'string') {
         const previous = this.activeAgentLeases.get(value.reclaimedFrom)
@@ -273,6 +282,7 @@ export class DeviceHost {
           if (previous.size === 0) this.activeAgentLeases.delete(value.reclaimedFrom)
         }
       }
+      if (value?.device?.desktop) return
       let set = this.activeAgentLeases.get(call.sessionId)
       if (!set) {
         set = new Set()

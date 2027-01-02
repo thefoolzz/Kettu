@@ -2,7 +2,7 @@
 // drawn, since the views and their Markdown are most of what a start would otherwise read for them.
 
 import { useMemo } from 'react'
-import type { PluginViewPlace } from '@shared/plugin-views'
+import type { PluginViewParams, PluginViewPlace } from '@shared/plugin-views'
 import { PluginSetUp } from '@renderer/features/plugin-views/plugin-pane'
 import { PluginView } from '@renderer/features/plugin-views/plugin-view'
 import { hostAt, type HostRequest } from '@renderer/lib/host'
@@ -11,12 +11,14 @@ import type { SlotPlugin } from './entry'
 export default function SlotBody({
   plugin: { hostId, surface },
   viewId,
+  params,
   place,
   revision,
   fit,
 }: {
   plugin: SlotPlugin
   viewId: string
+  params?: PluginViewParams
   place: PluginViewPlace
   revision: string
   /** The spot is as tall as what it shows, up to its limit. */
@@ -35,6 +37,7 @@ export default function SlotBody({
       hostId={hostId}
       pluginId={surface.pluginId}
       viewId={viewId}
+      params={params}
       place={place}
       revision={revision}
       fit={fit}

@@ -369,7 +369,15 @@ function resolveMention(token: string, resolve: ChipContext['resolve']) {
   for (const candidate of new Set([token, token.replace(TRAILING, '')])) {
     if (!candidate) continue
     const { name, lines } = splitLines(candidate)
+    // A numeric serial or a Wi-Fi port looks like a file's line number.
+    if (lines && candidate.startsWith('device:')) {
+      const device = resolve(candidate)
+      if (device?.kind === 'device') {
+        return { token: candidate, name: candidate, lines: null, target: device }
+      }
+    }
     const target = resolve(name)
+    if (lines && target?.kind === 'device') continue
     if (target) return { token: candidate, name, lines, target }
   }
   return null
@@ -407,8 +415,7 @@ export interface MentionSurfaces {
 
 export const NO_SURFACES: MentionSurfaces = { terminal: [], page: [], device: [] }
 
-// Enough of an id to tell the session's terminals, tabs or devices apart; a device's id starts with
-// its kind, so its own part after the last colon counts.
+// Terminals, browser tabs and older device mentions use a short id.
 const SHORT_ID_CHARS = 8
 
 function shortId(id: string): string {
@@ -420,17 +427,27 @@ function shortId(id: string): string {
 
 /** How the text mentions a terminal, tab or device: its name, with spaces, would end the mention. */
 export function surfaceMention(kind: SurfaceMention, id: string): string {
-  return `@${kind}:${shortId(id)}`
+  return `@${kind}:${kind === 'device' ? id : shortId(id)}`
 }
 
-/** A terminal, tab or device the text mentions as `<kind>:<short id>`, among `surfaces`. */
+function mentionedDevice(devices: readonly MentionItem[], id: string): MentionItem | undefined {
+  if (id.includes(':')) return devices.find((device) => device.id === id)
+  // Old prompts kept only e.g. "emulator" or a port in the text. Never guess between devices.
+  const legacy = devices.filter((device) => shortId(device.id) === id)
+  return legacy.length === 1 ? legacy[0] : undefined
+}
+
+/** A terminal, tab or device the text mentions among `surfaces`. */
 function surfaceOf(token: string, surfaces: MentionSurfaces): MentionTarget | null {
   const colon = token.indexOf(':')
   const kind = token.slice(0, colon)
   if (colon < 1 || !isSurfaceMention(kind)) return null
-  const short = token.slice(colon + 1)
-  if (!short) return null
-  const item = surfaces[kind].find((entry) => shortId(entry.id) === short)
+  const id = token.slice(colon + 1)
+  if (!id) return null
+  const item =
+    kind === 'device'
+      ? mentionedDevice(surfaces.device, id)
+      : surfaces[kind].find((entry) => shortId(entry.id) === id)
   return item ? { kind, surfaceId: item.id, name: item.name } : null
 }
 

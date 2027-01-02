@@ -7,6 +7,7 @@ import {
   Folder01Icon,
   GlobalIcon,
   Search01Icon,
+  SmartPhone01Icon,
   SparklesIcon,
   StackStarIcon,
   Tick02Icon,
@@ -46,7 +47,7 @@ import {
   type MentionDirDisambiguation,
   type MentionRow,
 } from './mentions'
-import type { BrowserTabMentionRow } from './mention-surfaces'
+import type { SurfaceMentionRow } from './mention-surfaces'
 import type { MentionList } from './use-mention-list'
 import type { PluginMentionGroup, PluginRow } from './use-plugin-mentions'
 
@@ -1068,8 +1069,64 @@ export function MentionItem({
   )
 }
 
-/** A session browser tab row in the `@` mention popover: globe icon, title, and short address. */
-export function BrowserTabMentionItem({
+/** Tabs and phones follow the same order as the keyboard's flat option list. */
+export function SurfaceMentionGroups({
+  listId,
+  tabs,
+  devices,
+  start,
+  separated,
+  active,
+  onHighlight,
+  onChoose,
+}: {
+  listId: string
+  tabs: SurfaceMentionRow[]
+  devices: SurfaceMentionRow[]
+  start: number
+  separated: boolean
+  active: number
+  onHighlight: (index: number) => void
+  onChoose: (row: SurfaceMentionRow) => void
+}) {
+  const { t } = useTranslation(['composer', 'devices'])
+  const group = (id: string, label: string, rows: SurfaceMentionRow[], offset: number) =>
+    rows.length > 0 && (
+      <div
+        role="group"
+        aria-labelledby={id}
+        className={cn((separated || offset > 0) && 'mt-1 border-t border-subtle pt-1')}
+      >
+        <div
+          id={id}
+          className="flex h-6.5 shrink-0 items-center px-2 text-small font-medium text-tertiary"
+        >
+          {label}
+        </div>
+        {rows.map((row, i) => {
+          const index = start + offset + i
+          return (
+            <SurfaceMentionItem
+              key={row.id}
+              id={`${listId}-${index}`}
+              row={row}
+              highlighted={index === active}
+              onHighlight={() => onHighlight(index)}
+              onChoose={onChoose}
+            />
+          )
+        })}
+      </div>
+    )
+  return (
+    <>
+      {group(`${listId}-browser-tabs`, t('mentions.browserTabs'), tabs, 0)}
+      {group(`${listId}-devices`, t('devices:title'), devices, tabs.length)}
+    </>
+  )
+}
+
+function SurfaceMentionItem({
   id,
   row,
   highlighted,
@@ -1077,12 +1134,14 @@ export function BrowserTabMentionItem({
   onChoose,
 }: {
   id: string
-  row: BrowserTabMentionRow
+  row: SurfaceMentionRow
   highlighted: boolean
   onHighlight: () => void
-  onChoose: (row: BrowserTabMentionRow) => void
+  onChoose: (row: SurfaceMentionRow) => void
 }) {
-  const address = row.url ? (addressText(row.url) ?? row.url) : null
+  const device = 'device' in row
+  const detail = device ? row.id : row.url
+  const address = !device && detail ? (addressText(detail) ?? detail) : detail
   const subtitle = address && address !== row.name ? address : null
   return (
     <div
@@ -1094,10 +1153,13 @@ export function BrowserTabMentionItem({
       onMouseDown={(event) => event.preventDefault()}
       onMouseMove={onHighlight}
       onClick={() => onChoose(row)}
-      title={row.url ? `${row.name}\n${row.url}` : row.name}
+      title={detail ? `${row.name}\n${detail}` : row.name}
       className="flex min-h-7.5 cursor-default items-center gap-2.25 rounded-md px-2 text-menu outline-none select-none"
     >
-      <Glyph icon={GlobalIcon} className="size-3.75 shrink-0 text-icon" />
+      <Glyph
+        icon={device ? SmartPhone01Icon : GlobalIcon}
+        className="size-3.75 shrink-0 text-icon"
+      />
       <span className="min-w-0 flex-1 truncate">
         <span className="text-primary">{row.name}</span>
         {subtitle && <span className="pl-2 font-mono text-hint text-tertiary">{subtitle}</span>}

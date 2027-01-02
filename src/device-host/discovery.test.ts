@@ -1,13 +1,64 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { hasSelectedSimctl, hasXcode, listAndroid, type CachedAndroidProps } from './discovery'
+import { readAndroidSdk } from '@shared/host-control'
+import {
+  androidSdkEnvironment,
+  findTools,
+  hasSelectedSimctl,
+  hasXcode,
+  listAndroid,
+  type CachedAndroidProps,
+} from './discovery'
 
 const tempDirs: string[] = []
 
 afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
+describe("a device manager's Android SDK", () => {
+  it('accepts only a pair of local absolute paths across the host boundary', () => {
+    const folder = 'C:\\Android SDK'
+    const choice = { path: folder, real: folder }
+    expect(readAndroidSdk(choice, 'win32')).toEqual(choice)
+    expect(readAndroidSdk({ path: '/sdk', real: 'sdk' }, 'linux')).toBeNull()
+    expect(readAndroidSdk({ path: '/sdk', real: '/sdk\0' }, 'darwin')).toBeNull()
+    expect(readAndroidSdk({ path: '/sdk', real: '/sdk:/other' }, 'linux')).toBeNull()
+    expect(readAndroidSdk({ path: folder, real: 'C:\\sdk;tools' }, 'win32')).toBeNull()
+    expect(readAndroidSdk({ path: '\\\\server\\share', real: folder }, 'win32')).toBeNull()
+    expect(readAndroidSdk({ path: folder }, 'win32')).toBeNull()
+  })
+
+  it('uses only the chosen SDK and refuses a link that has changed since the choice', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'kettu-device-sdk-'))
+    tempDirs.push(dir)
+    const sdk = path.join(dir, 'Selected SDK')
+    const link = path.join(dir, 'link')
+    const other = path.join(dir, 'other')
+    const suffix = process.platform === 'win32' ? '.exe' : ''
+    await mkdir(path.join(sdk, 'platform-tools'), { recursive: true })
+    await mkdir(other)
+    await symlink(sdk, link, 'junction')
+    const choice = { path: link, real: await realpath(sdk) }
+    const adb = path.join(choice.real, 'platform-tools', 'adb' + suffix)
+    await writeFile(adb, '', { mode: 0o755 })
+    await writeFile(path.join(other, 'emulator' + suffix), '', { mode: 0o755 })
+    const base = { ANDROID_HOME: other, ANDROID_SDK_ROOT: other, PATH: other }
+    const env = await androidSdkEnvironment(base, choice, process.platform)
+    expect(env).toMatchObject({ ANDROID_HOME: choice.real, ANDROID_SDK_ROOT: choice.real })
+    const previous = { xcrun: null, adb: null, emulator: null }
+    expect(await findTools(env, process.platform, previous)).toEqual({ ...previous, adb })
+    expect(base.ANDROID_HOME).toBe(other)
+
+    await symlink(other, path.join(sdk, 'emulator'), 'junction')
+    expect(await findTools(env, process.platform, previous)).toEqual({ ...previous, adb })
+
+    await unlink(link)
+    await symlink(other, link, 'junction')
+    expect(await androidSdkEnvironment(base, choice, process.platform)).toBe(base)
+  })
 })
 
 describe('hasXcode first-launch and simctl pre-checks (#6566)', () => {
@@ -120,6 +171,31 @@ describe('hasXcode first-launch and simctl pre-checks (#6566)', () => {
 })
 
 describe('listAndroid getprop caching and parallelism (#12360)', () => {
+  it('tracks each adb transport even when a reconnected phone keeps its address', async () => {
+    let transport = '11'
+    const tools = { xcrun: null, adb: '/mock/adb', emulator: null }
+    const opts = {
+      prepareAdb: async () => undefined,
+      propsCache: new Map<string, CachedAndroidProps>(),
+      run: async (_file: string, args: string[]) => {
+        if (args[0] === 'devices') {
+          return [
+            'List of devices attached',
+            '192.0.2.1:5555 device model:Pixel_9 transport_id:' + transport,
+            'serial-1 device model:Pixel_8 transport_id:20',
+          ].join('\n')
+        }
+        return '16\n'
+      },
+    }
+    const [first, wired] = await listAndroid(tools, {}, opts)
+    expect(first).toMatchObject({ connection: 'network', transportId: '11' })
+    expect(wired).toMatchObject({ connection: 'usb', transportId: '20' })
+    transport = '15'
+    const [next] = await listAndroid(tools, {}, opts)
+    expect(next).toMatchObject({ id: first!.id, transportId: '15' })
+  })
+
   it('caches getprop per online serial and invalidates on disconnect or state change', async () => {
     const propsCache = new Map<string, CachedAndroidProps>()
     let devicesOutput = [

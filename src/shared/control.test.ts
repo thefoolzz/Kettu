@@ -5,6 +5,82 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('SurfaceControls call cancellation', () => {
+  it('keeps a step gated when the user takes control again during handback', async () => {
+    const controls = new SurfaceControls({ changed: () => {} })
+    const deadline = Date.now() + 5_000
+    const end = await controls.begin('s1', { deadline })
+    controls.takeOver('s1')
+    const waiting: boolean[] = []
+    const gate = controls.gate('s1', { deadline, waiting: (state) => waiting.push(state) })
+    controls.handBack('s1')
+    controls.takeOver('s1')
+    await Promise.resolve()
+    expect(waiting).toEqual([true, false, true])
+    controls.handBack('s1')
+    await gate
+    expect(waiting).toEqual([true, false, true, false])
+    end()
+  })
+
+  it('handles cancellation from the control change before a gate installs its waiter', async () => {
+    const controller = new AbortController()
+    let cancelOnChange = false
+    const controls = new SurfaceControls({
+      changed: () => {
+        if (cancelOnChange) controller.abort()
+      },
+    })
+    const deadline = Date.now() + 200
+    const end = await controls.begin('s1', { deadline })
+    controls.takeOver('s1')
+    cancelOnChange = true
+    await expect(
+      controls.gate('s1', { deadline, signal: controller.signal }),
+    ).rejects.toMatchObject({ reason: 'stopped' })
+    end()
+  })
+
+  it('rejects a stopped call before taking control or starting another step', async () => {
+    const controls = new SurfaceControls({ changed: () => {} })
+    const deadline = Date.now() + 5_000
+    const wait = { deadline, signal: AbortSignal.abort() }
+    await expect(controls.begin('s1', wait)).rejects.toMatchObject({ reason: 'stopped' })
+    expect(controls.state('s1')).toEqual({ kind: 'idle' })
+    const end = await controls.begin('s1', { deadline })
+    await expect(controls.gate('s1', wait)).rejects.toMatchObject({ reason: 'stopped' })
+    end()
+    expect(controls.state('s1')).toEqual({ kind: 'agent', acting: false })
+  })
+
+  it.each(['begin', 'gate'] as const)('stops only the cancelled %s waiter', async (method) => {
+    vi.useFakeTimers()
+    const controls = new SurfaceControls({ changed: () => {} })
+    const deadline = Date.now() + 5_000
+    const end = await controls.begin('s1', { deadline })
+    controls.takeOver('s1')
+    const controller = new AbortController()
+    const changes: boolean[] = []
+    const pending = controls[method]('s1', {
+      deadline,
+      signal: controller.signal,
+      waiting: (waiting) => changes.push(waiting),
+    })
+    const other = controls.begin('s1', { deadline })
+    controller.abort()
+    expect(changes).toEqual([true, false])
+    await expect(pending).rejects.toMatchObject({ name: 'ControlWait', reason: 'stopped' })
+    expect(controls.state('s1').kind).toBe('you')
+    expect(vi.getTimerCount()).toBe(1)
+    end()
+    controls.handBack('s1')
+    const finish = await other
+    finish()
+    expect(changes).toEqual([true, false])
+    expect(controls.state('s1')).toEqual({ kind: 'agent', acting: false })
+  })
+})
+
 describe('SurfaceControls ask settlement (#6421)', () => {
   it('resolves an in-flight ask waiter without invoking askAnswered', async () => {
     const states: SurfaceControl[] = []

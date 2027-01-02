@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import type { Socket } from 'node:net'
 import { describe, expect, it, vi } from 'vitest'
 import { isProcessInServiceCgroup, resolveLocalAdbPort } from './adb-server'
-import { AndroidDriver, prepareAdbServer, type AndroidDriverDeps } from './android'
+import { AndroidDriver, bootEmulator, prepareAdbServer, type AndroidDriverDeps } from './android'
 import { DriverError, type DriverEvents } from './driver'
 import { SCRCPY_CODEC_H264 } from './scrcpy'
 
@@ -153,6 +153,106 @@ function createFakeProcess(): ChildProcess & { kill: ReturnType<typeof vi.fn> } 
   proc.kill = vi.fn(() => true)
   return proc
 }
+
+describe('emulator boot ownership', () => {
+  async function openWith(
+    run: NonNullable<AndroidDriverDeps['run']>,
+    child = createFakeProcess(),
+  ): Promise<unknown> {
+    child.unref = vi.fn()
+    vi.useFakeTimers()
+    try {
+      const opened = bootEmulator('/mock/emulator', '/mock/adb', 'Test_Phone', {}, 15_000, {
+        prepareAdbServer: async () => undefined,
+        spawn: () => child,
+        run,
+      })
+      const result = opened.catch((error: unknown) => error)
+      await vi.runAllTimersAsync()
+      expect(child.kill).not.toHaveBeenCalled()
+      return result
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+
+  it('accepts a reused port only after a new transport reports the requested AVD', async () => {
+    const probes: string[] = []
+    let polls = 0
+    const result = await openWith(async (_file, args) => {
+      if (args[0] === 'devices' && args[1] === '-l') {
+        polls += 1
+        return [
+          'List of devices attached',
+          'emulator-5554 device transport_id:11',
+          polls === 1
+            ? 'emulator-5558 offline transport_id:12'
+            : 'emulator-5558 device transport_id:14',
+          polls === 1 ? '' : 'emulator-5556 device transport_id:15',
+        ].join('\n')
+      }
+      if (args[2] === 'shell') {
+        probes.push(args[1]!)
+        return '1'
+      }
+      if (args[3] === 'avd')
+        return args[1] === 'emulator-5558' && polls > 2 ? 'Test_Phone\nOK' : 'Other\nOK'
+      throw new Error('Unexpected adb operation')
+    })
+    expect(result).toBe('emulator-5558')
+    expect(probes).not.toContain('emulator-5554')
+    expect(polls).toBe(3)
+  })
+
+  it('requires a complete listing without the old serial when adb has no transport ids', async () => {
+    const probes: number[] = []
+    let polls = 0
+    const result = await openWith(async (_file, args) => {
+      if (args[0] === 'devices') {
+        polls += 1
+        if (polls === 2) throw new Error('adb busy')
+        if (polls === 3) return ''
+        if (polls === 5) return 'List of devices attached\n'
+        return 'List of devices attached\nemulator-5558 device'
+      }
+      if (args[2] === 'shell') {
+        probes.push(polls)
+        return '1'
+      }
+      if (args[3] === 'avd') return 'Test_Phone\nOK'
+      throw new Error('Unexpected adb operation')
+    })
+    expect(result).toBe('emulator-5558')
+    expect(probes).toEqual([6])
+  })
+
+  it.each(['boot', 'timeout cleanup'])(
+    'protects a reconnected AVD if the launch fails during %s',
+    async (phase) => {
+      const child = createFakeProcess()
+      const shutdowns: string[] = []
+      let polls = 0
+      let checked = false
+      const result = await openWith(async (_file, args) => {
+        if (args[0] === 'devices') {
+          polls += 1
+          return `List of devices attached\nemulator-5558 device transport_id:${polls}`
+        }
+        if (args[2] === 'shell') return phase === 'boot' ? '1' : '0'
+        if (args[3] === 'avd') {
+          checked = true
+          child.emit('exit', 1)
+          return 'Test_Phone\nOK'
+        }
+        if (args[3] === 'kill') shutdowns.push(args[1]!)
+        throw new Error('Unexpected adb operation')
+      }, child)
+      expect(result).toBeInstanceOf(Error)
+      expect(checked).toBe(true)
+      expect(shutdowns).toEqual([])
+    },
+  )
+})
 
 function createFakeSocket(): Socket & { destroy: ReturnType<typeof vi.fn> } {
   const socket = new EventEmitter() as Socket & {

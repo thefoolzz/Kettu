@@ -1,10 +1,16 @@
 // Builds the structured bots.sendMain payload from a PromptBox draft snapshot so text,
-// file/image attachments, attached artifacts, and plugin mentions are delivered on the first turn.
+// attachments, artifacts, devices and plugin mentions are delivered on the first turn.
 
 import type { UserContent } from '@shared/thread'
 import { attachmentContent } from '@renderer/features/session/composer/attachments'
-import { mentionResolver, NO_SURFACES, pluginRefs } from '@renderer/features/session/composer/chips'
+import {
+  mentionResolver,
+  NO_SURFACES,
+  pluginRefs,
+  surfaceRefs,
+} from '@renderer/features/session/composer/chips'
 import { expandComposerPrompt } from '@renderer/features/session/composer/expand-prompt'
+import { botDraftDevices } from '@renderer/features/session/composer/mention-surfaces'
 import type { Taken } from '@renderer/features/session/composer/use-prompt-box'
 
 const BOT_SEND_TEXT_LIMIT = 4_096
@@ -12,8 +18,8 @@ const BOT_SEND_TEXT_LIMIT = 4_096
 /**
  * Converts a taken PromptBox draft into the `bots.sendMain` / `bots.sendChat` payload:
  * full text, attachment refs, attached artifact refs, browser annotations, referenced project
- * sessions, and plugin mentions live in `content`, while `text` carries a bounded summary within
- * the host RPC limit.
+ * sessions, devices and plugin mentions live in `content`, while `text` carries a bounded summary
+ * within the host RPC limit.
  */
 export function buildBotFirstPromptContent(
   taken: Pick<Taken, 'prompt' | 'held' | 'artifacts' | 'mentions'> &
@@ -23,6 +29,7 @@ export function buildBotFirstPromptContent(
         'quotes' | 'sessionMentions' | 'modelMentions' | 'hostMentions' | 'browserAnnotations'
       >
     >,
+  hostId: string | null,
 ): { text: string; content: UserContent[] } {
   const formatted = expandComposerPrompt({
     text: taken.prompt,
@@ -35,9 +42,14 @@ export function buildBotFirstPromptContent(
     includeModelMode: false,
   })
   const trimmed = formatted.trim()
+  const surfaces = { ...NO_SURFACES, device: botDraftDevices(hostId) }
   const content: UserContent[] = [
     ...(trimmed ? [{ type: 'text' as const, text: formatted }] : []),
     ...attachmentContent(taken.held),
+    ...surfaceRefs(taken.prompt, mentionResolver([], null, surfaces)).map((ref) => ({
+      type: 'ref' as const,
+      ref,
+    })),
     ...pluginRefs(taken.prompt, mentionResolver([], null, NO_SURFACES, taken.mentions)).map(
       (ref) => ({ type: 'ref' as const, ref: { kind: 'plugin' as const, ...ref } }),
     ),

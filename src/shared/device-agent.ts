@@ -4,11 +4,22 @@
 import type { DeviceButton, DeviceOrientation } from './device-host'
 import type { SessionStatus } from './thread'
 
+export const DEVICE_SCRIPT_TOOLS = [
+  'device_list_scripts',
+  'device_save_script',
+  'device_run_script',
+  'device_delete_script',
+] as const
+
+export type DeviceScriptTool = (typeof DEVICE_SCRIPT_TOOLS)[number]
+
 export const DEVICE_TOOL_NAMES = [
   'device_list',
   'device_open',
   'device_close',
   'device_snapshot',
+  'device_sequence',
+  ...DEVICE_SCRIPT_TOOLS,
   'device_tap',
   'device_fill',
   'device_type',
@@ -29,19 +40,47 @@ export const DEVICE_TOOL_NAMES = [
 
 export type DeviceToolName = (typeof DEVICE_TOOL_NAMES)[number]
 
-export type DeviceAction =
-  | { type: 'snapshot' }
-  | { type: 'tap'; ref: string; long?: boolean }
-  | { type: 'tap'; x: number; y: number; long?: boolean }
-  | { type: 'fill'; ref: string; text: string }
+export type DeviceElement = { ref: string } | { label: string } | { id: string }
+export type DeviceExpectation = Exclude<DeviceElement, { ref: string }> & {
+  checked?: boolean
+  /** A label visible before the action that must now be absent. */
+  goneLabel?: string
+}
+
+/** Inputs that can be planned ahead. Only the first step may refer to a previous snapshot. */
+export type DeviceStep =
+  | { type: 'launch'; app: string }
+  | ({ type: 'tap'; long?: boolean } & DeviceElement)
+  | ({ type: 'fill'; text: string } & DeviceElement)
   | { type: 'type'; text: string }
   | { type: 'scroll'; direction: 'up' | 'down' | 'left' | 'right' }
-  | { type: 'swipe'; from: { x: number; y: number }; to: { x: number; y: number } }
   | { type: 'button'; button: Exclude<DeviceButton, 'rotate'> }
+
+export interface DeviceSequence {
+  type: 'sequence'
+  /** Assigned by the agent host, independent of the transport's per-process call ids. */
+  sequenceId: string
+  deadline: number
+  steps: (DeviceStep & { expect?: DeviceExpectation })[]
+}
+
+export interface DeviceSequenceProgress {
+  completedSteps: number
+  totalSteps: number
+  /** One-based index, or the screen read after all inputs succeeded. */
+  failedStep?: number | 'snapshot'
+  /** An acknowledged input, or a request interrupted before dispatch could be confirmed. */
+  inputSent?: true | 'unknown'
+}
+
+export type DeviceAction =
+  | DeviceStep
+  | { type: 'snapshot' }
+  | { type: 'tap'; x: number; y: number; long?: boolean }
+  | { type: 'swipe'; from: { x: number; y: number }; to: { x: number; y: number } }
   | { type: 'rotate'; orientation: DeviceOrientation }
   | { type: 'screenshot' }
   | { type: 'install'; path: string }
-  | { type: 'launch'; app: string }
   | { type: 'terminate'; app: string }
   | { type: 'open_url'; url: string }
   | { type: 'logs'; lines: number }
@@ -89,24 +128,30 @@ export type DeviceCall =
       sessionId: string
       agentName: string
       deviceId: string
+      /** The attachment an agent saw when asking to use a running virtual phone. */
+      leaseId?: string
       /** Optional atomic lease reclamation when the expected holder is ended or idle/unwatched. */
       reclaimFrom?: DeviceLeaseReclaim
     }
-  | { kind: 'close'; sessionId: string; deviceId: string; shutdown: boolean }
+  | { kind: 'close'; sessionId: string; deviceId: string; shutdown: boolean; leaseId?: string }
   | { kind: 'reclaim_ended'; sessionIds: string[] }
+  | { kind: 'cancel_sequence'; sessionId: string; deviceId: string; sequenceId: string }
   | {
       kind: 'action'
       sessionId: string
       agentName: string
       deviceId: string
-      action: DeviceAction
+      /** An AVD or desktop grant applies only to the attachment the user approved. */
+      leaseId?: string
+      action: DeviceAction | DeviceSequence
       /** The agent's own folder, where relative app paths are resolved. */
       projectPath: string | null
     }
 
-export type DeviceCallAnswer =
+export type DeviceCallAnswer = (
   | { result: DeviceActionResult & { value?: unknown } }
-  | { error: { code: DeviceCallErrorCode; message: string; data?: unknown } }
+  | { error: { code: DeviceCallErrorCode; message: string; data?: unknown; screen?: string } }
+) & { progress?: DeviceSequenceProgress }
 
 export type DeviceCallErrorCode =
   | 'invalid_params'
@@ -123,6 +168,8 @@ export type DeviceAccessAnswer = DeviceAccessDecision | 'timeout'
 
 /** Seconds an agent's device call may run before it fails, long enough for an app's first build. */
 export const DEVICE_CALL_TIMEOUT_MS = 240_000
+/** Leaves room to stop the active command before a 30-second MCP transport timeout. */
+export const DEVICE_SEQUENCE_TIMEOUT_MS = 25_000
 /** How long the user has to answer a device access request. */
 export const DEVICE_ACCESS_WAIT_MS = 120_000
 /** Longest-side pixel cap for `device_screenshot` tool payloads. */

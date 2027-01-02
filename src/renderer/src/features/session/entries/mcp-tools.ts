@@ -18,7 +18,7 @@ type KettuTool = keyof (typeof session)['kettuTool']
 type Target =
   | string
   | { path: string }
-  | { list: string; separator: string }
+  | { list: string; separator: string; field?: string }
   | { session: string }
   | { terminal: string }
 
@@ -88,6 +88,11 @@ const TARGETS = {
   device_open: [],
   device_close: [],
   device_snapshot: [],
+  device_sequence: [],
+  device_list_scripts: [],
+  device_save_script: ['name'],
+  device_run_script: ['deviceId', { list: 'targets', field: 'deviceId', separator: ', ' }],
+  device_delete_script: [],
   device_tap: [],
   device_fill: [],
   device_type: [],
@@ -241,7 +246,13 @@ function targetOf(
   if ('list' in target) {
     const list = args[target.list]
     if (!Array.isArray(list)) return null
-    const parts = list.map(words).filter((part) => part !== null)
+    const { field } = target
+    const parts = list
+      .map((item: unknown) => {
+        if (!field) return words(item)
+        return item && typeof item === 'object' ? words((item as Args)[field]) : null
+      })
+      .filter((part) => part !== null)
     return parts.length > 0 ? parts.join(target.separator) : null
   }
   const id = words(args['session' in target ? target.session : target.terminal])

@@ -19,14 +19,14 @@ import {
   type SingleTab,
 } from './view'
 
-/** The kinds a session has several tabs of: terminals, browser pages and devices. */
-export type SurfaceKind = 'terminal' | 'browser' | 'devices'
+/** The kinds a session has several live tabs of. */
+export type SurfaceKind = 'terminal' | 'browser'
 
-/** A tab's kind: one of the three, a doc/side tab, a kind a session has one of, or the blank tab. */
+/** A live tab, a doc/side tab, a kind a session has one of, or the blank tab. */
 export type TabKind = SurfaceKind | DocKind | SingleTab | 'surfaces'
 
 export function isSurfaceKind(pane: SidePane | null | undefined): pane is SurfaceKind {
-  return pane === 'terminal' || pane === 'browser' || pane === 'devices'
+  return pane === 'terminal' || pane === 'browser'
 }
 
 /** A tab's place in the row: its kind and its id within that kind, empty for a kind of one. */

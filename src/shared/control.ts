@@ -96,6 +96,8 @@ export class ControlWait extends Error {
 export interface ControlWaitOptions {
   /** In ms since the epoch; the call returns `held` or `asking` then. */
   deadline: number
+  /** Cancels just this call's begin or gate while another caller may still be waiting. */
+  signal?: AbortSignal
   waiting?: (waiting: boolean) => void
 }
 
@@ -164,6 +166,7 @@ export class SurfaceControls {
    * waits; it settles with the function that ends the call once it may act.
    */
   async begin(key: string, options: ControlWaitOptions): Promise<() => void> {
+    if (options.signal?.aborted) throw new ControlWait('stopped')
     let surface = this.surfaces.get(key)
     if (!surface) {
       surface = {
@@ -178,9 +181,10 @@ export class SurfaceControls {
       // Any other call means the agent moved on from the step it asked for.
       surface.answered = null
     }
-    if (surface.state.kind !== 'agent') await this.wait(key, surface, options)
+    while (surface.state.kind !== 'agent') await this.wait(key, surface, options)
     const current = this.surfaces.get(key)
-    if (!current) throw new ControlWait('gone')
+    if (current !== surface) throw new ControlWait('gone')
+    if (options.signal?.aborted) throw new ControlWait('stopped')
     current.acting += 1
     if (current.acting === 1) this.emit(key)
     let ended = false
@@ -197,13 +201,15 @@ export class SurfaceControls {
   /** A call in flight goes on with its next step; it waits while the user holds the surface. */
   async gate(key: string, options: ControlWaitOptions): Promise<void> {
     const surface = this.surfaces.get(key)
-    if (!surface) throw new ControlWait('stopped')
+    if (!surface || options.signal?.aborted) throw new ControlWait('stopped')
     if (surface.state.kind === 'agent') return
     // Its own step waits like a new call; the surface reads as not acting meanwhile.
     surface.acting -= 1
     if (surface.acting === 0) this.emit(key)
     try {
-      await this.wait(key, surface, options)
+      while (!this.holdsInput(key)) await this.wait(key, surface, options)
+      if (options.signal?.aborted || this.surfaces.get(key) !== surface)
+        throw new ControlWait('stopped')
     } finally {
       const live = this.surfaces.get(key)
       if (live === surface) {
@@ -342,29 +348,36 @@ export class SurfaceControls {
 
   /** Waits until the surface is the agent's, the deadline passes or the turn ends. */
   private wait(key: string, surface: Surface, options: ControlWaitOptions): Promise<void> {
+    if (this.surfaces.get(key) !== surface) return Promise.reject(new ControlWait('gone'))
+    if (options.signal?.aborted) return Promise.reject(new ControlWait('stopped'))
     const reason = surface.state.kind === 'asks' ? 'asking' : 'held'
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(
         () => {
-          surface.waiters.delete(waiter)
           const live = this.surfaces.get(key)
           waiter.reject(new ControlWait(live?.state.kind === 'asks' ? 'asking' : reason))
         },
         Math.max(0, options.deadline - this.now()),
       )
+      const cancel = () => waiter.reject(new ControlWait('stopped'))
+      const cleanup = () => {
+        clearTimeout(timer)
+        surface.waiters.delete(waiter)
+        options.signal?.removeEventListener('abort', cancel)
+        options.waiting?.(false)
+      }
       const waiter: Waiter = {
         resolve: () => {
-          clearTimeout(timer)
-          options.waiting?.(false)
+          cleanup()
           resolve()
         },
         reject: (error) => {
-          clearTimeout(timer)
-          options.waiting?.(false)
+          cleanup()
           reject(error)
         },
       }
       surface.waiters.add(waiter)
+      options.signal?.addEventListener('abort', cancel, { once: true })
       options.waiting?.(true)
     })
   }

@@ -2,11 +2,20 @@
 // `adb` and `emulator` anywhere.
 
 import { execFile } from 'node:child_process'
-import { access, readlink } from 'node:fs/promises'
+import { access, readlink, realpath } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { findCommand, getEnv, isExecutableFile, type Env } from '../agent-host/find-command'
+import {
+  deleteEnv,
+  findCommand,
+  getEnv,
+  isExecutableFile,
+  type Env,
+} from '../agent-host/find-command'
+import { canonicalizePath, isInside } from '../agent-host/paths'
+import { chosenFolder } from '../agent-host/plugin-runtime/chosen-place'
 import type { DeviceKind, DevicePlatform, DeviceProblem, DeviceState } from '@shared/device-host'
+import type { AndroidSdkChoice } from '@shared/host-control'
 import type { Platform } from '@shared/platform'
 import { prepareAdbServer } from './adb-server'
 
@@ -29,6 +38,10 @@ export interface FoundDevice {
   problems: DeviceProblem[]
   /** The UDID or adb serial the tools take; an AVD's name while it is not running. */
   target: string
+  /** A new adb connection can reuse an address or serial between polls. */
+  transportId?: string
+  /** The exact AVD name of a running emulator, before formatting it for display. */
+  avdName?: string
 }
 
 const LIST_TIMEOUT_MS = 15_000
@@ -52,6 +65,30 @@ export function run(
   })
 }
 
+// Keep an explicit choice separate from shell defaults without adding a variable to child processes.
+const selectedSdk = Symbol('selected Android SDK')
+type DeviceEnv = Env & { [selectedSdk]?: string }
+
+export async function androidSdkEnvironment(
+  base: Env,
+  choice: AndroidSdkChoice,
+  platform: Platform,
+): Promise<Env> {
+  const folder = await chosenFolder(
+    'androidSdk',
+    { ...choice, type: 'folder' },
+    os.homedir(),
+    platform,
+  ).catch(() => null)
+  if (!folder) return base
+  const env: DeviceEnv = { ...base, [selectedSdk]: folder.root }
+  for (const key of ['ANDROID_HOME', 'ANDROID_SDK_ROOT']) {
+    deleteEnv(env, key, platform)
+    env[key] = folder.root
+  }
+  return env
+}
+
 /** The SDK folders Android Studio, the command-line tools and Homebrew install to. */
 function sdkCandidates(env: Env, platform: Platform): string[] {
   const home = os.homedir()
@@ -73,26 +110,37 @@ function sdkCandidates(env: Env, platform: Platform): string[] {
   return [...fromEnv, path.join(home, 'Android/Sdk'), path.join(home, 'Android/sdk')]
 }
 
-async function inSdk(env: Env, platform: Platform, relative: string): Promise<string | null> {
-  const exe = platform === 'win32' ? `${relative}.exe` : relative
-  for (const root of sdkCandidates(env, platform)) {
-    const file = path.join(root, exe)
-    if (await isExecutableFile(file, platform)) return file
-  }
-  return null
-}
-
-export async function findTools(env: Env, platform: Platform): Promise<Tools> {
-  const xcrun = platform === 'darwin' ? await hasXcode(env) : null
+export async function findTools(
+  env: Env,
+  platform: Platform,
+  previous?: Tools | null,
+): Promise<Tools> {
+  // Android tools can be installed from the devices pane. Keep the costlier Xcode probe cached.
+  const xcrun = previous ? previous.xcrun : platform === 'darwin' ? await hasXcode(env) : null
   return { xcrun, ...(await findAndroid(env, platform)) }
 }
 
-async function findAndroid(env: Env, platform: Platform): Promise<Pick<Tools, 'adb' | 'emulator'>> {
+async function findAndroid(
+  env: DeviceEnv,
+  platform: Platform,
+): Promise<Pick<Tools, 'adb' | 'emulator'>> {
   const isExecutable = (file: string): Promise<boolean> => isExecutableFile(file, platform)
-  const onPath = (command: string): Promise<string | null> =>
-    findCommand(command, { platform, env, isExecutable })
-  const adb = (await inSdk(env, platform, 'platform-tools/adb')) ?? (await onPath('adb'))
-  const emulator = (await inSdk(env, platform, 'emulator/emulator')) ?? (await onPath('emulator'))
+  const chosen = env[selectedSdk]
+  const roots = chosen ? [chosen] : sdkCandidates(env, platform)
+  const find = async (folder: string, command: string): Promise<string | null> => {
+    const exe = platform === 'win32' ? command + '.exe' : command
+    for (const root of roots) {
+      const file = path.join(root, folder, exe)
+      if (chosen) {
+        const target = await canonicalizePath(file, platform, realpath).catch(() => null)
+        if (!target || !isInside(target, chosen, platform)) return null
+      }
+      if (await isExecutable(file)) return file
+    }
+    return chosen ? null : findCommand(command, { platform, env, isExecutable })
+  }
+  const adb = await find('platform-tools', 'adb')
+  const emulator = await find('emulator', 'emulator')
   return { adb, emulator }
 }
 
@@ -256,22 +304,29 @@ export async function listPhysicalIos(xcrun: string, env: Env): Promise<FoundDev
   )
 }
 
+interface AdbDevice {
+  serial: string
+  state: string
+  model: string | null
+  transportId?: string
+}
+
 /** `adb devices -l`: a serial, its state and `key:value` details per line. */
-export function parseAdbDevices(
-  text: string,
-): { serial: string; state: string; model: string | null }[] {
-  const rows: { serial: string; state: string; model: string | null }[] = []
+export function parseAdbDevices(text: string): AdbDevice[] {
+  const rows: AdbDevice[] = []
   for (const line of text.split(/\r?\n/)) {
     const match = /^(\S+)\s+(device|unauthorized|offline|authorizing|connecting)\b(.*)$/.exec(line)
     if (!match) continue
     const model = /\bmodel:(\S+)/.exec(match[3]!)?.[1]?.replace(/_/g, ' ') ?? null
-    rows.push({ serial: match[1]!, state: match[2]!, model })
+    const transportId = /\btransport_id:(\d+)/.exec(match[3]!)?.[1]
+    rows.push({ serial: match[1]!, state: match[2]!, model, transportId })
   }
   return rows
 }
 
 export interface CachedAndroidProps {
   model: string | null
+  transportId?: string
   osVersion: string | null
   avd: string | null
 }
@@ -280,6 +335,8 @@ export interface ListAndroidOptions {
   run?: (file: string, args: string[], env: Env, timeout?: number) => Promise<string>
   prepareAdb?: (adb: string, env: Env) => Promise<void>
   propsCache?: Map<string, CachedAndroidProps>
+  /** The installed profiles, including running ones. Only reported after both listings succeed. */
+  avdsListed?(names: ReadonlySet<string>): void
 }
 
 const defaultAndroidPropsCache = new Map<string, CachedAndroidProps>()
@@ -303,7 +360,8 @@ export async function listAndroid(
   if (tools.adb) {
     const adb = tools.adb
     await prepareAdb(adb, env)
-    const rows = parseAdbDevices(await runCommand(adb, ['devices', '-l'], env).catch(() => ''))
+    // A failed adb probe must keep the previous listing and its live streams.
+    const rows = parseAdbDevices(await runCommand(adb, ['devices', '-l'], env))
 
     // Drop cached props for disconnected devices or devices whose state left `device`.
     const onlineSerials = new Set<string>()
@@ -317,7 +375,8 @@ export async function listAndroid(
     const toProbe = rows.filter((row) => {
       if (row.state !== 'device') return false
       const cached = propsCache.get(row.serial)
-      return !cached || cached.model !== row.model
+      // A different emulator or wireless phone can reuse the same port and model between polls.
+      return !cached || cached.model !== row.model || cached.transportId !== row.transportId
     })
 
     const probed = new Map<string, { osVersion: string | null; avd: string | null }>()
@@ -334,18 +393,23 @@ export async function listAndroid(
               '-s',
               row.serial,
               'shell',
-              'getprop ro.build.version.release; getprop ro.boot.qemu.avd_name',
+              'getprop ro.build.version.release; getprop ro.boot.qemu.avd_name; getprop sys.boot_completed',
             ],
             env,
             5_000,
           ).catch(() => '')
-          const [release, rawAvd] = props.split(/\r?\n/).map((value) => value.trim())
+          const [release, rawAvd, booted] = props.split(/\r?\n/).map((value) => value.trim())
           const osVersion = release || null
           const avd = emulator && rawAvd ? rawAvd : null
           probed.set(row.serial, { osVersion, avd })
-          // Only cache when at least one property resolved so booting/wedged devices retry next poll.
-          if (osVersion !== null || avd !== null) {
-            propsCache.set(row.serial, { model: row.model, osVersion, avd })
+          // The AVD name may only become available after the first boot-time reading.
+          if (avd !== null || (osVersion !== null && (!emulator || booted === '1'))) {
+            propsCache.set(row.serial, {
+              model: row.model,
+              transportId: row.transportId,
+              osVersion,
+              avd,
+            })
           }
         }
       },
@@ -354,15 +418,12 @@ export async function listAndroid(
 
     for (const row of rows) {
       const emulator = row.serial.startsWith('emulator-')
+      const wireless = !emulator && row.serial.includes(':')
       let name = row.model ?? row.serial
-      let osVersion: string | null = null
-      if (row.state === 'device') {
-        const entry = probed.get(row.serial) ?? propsCache.get(row.serial)
-        osVersion = entry?.osVersion ?? null
-        if (emulator && entry?.avd) {
-          runningAvds.add(entry.avd)
-          name = entry.avd.replace(/_/g, ' ')
-        }
+      const entry = probed.get(row.serial) ?? propsCache.get(row.serial)
+      if (entry?.avd) {
+        runningAvds.add(entry.avd)
+        name = entry.avd.replace(/_/g, ' ')
       }
       const problems: DeviceProblem[] = []
       if (row.state === 'unauthorized') problems.push('usb-debugging-unauthorized')
@@ -372,22 +433,27 @@ export async function listAndroid(
         platform: 'android',
         kind: emulator ? 'emulator' : 'physical',
         name,
-        osVersion,
+        osVersion: entry?.osVersion ?? null,
         model: row.model,
         state: row.state === 'device' ? (emulator ? 'booted' : 'connected') : 'unavailable',
-        connection: emulator ? null : row.serial.includes(':') ? 'network' : 'usb',
+        connection: emulator ? null : wireless ? 'network' : 'usb',
         problems,
         target: row.serial,
+        ...(row.transportId ? { transportId: row.transportId } : {}),
+        ...(entry?.avd ? { avdName: entry.avd } : {}),
       })
     }
   } else {
     propsCache.clear()
   }
   if (tools.emulator) {
-    const avds = (await runCommand(tools.emulator, ['-list-avds'], env).catch(() => ''))
+    const output = await runCommand(tools.emulator, ['-list-avds'], env).catch(() => null)
+    if (output === null) return found
+    const avds = output
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter((line) => /^[\w.-]+$/.test(line))
+    if (tools.adb) options.avdsListed?.(new Set(avds))
     for (const avd of avds) {
       if (runningAvds.has(avd)) continue
       found.push({

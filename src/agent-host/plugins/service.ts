@@ -89,6 +89,7 @@ import {
   PluginChoices,
   recheckApproval,
 } from './controls'
+import { deviceManagerState, type DeviceManagerState } from './device-manager'
 import { refusal } from './manifest'
 import {
   applyLocalManifestRefresh,
@@ -526,6 +527,11 @@ export class PluginsService {
   slots(id: string): PluginSlotDecl[] {
     const record = this.data?.plugins[id]
     return record?.enabled && record.contents.script ? [...(record.contents.slots ?? [])] : []
+  }
+
+  /** A device manager can install tools after the startup probe. */
+  deviceManager(): DeviceManagerState {
+    return deviceManagerState(this.data?.plugins ?? {}, this.deps.settingTargets)
   }
 
   /**

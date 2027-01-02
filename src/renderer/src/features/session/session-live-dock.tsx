@@ -843,7 +843,12 @@ export const SessionLiveDock = memo(function SessionLiveDock({
   const rawDevices = useDevicesStore(
     useShallow((s) =>
       showSurfaces && sidePanelAvailable
-        ? s.devices.filter((device) => device.sessionId === sessionId && device.operator !== null)
+        ? s.devices.filter(
+            (device) =>
+              device.kind === 'physical' &&
+              device.sessionId === sessionId &&
+              device.operator !== null,
+          )
         : [],
     ),
   )

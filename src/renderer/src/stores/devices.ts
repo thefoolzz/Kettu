@@ -1,6 +1,12 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
-import type { DeviceEnvironment, DeviceInfo, DeviceOperator } from '@shared/device-host'
+import type {
+  DeviceEnvironment,
+  DeviceEvent,
+  DeviceInfo,
+  DeviceOperator,
+} from '@shared/device-host'
+import { DESKTOP_DEVICES } from '@shared/device-host'
 import { isExternalStarter } from '@shared/external-mcp'
 import {
   beginSessionDeviceMove,
@@ -11,13 +17,26 @@ import {
   type DeviceStreamSnapshot,
 } from '@shared/device-pane-state'
 import { toast } from '@renderer/components/ui/toast'
+import { isNarrowWindow } from '@renderer/features/shell/narrow'
 import { errorMessage } from '@renderer/lib/host'
 import { i18n } from '@renderer/lib/i18n'
 import { isWeb } from '@renderer/lib/platform'
+import { isSummaryBotWorkReadOnly } from '@renderer/stores/bots'
 import { pluginNameOf } from '@renderer/stores/plugin-names'
-import { useSessionsStore } from '@renderer/stores/sessions'
+import { useProjectsStore } from '@renderer/stores/projects'
+import { hostOfSession, useSessionsStore } from '@renderer/stores/sessions'
 import { isSurfaceKind } from '@renderer/stores/surface-tabs'
-import { showPanelSidePane, useViewStore } from '@renderer/stores/view'
+import {
+  addSideTab,
+  closeSidePanel,
+  isNewSessionPanel,
+  newSessionPanelHost,
+  sessionsShown,
+  shownPanel,
+  showPanelSidePane,
+  toggleSidePane,
+  useViewStore,
+} from '@renderer/stores/view'
 
 interface DevicesStore {
   environment: DeviceEnvironment | null
@@ -89,42 +108,45 @@ function refusal(error: unknown): string {
 
 // Number of mounted views needing live device list updates in this window.
 let pollConsumers = 0
-let hostPollingActive = false
+let desktopConsumers = 0
+let hostPolling: 'list' | 'desktop' | null = null
 
 function isWebPageVisible(): boolean {
   return !isWeb || typeof document === 'undefined' || document.visibilityState === 'visible'
 }
 
 function syncHostPolling(active: boolean, force = false): void {
-  if (!force && active === hostPollingActive) return
-  hostPollingActive = active
+  const mode = !active ? null : desktopConsumers > 0 ? 'desktop' : 'list'
+  if (!force && mode === hostPolling) return
+  hostPolling = mode
   const method = active ? 'devices.watchList' : 'devices.unwatchList'
   // Ignore unknown_method from older remote hosts that predate devices.watchList.
-  void window.kettu.devices.request(method, {}).catch(() => undefined)
+  void window.kettu.devices
+    .request(method, mode === 'desktop' ? { sessionId: DESKTOP_DEVICES } : {})
+    .catch(() => undefined)
 }
 
 /** Retains on-demand device list polling while a device list view is visible. */
-export function retainDevicePolling(): () => void {
+export function retainDevicePolling(desktop = false): () => void {
   let released = false
   pollConsumers += 1
+  if (desktop && !isWeb) desktopConsumers += 1
   if (isWebPageVisible()) {
-    if (pollConsumers === 1) syncHostPolling(true)
+    syncHostPolling(true)
     void loadDevices()
   }
   return () => {
     if (released) return
     released = true
-    pollConsumers = Math.max(0, pollConsumers - 1)
-    if (pollConsumers === 0) syncHostPolling(false)
+    pollConsumers -= 1
+    if (desktop && !isWeb) desktopConsumers -= 1
+    syncHostPolling(pollConsumers > 0 && isWebPageVisible())
   }
 }
 
 /** Declares that the mounted component needs periodic device list updates while active. */
-export function useDevicePolling(active = true): void {
-  useEffect(() => {
-    if (!active) return
-    return retainDevicePolling()
-  }, [active])
+export function useDevicePolling(desktop: boolean): void {
+  useEffect(() => retainDevicePolling(desktop), [desktop])
 }
 
 /** Lists the devices and what this computer can run, once the pane or the toggle needs them. */
@@ -140,9 +162,19 @@ export async function loadDevices(): Promise<void> {
   }
 }
 
-/** The devices a session holds, in the order the host lists them. */
-export function devicesOf(devices: DeviceInfo[], sessionId: string | null): DeviceInfo[] {
-  return sessionId ? devices.filter((device) => device.sessionId === sessionId) : []
+export function inDevicePane(device: DeviceInfo, panel: string): boolean {
+  return device.sessionId === panel || (!isWeb && !!device.desktop)
+}
+
+/** Shared virtual phones and the session's own devices in inventory order. */
+export function devicesOf(devices: DeviceInfo[], panel: string): DeviceInfo[] {
+  return devices.filter((device) => inDevicePane(device, panel))
+}
+
+function openOwner(panel: string, id: string): string {
+  if (isWeb) return panel
+  const device = useDevicesStore.getState().devices.find((item) => item.id === id)
+  return id.startsWith('avd:') || (device && device.kind !== 'physical') ? DESKTOP_DEVICES : panel
 }
 
 export async function openDevice(sessionId: string, deviceId: string): Promise<void> {
@@ -165,7 +197,10 @@ export async function openDevice(sessionId: string, deviceId: string): Promise<v
     }
   })
   try {
-    const info = await window.kettu.devices.request('devices.open', { deviceId, sessionId })
+    const info = await window.kettu.devices.request('devices.open', {
+      deviceId,
+      sessionId: openOwner(sessionId, deviceId),
+    })
     useDevicesStore.setState((s) =>
       completeSessionDeviceOpen(s, sessionId, deviceId, info, startVersion),
     )
@@ -199,7 +234,10 @@ export async function moveDevice(sessionId: string, deviceId: string): Promise<v
     return started.patch
   })
   try {
-    const info = await window.kettu.devices.request('devices.move', { deviceId, sessionId })
+    const info = await window.kettu.devices.request('devices.move', {
+      deviceId,
+      sessionId: openOwner(sessionId, deviceId),
+    })
     useDevicesStore.setState((s) =>
       completeSessionDeviceOpen(s, sessionId, deviceId, info, startVersion),
     )
@@ -250,26 +288,89 @@ export function seenDevices(sessionId: string): void {
   })
 }
 
+type DeviceListener = (event: DeviceEvent) => void
+const deviceListeners = new Map<string | null, Set<DeviceListener>>()
+let stopDeviceEvents: (() => void) | null = null
+
+// Cross the desktop bridge or decode a web frame once, regardless of how many screens are open.
+function dispatchDeviceEvent(event: DeviceEvent): void {
+  const id = 'deviceId' in event && event.type !== 'device.opened' ? event.deviceId : null
+  const listeners = deviceListeners.get(id)
+  if (!listeners) return
+  for (const listener of listeners) {
+    try {
+      listener(event)
+    } catch (error) {
+      console.error('A device event listener failed', error)
+    }
+  }
+}
+
+/** Listen for one screen's events, or pass null for list changes, opens and host restarts. */
+export function onDeviceEvent(deviceId: string | null, listener: DeviceListener): () => void {
+  stopDeviceEvents ??= window.kettu.devices.onEvent(dispatchDeviceEvent)
+  const listeners = deviceListeners.get(deviceId) ?? new Set<DeviceListener>()
+  listeners.add(listener)
+  deviceListeners.set(deviceId, listeners)
+  return () => {
+    if (!listeners.delete(listener) || listeners.size > 0) return
+    deviceListeners.delete(deviceId)
+    if (deviceListeners.size === 0) {
+      stopDeviceEvents?.()
+      stopDeviceEvents = null
+    }
+  }
+}
+
 /**
  * Follows the device list the host sends. A device an agent opens shows in its session's panel
  * when that panel shows nothing else; one showing another pane keeps it, and the toggle gets a dot.
  */
 export function initDevices(): void {
-  window.kettu.devices.onEvent((event) => {
-    if (event.type === 'devices.changed') {
-      useDevicesStore.setState({ devices: event.devices, loaded: true })
-    }
-  })
+  // Carry a visible grid between local conversations when the next side panel is free.
+  // A closed panel stays closed and the device host keeps the phones running either way.
+  if (!isWeb) {
+    useViewStore.subscribe((view, previous) => {
+      if (
+        view.layout === previous.layout ||
+        !sessionsShown(previous.main) ||
+        !sessionsShown(view.main)
+      )
+        return
+      const { devices, selected } = useDevicesStore.getState()
+      if (!devices.some((device) => device.kind !== 'physical') || isNarrowWindow()) return
+      const projects = useProjectsStore.getState().projects
+      const from = shownPanel(previous, projects)
+      if (!from || previous.sidePane[from] !== 'devices') return
+      const to = shownPanel(view, projects)
+      if (!to || to === from || (view.sidePane[to] && view.sidePane[to] !== 'devices')) return
+      if (isNewSessionPanel(to)) {
+        if (newSessionPanelHost(to) !== null) return
+      } else {
+        const session = useSessionsStore.getState().byId[to]
+        if (!session || hostOfSession(session) !== null || isSummaryBotWorkReadOnly(session)) return
+      }
+      const active = selected[from]
+      if (active && devices.some((device) => device.id === active && device.desktop)) {
+        selectDevice(to, active)
+      }
+      if (view.sidePane[from] === 'devices') closeSidePanel(from)
+      if (!view.sidePane[to]) toggleSidePane(to, 'devices', true)
+    })
+  }
   // From main, so a window that never opened the pane still hears it; a web page hears it from
   // the device host itself.
   const opened = ({ sessionId, deviceId }: { sessionId: string; deviceId: string }): void => {
     if (!useSessionsStore.getState().byId[sessionId]) return
-    useDevicesStore.setState((s) => selectSessionDevice(s, sessionId, deviceId))
+    selectDevice(sessionId, deviceId)
+    addSideTab(sessionId, 'devices')
     void loadDevices()
-    const shown = useViewStore.getState().sidePane[sessionId]
-    if (shown === undefined || shown === 'surfaces') {
+    const view = useViewStore.getState()
+    const shown = view.sidePane[sessionId]
+    const folded = !isWeb && view.sideLast[sessionId] === 'devices'
+    if ((shown === undefined && !folded) || shown === 'surfaces') {
       showPanelSidePane(sessionId, 'devices')
-    } else if (!isSurfaceKind(shown)) {
+    } else if (shown !== 'devices' && !isSurfaceKind(shown)) {
       // A terminal or a page showing has the device's tab beside its own in the row.
       useDevicesStore.setState((s) => ({ unseen: { ...s.unseen, [sessionId]: true } }))
     }
@@ -281,15 +382,22 @@ export function initDevices(): void {
         syncHostPolling(true, true)
         void loadDevices()
       } else {
-        hostPollingActive = false
+        hostPolling = null
       }
       return
     }
-    if (useDevicesStore.getState().devices.some((device) => device.sessionId !== null)) {
+    if (
+      useDevicesStore
+        .getState()
+        .devices.some((device) => device.desktop || device.sessionId !== null)
+    ) {
       void loadDevices()
     }
   }
-  window.kettu.devices.onEvent((event) => {
+  onDeviceEvent(null, (event) => {
+    if (event.type === 'devices.changed') {
+      useDevicesStore.setState({ devices: event.devices, loaded: true })
+    }
     if (event.type === 'device.opened' && isWeb) opened(event)
     if (event.type === 'devices.restarted') refreshAfterReconnect()
   })
@@ -317,6 +425,7 @@ export function initDevices(): void {
 export function deviceInUse(
   devices: DeviceInfo[],
   sessionId: string,
+  kind?: DeviceInfo['kind'],
 ): (DeviceInfo & { operator: DeviceOperator }) | null {
   let found: (DeviceInfo & { operator: DeviceOperator }) | null = null
   const rank = (operator: DeviceOperator): number =>
@@ -327,7 +436,7 @@ export function deviceInUse(
         : 0
   for (const device of devices) {
     const operator = device.operator
-    if (!operator || device.sessionId !== sessionId) continue
+    if (!operator || device.sessionId !== sessionId || (kind && device.kind !== kind)) continue
     if (!found || rank(operator) > rank(found.operator)) found = { ...device, operator }
   }
   return found

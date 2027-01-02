@@ -21,15 +21,15 @@ export interface PermissionContext {
   isMainFrame: boolean
   /** The devices a `media` request asks for: none when it captures a window or a screen. */
   mediaTypes?: readonly string[]
+  /** Consult the one-use dictation grant only after validating the frame and requested device. */
+  microphone?: () => boolean
 }
 
 /**
- * Whether a web permission is granted: only the clipboard ones and the installed fonts, and only
- * to the app's own page, in its main frame. Everything else, such as notifications, media and
- * geolocation, is denied. While an agent uses the computer (`capturing`), that page may also
- * capture what is on screen, never a camera or a microphone, for the pane that shows the agent's
- * window; which window it gets is the display media handler's choice. The page of a window that
- * shows another computer's screen (`isScreenUrl`) may only fill the display and take its keys.
+ * Only the app's main frame gets the permissions it needs. Dictating a message takes one
+ * microphone request from the focused composer. Computer use separately allows a capture of the
+ * window chosen by the display media handler. Neither permission allows a camera. A window
+ * showing another computer's screen may only fill the display and take its keys.
  */
 export function isPermissionAllowed(
   permission: string,
@@ -43,7 +43,13 @@ export function isPermissionAllowed(
   if (!isOwnUrl(context.url)) return false
   if (ALLOWED_PERMISSIONS.has(permission)) return true
   if (permission === 'display-capture') return capturing
-  return permission === 'media' && capturing && context.mediaTypes?.length === 0
+  if (permission !== 'media') return false
+  if (context.mediaTypes?.length === 0) return capturing
+  return (
+    context.mediaTypes?.length === 1 &&
+    context.mediaTypes[0] === 'audio' &&
+    context.microphone?.() === true
+  )
 }
 
 /**
@@ -58,6 +64,7 @@ export function restrictPermissions(
   isFramed: (webContents: WebContents) => boolean,
   capturing: () => boolean = () => false,
   isScreenUrl: (url: string | undefined) => boolean = () => false,
+  microphone: (page: WebContents, consume: boolean) => boolean = () => false,
 ): void {
   session.setPermissionRequestHandler((webContents, permission, callback, details) => {
     const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined
@@ -65,7 +72,12 @@ export function restrictPermissions(
       !isFramed(webContents) &&
         isPermissionAllowed(
           permission,
-          { url: details.requestingUrl, isMainFrame: details.isMainFrame, mediaTypes },
+          {
+            url: details.requestingUrl,
+            isMainFrame: details.isMainFrame,
+            mediaTypes,
+            microphone: () => microphone(webContents, true),
+          },
           isOwnUrl,
           capturing(),
           isScreenUrl,
@@ -78,7 +90,12 @@ export function restrictPermissions(
       !isFramed(webContents) &&
       isPermissionAllowed(
         permission,
-        { url: details.requestingUrl ?? requestingOrigin, isMainFrame: details.isMainFrame },
+        {
+          url: details.requestingUrl ?? requestingOrigin,
+          isMainFrame: details.isMainFrame,
+          mediaTypes: details.mediaType ? [details.mediaType] : undefined,
+          microphone: () => microphone(webContents, false),
+        },
         isOwnUrl,
         false,
         isScreenUrl,

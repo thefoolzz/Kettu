@@ -23,8 +23,8 @@ type Rect = Size & { x: number; y: number }
 type Body = Rect & { radius: number }
 
 /** Bezel and screen corner of the plain frame, as parts of the screen's shorter side. */
-const PLAIN_BEZEL = 0.045
-const PLAIN_CORNER = 0.09
+const PLAIN_BEZEL = 0.014
+const PLAIN_CORNER = 0.075
 /** Points Xcode's body pictures take to fade in at their edge, which the light starts under. */
 const SOFT_EDGE = 2
 
@@ -112,7 +112,7 @@ function onPicture(at: ControlPoint, turn: number): ControlPoint {
 
 /** What an agent does on the device in its turn: each action and where it landed, if anywhere. */
 export interface DeviceAgentActs {
-  /** The agent has the device: the light goes around it. */
+  /** A call is running on this device. */
   light: boolean
   /** Counts the agent's actions; each swells the light and taps where it landed. */
   act: number
@@ -220,7 +220,7 @@ export function DeviceFrame({
         }}
       >
         {/* Behind the frame's pictures, so the buttons that stick out past the body stay over it. */}
-        <div className="pointer-events-none absolute z-0" style={place(lit)}>
+        <div className="kp-device-light pointer-events-none absolute z-0" style={place(lit)}>
           <AnimatePresence>
             {agent?.light && (
               <SurfaceLight
@@ -243,7 +243,7 @@ export function DeviceFrame({
         {layout.plain && (
           <div
             aria-hidden
-            className="absolute inset-0 bg-(--pane-phone) shadow-[0_0_0_var(--hairline)_var(--border-default),inset_0_0_0_1.5px_var(--pane-phone-edge)]"
+            className="kp-device-bezel absolute inset-0 bg-(--pane-phone)"
             style={{ borderRadius: px(body.radius) }}
           />
         )}

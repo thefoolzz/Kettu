@@ -12,7 +12,7 @@ import type { MentionBrowseFolder } from '@shared/mention-menu'
 import type { MatchedModelMentionCandidate } from '@shared/model-mentions'
 import type { SlashCommand } from '@shared/thread'
 import type { GitHubRefRow } from './github-picker'
-import type { BrowserTabMentionRow } from './mention-surfaces'
+import type { BrowserTabMentionRow, DeviceMentionRow, SurfaceMentionRow } from './mention-surfaces'
 import { moveHighlight, type MentionRow } from './mentions'
 import type { GitHubRefPickerState } from './use-github-ref-picker'
 import type { MentionList } from './use-mention-list'
@@ -69,7 +69,7 @@ export type PopoverItem =
   | BrowseArtifactsMentionRow
   | ArtifactMentionRow
   | MentionRow
-  | BrowserTabMentionRow
+  | SurfaceMentionRow
   | PluginRow
   | GitHubRefRow
 
@@ -112,6 +112,7 @@ export interface MentionView extends MentionList {
   artifactsAvailable: number
   artifactsNote: SelectableArtifactsNote | null
   browserTabs: BrowserTabMentionRow[]
+  devices: DeviceMentionRow[]
   plugins: PluginMentions
 }
 
@@ -157,8 +158,8 @@ export const isBrowseArtifactsRow = (item: PopoverItem): item is BrowseArtifacts
 export const isArtifactRow = (item: PopoverItem): item is ArtifactMentionRow =>
   'kind' in item && item.kind === 'artifact'
 export const isMentionRow = (item: PopoverItem): item is MentionRow => 'positions' in item
-export const isBrowserTabRow = (item: PopoverItem): item is BrowserTabMentionRow =>
-  'browserTab' in item
+export const isSurfaceRow = (item: PopoverItem): item is SurfaceMentionRow =>
+  'browserTab' in item || 'device' in item
 export const isPluginRow = (item: PopoverItem): item is PluginRow => 'plugin' in item
 export const isGitHubRefRow = (item: PopoverItem): item is GitHubRefRow => 'githubRef' in item
 
@@ -186,7 +187,7 @@ export function popoverItemKey(
   if (isMentionRow(item)) {
     return `${item.folder ? 'folder' : 'file'}:${item.rootPath ?? ''}\0${item.path}`
   }
-  if (isBrowserTabRow(item)) return `tab:${item.id}`
+  if (isSurfaceRow(item)) return `${'device' in item ? 'device' : 'tab'}:${item.id}`
   if (isPluginRow(item)) {
     const group = plugins?.groups[item.group]
     return `plugin:${group?.source.pluginId}:${group?.decl.id}:${item.item.id}`

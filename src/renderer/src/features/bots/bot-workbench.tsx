@@ -81,6 +81,7 @@ import { StartFoot } from '@renderer/features/session/composer/start-foot'
 import { ThemedTools } from '@renderer/features/session/composer/themed-tools'
 import { useBlockedEnter } from '@renderer/features/session/composer/use-blocked-enter'
 import { useBoxText, usePromptBox } from '@renderer/features/session/composer/use-prompt-box'
+import { VoiceInput } from '@renderer/features/session/composer/voice-input'
 import { readFirstOptions } from '@renderer/features/session/new-session/prepared'
 import {
   botChatSessionStarted,
@@ -1615,7 +1616,7 @@ export function BotEmptyComposer({
     )
     if (left !== null) box.update(left)
     const taken = box.take()
-    const { text, content } = buildBotFirstPromptContent(taken)
+    const { text, content } = buildBotFirstPromptContent(taken, hostId)
     if (content.length === 0) return
     const claimedPreparedId = claimBotPreparedForSend(hostId, composerTarget.botId)
     sendingRef.current = true
@@ -1780,16 +1781,19 @@ export function BotEmptyComposer({
         {...(disabled ? { approvalModes: [] } : modeControl)}
         models={[]}
         extra={
-          <PromptStashControl
-            scopeKey={stash.scopeKey}
-            items={stash.items}
-            draft={stash.draft}
-            disabled={stash.disabled}
-            onStash={stash.stashCurrent}
-            onRestore={stash.restoreEntry}
-            onRemove={stash.removeEntry}
-            onClearAll={stash.clearAll}
-          />
+          <>
+            <VoiceInput box={box} />
+            <PromptStashControl
+              scopeKey={stash.scopeKey}
+              items={stash.items}
+              draft={stash.draft}
+              disabled={stash.disabled}
+              onStash={stash.stashCurrent}
+              onRestore={stash.restoreEntry}
+              onRemove={stash.removeEntry}
+              onClearAll={stash.clearAll}
+            />
+          </>
         }
         modelSlot={
           <AgentModelPicker

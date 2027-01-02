@@ -16,9 +16,11 @@ import {
   type ImageModel,
 } from '@shared/generated-image'
 import type { AccountFetch } from '@shared/account-api'
+import type { DictationResult } from '@shared/dictation'
 import type { PlatformCatalog } from '@shared/host-control'
 import { textProtocols, type ModelPreview, type Protocol } from '@shared/operations'
 import { RECEIPT_HEADER, RECEIPT_ID, RECEIPTS_ROUTE, isTurnReceipts } from '@shared/turn-receipts'
+import { raceAbort } from '../../agent-host/race-abort'
 import { readBody } from '../read-body'
 import { shortGreeting } from './short-greeting'
 import { TurnReceiptIndex } from './turn-receipts'
@@ -40,6 +42,7 @@ const routes = new Map<string, Protocol>([
 ])
 
 const modelId = /^[a-zA-Z0-9_.:-]{1,160}$/
+const ASR_LIMIT = 8 * 1024 * 1024
 
 async function previewModels(base: string, fetch: AccountFetch): Promise<ModelPreview[]> {
   const response = await fetch(base + '/api/models', {
@@ -155,6 +158,7 @@ class ModelSession {
   private refreshing?: Promise<void>
   private timer?: NodeJS.Timeout
   private balanceTimer?: NodeJS.Timeout
+  private dictation?: AbortController
   catalog: PlatformCatalog | null = null
   previews: ModelPreview[] = []
 
@@ -170,8 +174,65 @@ class ModelSession {
     clearTimeout(this.balanceTimer)
     this.server.close()
     this.server.closeAllConnections()
-    this.catalog = null
-    this.publish(null)
+    this.setCatalog(null)
+  }
+
+  private setCatalog(catalog: PlatformCatalog | null): void {
+    if (this.catalog?.speech?.asr !== catalog?.speech?.asr) {
+      this.dictation?.abort()
+      this.dictation = undefined
+    }
+    this.catalog = catalog
+    this.publish(catalog)
+  }
+
+  /** One recording, tied to the account and transcription rate in effect before capture. */
+  dictationTranscriber() {
+    const version = this.catalog?.speech?.asr
+    if (!version) return null
+    const access = (this.dictation ??= new AbortController()).signal
+    let used = false
+    return async (wav: Uint8Array, cancel: AbortSignal): Promise<DictationResult> => {
+      if (used) return { error: 'busy' }
+      used = true
+      if (!wav.byteLength || wav.byteLength > ASR_LIMIT) return { error: 'failed' }
+      const signal = AbortSignal.any([access, cancel, AbortSignal.timeout(60_000)])
+      try {
+        signal.throwIfAborted()
+        const result = await raceAbort(this.transcribe(wav, version, signal), signal)
+        signal.throwIfAborted()
+        return result
+      } catch {
+        if (cancel.aborted) return { error: 'cancelled' }
+        return { error: access.aborted ? 'unavailable' : 'failed' }
+      }
+    }
+  }
+
+  private async transcribe(
+    wav: Uint8Array,
+    version: number,
+    signal: AbortSignal,
+  ): Promise<DictationResult> {
+    const response = await this.gateway(
+      '/v1/tools/asr',
+      signal,
+      new Uint8Array(wav),
+      randomUUID(),
+      version,
+    )
+    this.refreshBalance(response)
+    if (!response.ok) {
+      await response.body?.cancel()
+      if (response.status === 402) return { error: 'balance' }
+      if ([401, 403, 409].includes(response.status)) return { error: 'unavailable' }
+      return { error: 'failed' }
+    }
+    const body = await readBody(response, 64 * 1024)
+    const transcript: unknown = body && JSON.parse(body.toString())?.text
+    if (typeof transcript !== 'string' || transcript.length > 12000) return { error: 'failed' }
+    const text = transcript.trim()
+    return text ? { text } : { error: 'noSpeech' }
   }
 
   private async issue(): Promise<Grant> {
@@ -237,6 +298,7 @@ class ModelSession {
     imageModel?: string,
   ): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted()
       const pending = (this.grant ??= this.issue())
       const lease = await pending.catch((error) => {
         if (this.grant === pending) this.grant = undefined
@@ -304,7 +366,7 @@ class ModelSession {
         .update(this.options.base + '\n' + this.id)
         .digest('hex')
         .slice(0, 24)
-      this.catalog = {
+      this.setCatalog({
         scope,
         origin: 'http://127.0.0.1:' + address.port,
         keys: this.keys,
@@ -312,13 +374,9 @@ class ModelSession {
         models,
         image,
         speech,
-      }
-      this.publish(this.catalog)
+      })
     } catch {
-      if (!signal.aborted && this.catalog) {
-        this.catalog = null
-        this.publish(null)
-      }
+      if (!signal.aborted && this.catalog) this.setCatalog(null)
     }
   }
 
@@ -371,7 +429,7 @@ class ModelSession {
             : image
               ? IMAGE_BODY_LIMIT
               : audio === 'asr'
-                ? 8 * 1024 * 1024
+                ? ASR_LIMIT
                 : audio
                   ? 65536
                   : 1_500_000)
@@ -507,17 +565,21 @@ class ModelSession {
       if (!response.body) return res.end()
       await pipeline(response.body, res, { signal })
     } finally {
-      const hasReceipt = RECEIPT_ID.test(response.headers.get('x-request-id') ?? '')
-      if ((response.ok || hasReceipt) && !this.controller.signal.aborted) {
-        // A turn can include several tools and model requests in quick succession.
-        clearTimeout(this.balanceTimer)
-        this.balanceTimer = setTimeout(() => {
-          void this.options
-            .account()
-            ?.check?.()
-            .catch(() => {})
-        }, 500)
-      }
+      this.refreshBalance(response)
+    }
+  }
+
+  private refreshBalance(response: Response): void {
+    const hasReceipt = RECEIPT_ID.test(response.headers.get('x-request-id') ?? '')
+    if ((response.ok || hasReceipt) && !this.controller.signal.aborted) {
+      // A turn can include several tools and model requests in quick succession.
+      clearTimeout(this.balanceTimer)
+      this.balanceTimer = setTimeout(() => {
+        void this.options
+          .account()
+          ?.check?.()
+          .catch(() => {})
+      }, 500)
     }
   }
 }
@@ -528,6 +590,10 @@ export class PlatformModels {
     private readonly options: PlatformOptions,
     private readonly publish: Publish,
   ) {}
+
+  dictationTranscriber() {
+    return this.session?.dictationTranscriber() ?? null
+  }
 
   /** Keep provider details and grants out of the renderer. */
   async models(): Promise<ModelPreview[]> {

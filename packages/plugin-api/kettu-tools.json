@@ -202,6 +202,10 @@
       "group": "devices",
       "permission": "devices.control"
     },
+    "device_delete_script": {
+      "group": "devices",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
+    },
     "device_fill": {
       "group": "devices",
       "permission": "devices.control"
@@ -217,6 +221,10 @@
     "device_list": {
       "group": "devices",
       "permission": "devices.control"
+    },
+    "device_list_scripts": {
+      "group": "devices",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
     },
     "device_logs": {
       "group": "devices",
@@ -238,11 +246,23 @@
       "group": "devices",
       "permission": "devices.control"
     },
+    "device_run_script": {
+      "group": "devices",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
+    },
+    "device_save_script": {
+      "group": "devices",
+      "closed": "it only does something for the agent of a session, in its own turn or conversation"
+    },
     "device_screenshot": {
       "group": "devices",
       "permission": "devices.control"
     },
     "device_scroll": {
+      "group": "devices",
+      "permission": "devices.control"
+    },
+    "device_sequence": {
       "group": "devices",
       "permission": "devices.control"
     },

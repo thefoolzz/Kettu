@@ -43,6 +43,7 @@ import {
   openSession,
   openSettingsRow,
   openUsage,
+  toggleSidePane,
   useViewStore,
 } from '@renderer/stores/view'
 import { PluginToolAgentsDialog } from './dialogs'
@@ -143,9 +144,8 @@ export function PluginWhereSection({ plugin }: { plugin: InstalledKettuPlugin })
     const entry = { decl: slot, plugin: { pluginId: plugin.id }, offered: slotOffered(slot, slots) }
     // A computer's own notifications are set on it; the menu bar's panel and the island are only in
     // the desktop app on a Mac.
-    const notice = slot.slot === 'notice.kind'
-    const here =
-      !slotSpec(slot.slot).desktop || (!isWeb && (notice ? scope.hostId === null : isMac))
+    const local = slot.slot === 'notice.kind' || slot.slot === 'devices.action'
+    const here = !slotSpec(slot.slot).desktop || (!isWeb && (local ? scope.hostId === null : isMac))
     rows.push(
       <WhereRow
         key={`slot:${slot.id}`}
@@ -157,6 +157,17 @@ export function PluginWhereSection({ plugin }: { plugin: InstalledKettuPlugin })
           plugin.enabled &&
           (here ? (
             <>
+              {slot.slot === 'devices.action' && last && shown(entry) && (
+                <MarketButton
+                  look="quiet"
+                  onClick={() => {
+                    openSession(last.sessionId, last.projectPath)
+                    toggleSidePane(last.sessionId, 'devices', true)
+                  }}
+                >
+                  {t('plugin.where.openInSession')}
+                </MarketButton>
+              )}
               {view && slot.slot === 'sidebar.page' && (
                 <MarketButton
                   look="quiet"
@@ -174,7 +185,7 @@ export function PluginWhereSection({ plugin }: { plugin: InstalledKettuPlugin })
               />
             </>
           ) : (
-            t(notice ? 'plugin.where.itsComputer' : 'plugin.where.macOnly')
+            t(local ? 'plugin.where.itsComputer' : 'plugin.where.macOnly')
           ))
         }
       />,

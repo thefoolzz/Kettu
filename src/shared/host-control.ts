@@ -68,6 +68,7 @@ import type {
 } from './config-sync-bridge'
 import type { PluginRecallList } from './plugin-recalls'
 import type { PluginRemoteAnswer, PluginRemoteCall } from './plugin-remote'
+import { PLUGIN_PATH_SETTING_CHARS } from './plugin-settings'
 import type {
   PluginSyncBackendAnswer,
   PluginSyncBackendCall,
@@ -1077,6 +1078,7 @@ export type HostToMain =
       syncBackends: PluginSyncBackendInfo[]
       permissions: Record<string, string[]>
       titles?: Record<string, string>
+      androidSdk?: AndroidSdkChoice | null
     }
   // agent-host 回传第三方同步后端插件执行 `sync.*` 事件的校验结果。
   | { type: 'host:sync-backend-result'; requestId: number; answer: PluginSyncBackendAnswer }
@@ -1160,9 +1162,33 @@ export type TerminalHostToMain =
   | { type: 'terminal-host:device-port-closed'; devicePortId: number }
   | { type: 'terminal-host:stopped' }
 
+/** Local to the hosts. The device host rechecks the saved target before using the SDK. */
+export interface AndroidSdkChoice {
+  path: string
+  real: string
+}
+
+export function readAndroidSdk(value: unknown, platform: Platform): AndroidSdkChoice | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const { path, real } = value as Partial<AndroidSdkChoice>
+  const absolute = platform === 'win32' ? /^[A-Za-z]:[\\/]/ : /^\/(?!\/)/
+  const local = (folder: unknown): folder is string =>
+    typeof folder === 'string' &&
+    folder.length <= PLUGIN_PATH_SETTING_CHARS &&
+    absolute.test(folder) &&
+    // eslint-disable-next-line no-control-regex
+    !/[\u0000-\u001f]/.test(folder)
+  if (!local(path) || !local(real)) return null
+  // agent-device adds the tool folders beneath the real SDK root to PATH.
+  if (real.includes(platform === 'win32' ? ';' : ':')) return null
+  return { path, real }
+}
+
 export type MainToDeviceHost =
   | {
       type: 'device-host:init'
+      /** Local virtual devices can outlive a conversation on the desktop. */
+      desktop?: boolean
       platform: Platform
       appVersion: string
       /** The language of the text the host writes for the user and for devices. */
@@ -1172,6 +1198,7 @@ export type MainToDeviceHost =
       dataDir: string
       /** The packaged app's resources, which hold the helpers; null in development. */
       resourcesPath: string | null
+      androidSdk?: AndroidSdkChoice | null
       allowDevices: boolean
       /** Whether a desktop window shows; the daemon, which has none, leaves it out. */
       windowsVisible?: boolean
@@ -1187,6 +1214,7 @@ export type MainToDeviceHost =
   | { type: 'device-host:allow-devices'; allowed: boolean }
   // Every desktop window was hidden or minimized, or one shows again.
   | { type: 'device-host:windows-visible'; visible: boolean }
+  | { type: 'device-host:android-sdk'; androidSdk: AndroidSdkChoice | null }
   | { type: 'device-host:locale'; locale: Locale }
   | { type: 'device-host:sessions-ended'; sessionIds: string[] }
   /** Answers device-host:reconcile-leases with the subset of ended/orphaned session IDs. */

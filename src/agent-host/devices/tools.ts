@@ -6,6 +6,7 @@ import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import {
   DEVICE_ACCESS_WAIT_MS,
   DEVICE_CALL_TIMEOUT_MS,
+  DEVICE_SEQUENCE_TIMEOUT_MS,
   DEVICE_TOOL_NAMES,
   type DeviceAccessAnswer,
   type DeviceAction,
@@ -13,25 +14,52 @@ import {
   type DeviceCallAnswer,
   type DeviceLeaseHolder,
   type DeviceLeaseReclaim,
+  type DeviceSequence,
   type DeviceToolName,
 } from '@shared/device-agent'
-import type { DeviceInfo, DeviceKind } from '@shared/device-host'
+import { SESSION_DEVICE_LIMIT, type DeviceInfo, type DeviceKind } from '@shared/device-host'
 import type { Caller } from '../artifacts/tools'
 import { imageType } from '../media'
+import { raceAbort } from '../race-abort'
+import type { DeviceMentions } from './access'
+import { isDeviceScriptTool, manageScript, runScriptBatch, scriptPlans } from './scripts'
+import {
+  appId,
+  args,
+  BUTTONS,
+  DeviceArgsError,
+  DeviceToolError,
+  DIRECTIONS,
+  elementRef,
+  MAX_STEPS,
+  object,
+  oneOf,
+  REF,
+  sequenceOf,
+  STEP_FIELDS,
+  STEP_OPTIONS,
+  STEP_TOOLS,
+  text,
+} from './steps'
+
+export { DeviceArgsError } from './steps'
 
 type Schema = Record<string, unknown>
-
-function object(properties: Record<string, Schema>, required: string[] = []): Tool['inputSchema'] {
-  return { type: 'object', properties, required, additionalProperties: false }
-}
 
 const DEVICE_ID: Schema = {
   type: 'string',
   description: 'The device id that device_list gives, such as ios-sim:<udid> or android:<serial>.',
 }
-const REF: Schema = {
+const SCRIPT_ID: Schema = { type: 'string', description: 'The id of a saved device script.' }
+const INPUT_NAME: Schema = {
   type: 'string',
-  description: 'An element reference from the latest device_snapshot, such as @e3.',
+  maxLength: 40,
+  description: 'A name like query. Start with a letter and use letters, digits and underscores.',
+}
+const SCRIPT_INPUTS = {
+  type: 'array',
+  maxItems: MAX_STEPS,
+  items: object({ name: INPUT_NAME, value: { type: 'string' } }, ['name', 'value']),
 }
 const READ_ONLY = { readOnlyHint: true } as const
 const ACTS = { readOnlyHint: false, openWorldHint: false } as const
@@ -49,7 +77,7 @@ export const DEVICE_TOOLS: Tool[] = [
     name: 'device_open',
     title: 'Open a mobile device',
     description:
-      'Opens a device for this session and shows it beside the conversation; a shut-down simulator or emulator boots first. Asks the user the first time.',
+      'Opens a device, booting it if needed. Desktop virtual phones stay running across sessions. May ask for access. Use the returned device id for later calls.',
     inputSchema: object({ deviceId: DEVICE_ID }, ['deviceId']),
     annotations: { ...ACTS },
   },
@@ -67,9 +95,97 @@ export const DEVICE_TOOLS: Tool[] = [
     name: 'device_snapshot',
     title: 'Read the device screen',
     description:
-      'The accessibility tree of what the device shows, each actionable element with a reference such as @e3. References change after the screen changes; read again then.',
+      'Returns the screen accessibility tree and references for actionable elements. After a change, use the references on added or unchanged elements in the latest result. Read again if the target is missing or stale.',
     inputSchema: object({ deviceId: DEVICE_ID }, ['deviceId']),
     annotations: { ...READ_ONLY },
+  },
+  {
+    name: 'device_sequence',
+    title: 'Run a sequence on a device',
+    description: `Run known steps once without saving a script, one open device per call (${DEVICE_SEQUENCE_TIMEOUT_MS / 1000} s total). Run independent calls on different devices in parallel. Use exact, unique labels or ids. On Android, add expect to check the outcome of a step. Stop at decisions. If inputSent is true or "unknown", replan from the current screen before retrying.`,
+    inputSchema: object(
+      {
+        deviceId: DEVICE_ID,
+        steps: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_STEPS,
+          description:
+            'Launch takes app. Tap and fill require exactly one of label, id or ref (ref only on step one). Tap accepts long. Fill replaces field text. Type appends text to the focused field. Scroll takes direction. Button takes button.',
+          items: object(
+            { type: { type: 'string', enum: Object.keys(STEP_TOOLS) }, ...STEP_OPTIONS },
+            ['type'],
+          ),
+        },
+      },
+      ['deviceId', 'steps'],
+    ),
+    annotations: { ...ACTS },
+  },
+  {
+    name: 'device_list_scripts',
+    title: 'List device scripts',
+    description:
+      'List reusable phone scripts on this host. Omit scriptId for names, ids and input names. Pass a scriptId to inspect its steps.',
+    inputSchema: object({ scriptId: SCRIPT_ID }),
+    annotations: { ...READ_ONLY },
+  },
+  {
+    name: 'device_save_script',
+    title: 'Save a device script',
+    description:
+      'Only when the user explicitly asks to save a reusable script. Never save for ordinary, repeated or parallel actions, a draft, or a replay. Saving does not run the steps. Scripts are reusable across sessions, Bots and Routines on this host. Choose a new name for changed steps. Keep private values out of names, labels and ids.',
+    inputSchema: object(
+      {
+        name: { type: 'string', maxLength: 80 },
+        steps: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_STEPS,
+          description:
+            'Launch takes app. Tap and fill use one exact label or id. Tap accepts long. For fill and type, name a runtime input, e.g. query. Scroll takes direction. Button takes button. Stop at decisions.',
+          items: object(
+            {
+              type: { type: 'string', enum: Object.keys(STEP_TOOLS) },
+              ...STEP_FIELDS,
+              input: INPUT_NAME,
+            },
+            ['type'],
+          ),
+        },
+      },
+      ['name', 'steps'],
+    ),
+    annotations: { ...ACTS, idempotentHint: true },
+  },
+  {
+    name: 'device_run_script',
+    title: 'Run a device script',
+    description: `When asked to replay a saved script, use its existing id after device_open. Supply deviceId and inputs for one phone, or targets for up to ${SESSION_DEVICE_LIMIT} independent phones in parallel (${DEVICE_SEQUENCE_TIMEOUT_MS / 1000} s per phone). Check each result. Read the affected screen before retrying any unfinished work. Never replay a successful target.`,
+    inputSchema: object(
+      {
+        deviceId: DEVICE_ID,
+        scriptId: SCRIPT_ID,
+        inputs: SCRIPT_INPUTS,
+        targets: {
+          type: 'array',
+          minItems: 1,
+          maxItems: SESSION_DEVICE_LIMIT,
+          description: 'One entry per open phone. Supply each named input once per target.',
+          items: object({ deviceId: DEVICE_ID, inputs: SCRIPT_INPUTS }, ['deviceId']),
+        },
+      },
+      ['scriptId'],
+    ),
+    annotations: { ...ACTS },
+  },
+  {
+    name: 'device_delete_script',
+    title: 'Delete a device script',
+    description:
+      'Delete a saved phone script by id when the user asks. Future runs using this id will fail.',
+    inputSchema: object({ scriptId: SCRIPT_ID }, ['scriptId']),
+    annotations: { ...ACTS, destructiveHint: true },
   },
   {
     name: 'device_tap',
@@ -110,10 +226,10 @@ export const DEVICE_TOOLS: Tool[] = [
     name: 'device_scroll',
     title: 'Scroll on the device',
     description: 'Scrolls the screen one page in a direction.',
-    inputSchema: object(
-      { deviceId: DEVICE_ID, direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] } },
-      ['deviceId', 'direction'],
-    ),
+    inputSchema: object({ deviceId: DEVICE_ID, direction: { type: 'string', enum: DIRECTIONS } }, [
+      'deviceId',
+      'direction',
+    ]),
     annotations: { ...ACTS },
   },
   {
@@ -137,16 +253,10 @@ export const DEVICE_TOOLS: Tool[] = [
     title: 'Press a device button',
     description:
       'Presses a hardware or system button: home, back (Android), recents, lock, volumeUp or volumeDown.',
-    inputSchema: object(
-      {
-        deviceId: DEVICE_ID,
-        button: {
-          type: 'string',
-          enum: ['home', 'back', 'recents', 'lock', 'volumeUp', 'volumeDown'],
-        },
-      },
-      ['deviceId', 'button'],
-    ),
+    inputSchema: object({ deviceId: DEVICE_ID, button: { type: 'string', enum: BUTTONS } }, [
+      'deviceId',
+      'button',
+    ]),
     annotations: { ...ACTS },
   },
   {
@@ -270,9 +380,18 @@ export function isDeviceToolName(name: string): name is DeviceToolName {
   return (DEVICE_TOOL_NAMES as readonly string[]).includes(name)
 }
 
+export function hasSequenceTools(disabled: readonly string[] = []): boolean {
+  return (
+    !disabled.includes('device_sequence') &&
+    !disabled.includes('device_snapshot') &&
+    Object.values(STEP_TOOLS).some((tool) => !disabled.includes(tool))
+  )
+}
+
 /** 仅列出和读取移动设备状态的工具，未授权设备仍由 Kettu 首次设备授权卡把关。 */
 export const DEVICE_READ_TOOLS: readonly DeviceToolName[] = [
   'device_list',
+  'device_list_scripts',
   'device_snapshot',
   'device_screenshot',
   'device_logs',
@@ -282,6 +401,10 @@ export const DEVICE_READ_TOOLS: readonly DeviceToolName[] = [
 export const DEVICE_AUTO_MODE_TOOLS: readonly DeviceToolName[] = [
   'device_open',
   'device_close',
+  'device_sequence',
+  'device_save_script',
+  'device_run_script',
+  'device_delete_script',
   'device_tap',
   'device_fill',
   'device_type',
@@ -300,12 +423,19 @@ export const DEVICE_AUTO_MODE_TOOLS: readonly DeviceToolName[] = [
 
 export interface DeviceToolDeps {
   call(call: DeviceCall): Promise<DeviceCallAnswer>
+  scriptFile?: string
+  isDisabled?(name: DeviceToolName, sessionId: string): boolean
   /** The session whose devices a call uses: a subagent's, the session it runs under. */
   sessionOf(sessionId: string): string
   agentName(sessionId: string): string
   projectOf(sessionId: string): string | null
   /** Asks the user in the session's thread whether its agent may use the device. */
-  ask(sessionId: string, deviceId: string, deviceName: string): Promise<DeviceAccessAnswer>
+  ask(
+    sessionId: string,
+    deviceId: string,
+    deviceName: string,
+    signal: AbortSignal,
+  ): Promise<DeviceAccessAnswer>
   /** Devices the user always allows, kept on the host. */
   alwaysAllowed(deviceId: string): boolean
   allowAlways(deviceId: string): void
@@ -315,32 +445,11 @@ export interface DeviceToolDeps {
   physicalDirect?(sessionId: string): boolean
   /** Full access let the agent use a device without asking: the thread says so. */
   used?(sessionId: string, name: string): void
-  /** The user referenced the device in a message to the session, which allows it. */
-  shared?(sessionId: string, deviceId: string): boolean
+  mentions?: DeviceMentions
   /** 主机上是否找到了设备工具；还不知道时为 true，为 false 时服务不列 device_* 工具。 */
   found?(): boolean
   /** Inspects metadata and live state for a session currently holding a device lease. */
   inspectHolder?(sessionId: string): DeviceLeaseHolder
-}
-
-export class DeviceArgsError extends Error {}
-
-const MAX_TEXT = 4096
-const MAX_NAME = 512
-
-function args(input: unknown): Record<string, unknown> {
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) return {}
-  return input as Record<string, unknown>
-}
-
-function text(value: unknown, key: string, max = MAX_TEXT): string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > max) {
-    throw new DeviceArgsError(`"${key}" must be a non-empty string of at most ${max} characters`)
-  }
-  // eslint-disable-next-line no-control-regex
-  if (/[\x00-\x08\x0b-\x1f\x7f]/.test(value))
-    throw new DeviceArgsError(`"${key}" has control characters`)
-  return value
 }
 
 function number(value: unknown, key: string, min: number, max: number): number {
@@ -350,34 +459,20 @@ function number(value: unknown, key: string, min: number, max: number): number {
   return value
 }
 
-function oneOf<T extends string>(value: unknown, key: string, allowed: readonly T[]): T {
-  if (!allowed.includes(value as T))
-    throw new DeviceArgsError(`"${key}" must be one of ${allowed.join(', ')}`)
-  return value as T
-}
-
-/** An app is named by its bundle id or package, never a path or a flag. */
-function appId(value: unknown): string {
-  const app = text(value, 'app', MAX_NAME)
-  if (!/^[A-Za-z0-9][\w.-]*$/.test(app))
-    throw new DeviceArgsError('"app" must be a bundle id or package name')
-  return app
-}
-
 /** The action a tool's checked arguments ask for; list, open and close are not actions. */
 export function actionOf(
   tool: DeviceToolName,
   input: Record<string, unknown>,
-): DeviceAction | null {
+): DeviceAction | DeviceSequence | null {
   switch (tool) {
     case 'device_snapshot':
       return { type: 'snapshot' }
+    case 'device_sequence':
+      return sequenceOf(input)
     case 'device_tap': {
       const long = input.long === true
       if (typeof input.ref === 'string') {
-        if (!/^@?e\d+(~s\d+)?$/.test(input.ref))
-          throw new DeviceArgsError('"ref" must be a reference such as @e3')
-        return { type: 'tap', ref: input.ref.startsWith('@') ? input.ref : `@${input.ref}`, long }
+        return { type: 'tap', ref: elementRef(input.ref), long }
       }
       return {
         type: 'tap',
@@ -386,23 +481,16 @@ export function actionOf(
         long,
       }
     }
-    case 'device_fill': {
-      const ref = text(input.ref, 'ref', 32)
-      if (!/^@?e\d+(~s\d+)?$/.test(ref))
-        throw new DeviceArgsError('"ref" must be a reference such as @e3')
+    case 'device_fill':
       return {
         type: 'fill',
-        ref: ref.startsWith('@') ? ref : `@${ref}`,
+        ref: elementRef(text(input.ref, 'ref', 32)),
         text: text(input.text, 'text'),
       }
-    }
     case 'device_type':
       return { type: 'type', text: text(input.text, 'text') }
     case 'device_scroll':
-      return {
-        type: 'scroll',
-        direction: oneOf(input.direction, 'direction', ['up', 'down', 'left', 'right']),
-      }
+      return { type: 'scroll', direction: oneOf(input.direction, 'direction', DIRECTIONS) }
     case 'device_swipe':
       return {
         type: 'swipe',
@@ -413,17 +501,7 @@ export function actionOf(
         to: { x: number(input.toX, 'toX', 0, 100_000), y: number(input.toY, 'toY', 0, 100_000) },
       }
     case 'device_press_button':
-      return {
-        type: 'button',
-        button: oneOf(input.button, 'button', [
-          'home',
-          'back',
-          'recents',
-          'lock',
-          'volumeUp',
-          'volumeDown',
-        ]),
-      }
+      return { type: 'button', button: oneOf(input.button, 'button', BUTTONS) }
     case 'device_rotate':
       return {
         type: 'rotate',
@@ -602,60 +680,276 @@ function parseListValue(value: unknown): { devices: DeviceInfo[] | null; watched
   return { devices, watchedIds }
 }
 
+/** Management views need stable ids and occupancy without parsing names or receiving holder details. */
+function pluginDeviceList(devices: DeviceInfo[]): CallToolResult {
+  const entries = devices.map(
+    ({ id, platform, kind, state, name, osVersion, sessionId, leaseId, desktop }) => ({
+      id,
+      platform,
+      kind,
+      state,
+      name,
+      osVersion,
+      held: !!sessionId || !!desktop,
+      leaseId: sessionId || desktop ? (leaseId ?? null) : null,
+    }),
+  )
+  const lines = entries.map(
+    (device) =>
+      `- ${device.id}: ${device.name} (${device.platform} ${device.kind}, ${device.state}${device.held ? ', in use' : ''})`,
+  )
+  return {
+    content: [{ type: 'text', text: lines.join('\n') || 'No devices found.' }],
+    structuredContent: { devices: entries },
+  }
+}
+
 export class DeviceTools {
-  /** The devices each session's user allowed for this session, by session. */
-  private readonly allowed = new Map<string, Set<string>>()
-  /** One pending access resolution per session and device at a time. */
-  private readonly asking = new Map<string, Promise<CallToolResult | null>>()
+  /** A session grant is null. An emulator serial inherited from a boot is bound to its lease. */
+  private readonly allowed = new Map<string, Map<string, string | null>>()
+  /** A parent and its subagents can wait on the same device access card. */
+  private readonly asking = new Map<
+    string,
+    { result: Promise<CallToolResult | null>; controller: AbortController; waiters: number }
+  >()
+  private readonly pending = new Set<{
+    callerId: string
+    sessionId: string
+    deviceId: string | null
+    controller: AbortController
+  }>()
 
   constructor(private readonly deps: DeviceToolDeps) {}
 
-  async call(caller: Caller, name: string, input: unknown): Promise<CallToolResult> {
+  async call(
+    caller: Caller,
+    name: string,
+    input: unknown,
+    signal?: AbortSignal,
+  ): Promise<CallToolResult> {
     if (!isDeviceToolName(name)) throw new Error(`Unknown tool ${name}`)
     const sessionId = this.deps.sessionOf(caller.sessionId)
+    const plugin = caller.external?.transport === 'plugin'
     const given = args(input)
     try {
-      if (name === 'device_list') return await this.listDevices(sessionId)
+      if (name === 'device_list') return await this.listDevices(sessionId, plugin)
+      if (isDeviceScriptTool(name)) {
+        const file = this.deps.scriptFile
+        if (caller.external || !file)
+          return failure('unavailable', 'Device scripts require a Kettu session on this host.')
+        this.requireTools(caller.sessionId, [name])
+        if (name === 'device_run_script') {
+          const plans = scriptPlans(file, given)
+          if (given.targets == null) {
+            const { deviceId, prepare } = plans[0]!
+            return await this.sequence(caller.sessionId, sessionId, deviceId, prepare, signal)
+          }
+          let listed: Promise<DeviceCallAnswer> | undefined
+          const inventory = () => (listed ??= this.forward({ kind: 'list', sessionId }))
+          return await runScriptBatch(plans, ({ deviceId, prepare }) =>
+            this.sequence(caller.sessionId, sessionId, deviceId, prepare, signal, inventory),
+          )
+        }
+        return await this.whileActive(caller.sessionId, sessionId, null, signal, async (active) => {
+          const result = await manageScript(file, name, given, () => {
+            active.throwIfAborted()
+            this.requireTools(caller.sessionId, [name])
+          })
+          return {
+            content: [{ type: 'text', text: JSON.stringify(result) }],
+            structuredContent: result,
+          }
+        })
+      }
       const deviceId = text(given.deviceId, 'deviceId', 256)
       if (name === 'device_close') {
+        const leaseId = this.allowed.get(sessionId)?.get(deviceId)
         return this.answer(
           await this.forward({
             kind: 'close',
             sessionId,
             deviceId,
+            ...(leaseId ? { leaseId } : {}),
             shutdown: given.shutdown === true,
           }),
         )
       }
       const action = name === 'device_open' ? null : actionOf(name, given)
-      const refused = await this.access(sessionId, deviceId, !action)
+      if (action?.type === 'sequence') {
+        return await this.sequence(caller.sessionId, sessionId, deviceId, action, signal)
+      }
+      const refused = await this.access(sessionId, deviceId, !action, signal)
+      signal?.throwIfAborted()
       if (refused) return refused
-      const agentName = this.deps.agentName(sessionId)
-      if (!action) return await this.openDevice(sessionId, agentName, deviceId)
-      return this.answer(
-        await this.forward({
-          kind: 'action',
-          sessionId,
-          agentName,
-          deviceId,
-          action,
-          projectPath: this.deps.projectOf(sessionId),
-        }),
-      )
+      if (!action)
+        return await this.openDevice(sessionId, this.deps.agentName(sessionId), deviceId, plugin)
+      return await this.act(sessionId, deviceId, action)
     } catch (error) {
-      if (error instanceof DeviceArgsError) return failure('invalid_params', error.message)
+      if (error instanceof DeviceToolError) return failure(error.code, error.message)
+      if (signal?.aborted && error === signal.reason)
+        return failure('stopped', 'Device call cancelled.')
       throw error
     }
   }
 
   /** Forgets the user's allow for this session; a device always allowed stays so. */
   revoke(sessionId: string, deviceId: string): void {
+    this.deps.mentions?.take(sessionId, deviceId)
     this.allowed.get(sessionId)?.delete(deviceId)
+    this.cancelAccess(`${sessionId}\0${deviceId}`)
+    for (const call of this.pending) {
+      if (call.sessionId === sessionId && call.deviceId === deviceId) call.controller.abort()
+    }
   }
 
-  /** 会话或外部连接断开时清空内存中的设备临时授权记录。 */
+  /** A child turn can end while its parent and siblings still use other devices. */
+  turnEnded(sessionId: string): void {
+    for (const call of this.pending) {
+      if (call.sessionId === sessionId || call.callerId === sessionId) {
+        call.controller.abort()
+      }
+    }
+  }
+
   forget(sessionId: string): void {
     this.allowed.delete(sessionId)
+    for (const key of this.asking.keys()) {
+      if (key.startsWith(`${sessionId}\0`)) this.cancelAccess(key)
+    }
+    this.turnEnded(sessionId)
+  }
+
+  private async act(
+    sessionId: string,
+    deviceId: string,
+    action: DeviceAction | DeviceSequence,
+    selected?: DeviceInfo,
+  ): Promise<CallToolResult> {
+    const grants = this.allowed.get(sessionId)
+    const grantedLease = grants?.get(deviceId)
+    const leaseId = grantedLease ?? (selected?.desktop ? null : selected?.leaseId)
+    if (selected && leaseId !== selected.leaseId) {
+      return failure('not_open', 'This device was reattached. Open it again with device_open.')
+    }
+    const answer = await this.forward({
+      kind: 'action',
+      sessionId,
+      agentName: this.deps.agentName(sessionId),
+      deviceId,
+      ...(leaseId ? { leaseId } : {}),
+      action,
+      projectPath: this.deps.projectOf(sessionId),
+    })
+    if (
+      leaseId &&
+      'error' in answer &&
+      (answer.error.code === 'not_open' || answer.error.code === 'not_found') &&
+      grants?.get(deviceId) === leaseId
+    ) {
+      grants.delete(deviceId)
+    }
+    return this.answer(answer)
+  }
+
+  private requireTools(callerId: string, required: DeviceToolName[]): void {
+    const name = required.find((tool) => this.deps.isDisabled?.(tool, callerId))
+    if (name)
+      throw new DeviceToolError(
+        'disabled',
+        `Tool "${name}" is disabled in Kettu built-in MCP settings.`,
+      )
+  }
+
+  /** Register before lookup so turn end also reaches calls waiting for a script or a write lock. */
+  private async whileActive(
+    callerId: string,
+    sessionId: string,
+    deviceId: string | null,
+    requestSignal: AbortSignal | undefined,
+    run: (signal: AbortSignal) => Promise<CallToolResult>,
+  ): Promise<CallToolResult> {
+    const call = { callerId, sessionId, deviceId, controller: new AbortController() }
+    const timeout = deviceId ? AbortSignal.timeout(DEVICE_SEQUENCE_TIMEOUT_MS) : null
+    const signal = AbortSignal.any([
+      call.controller.signal,
+      ...(timeout ? [timeout] : []),
+      ...(requestSignal ? [requestSignal] : []),
+    ])
+    this.pending.add(call)
+    try {
+      signal.throwIfAborted()
+      return await run(signal)
+    } catch (error) {
+      if (signal.aborted) {
+        return failure(
+          'stopped',
+          timeout?.aborted ? 'Device sequence timed out.' : 'Device call cancelled.',
+        )
+      }
+      throw error
+    } finally {
+      this.pending.delete(call)
+    }
+  }
+
+  private sequence(
+    callerId: string,
+    sessionId: string,
+    deviceId: string,
+    plan: DeviceSequence | (() => Promise<DeviceSequence>),
+    requestSignal?: AbortSignal,
+    inventory?: () => Promise<DeviceCallAnswer>,
+  ): Promise<CallToolResult> {
+    return this.whileActive(callerId, sessionId, deviceId, requestSignal, async (signal) => {
+      const action = typeof plan === 'function' ? await raceAbort(plan(), signal) : plan
+      signal.throwIfAborted()
+      const required: DeviceToolName[] = [
+        'device_sequence',
+        'device_snapshot',
+        ...action.steps.map((step) => STEP_TOOLS[step.type]),
+      ]
+      if (typeof plan === 'function') required.push('device_run_script')
+      this.requireTools(callerId, required)
+      // All targets use the same inventory. Pin each attachment across its own access wait.
+      let selected: DeviceInfo | undefined
+      if (inventory) {
+        const listed = await raceAbort(inventory(), signal)
+        if ('error' in listed) return this.answer(listed)
+        selected = parseListValue(listed.result.value).devices?.find(
+          (device) => device.id === deviceId,
+        )
+        if (!selected)
+          return failure('not_found', 'No such device on this host. Call device_list for the ids.')
+        if (!selected.leaseId || (!selected.desktop && selected.sessionId !== sessionId)) {
+          return failure('not_open', 'Open the device in this session with device_open first.')
+        }
+        if (selected.platform !== 'android' && action.steps.some((step) => step.expect)) {
+          return failure('invalid_params', 'Step expectations require an Android device.')
+        }
+      }
+      const refused = await this.access(sessionId, deviceId, false, signal, selected)
+      if (refused) return refused
+      signal.throwIfAborted()
+      this.requireTools(callerId, required)
+      // The device host returns the count of steps completed before cancellation.
+      const cancel = () => {
+        void this.deps
+          .call({ kind: 'cancel_sequence', sessionId, deviceId, sequenceId: action.sequenceId })
+          .catch(() => undefined)
+      }
+      signal.addEventListener('abort', cancel, { once: true })
+      try {
+        return await this.act(sessionId, deviceId, action, selected)
+      } finally {
+        signal.removeEventListener('abort', cancel)
+      }
+    })
+  }
+
+  private cancelAccess(key: string): void {
+    const pending = this.asking.get(key)
+    this.asking.delete(key)
+    pending?.controller.abort()
   }
 
   /**
@@ -667,36 +961,86 @@ export class DeviceTools {
     sessionId: string,
     deviceId: string,
     opening: boolean,
+    signal?: AbortSignal,
+    selected?: DeviceInfo,
   ): Promise<CallToolResult | null> {
-    if (this.deps.alwaysAllowed(deviceId) || this.allowed.get(sessionId)?.has(deviceId)) {
+    signal?.throwIfAborted()
+    const grant = this.allowed.get(sessionId)?.get(deviceId)
+    const mentioned = this.deps.mentions?.take(sessionId, deviceId) ?? false
+    const canBeShared = /^(?:android:emulator-|ios-sim:)/.test(deviceId)
+    const needsAttachment = selected?.desktop && grant === null
+    if (!mentioned && grant !== undefined && !needsAttachment && (!opening || !canBeShared)) {
       return Promise.resolve(null)
     }
-    if (this.deps.shared?.(sessionId, deviceId)) {
-      return Promise.resolve(this.allow(sessionId, deviceId))
+    // A desktop phone needs its current attachment id even if access is already allowed.
+    if (!canBeShared) {
+      if (mentioned) return Promise.resolve(this.allow(sessionId, deviceId))
+      if (this.deps.alwaysAllowed(deviceId)) return Promise.resolve(null)
     }
     const key = `${sessionId}\0${deviceId}`
-    const existing = this.asking.get(key)
-    if (existing) return existing
-    const pending = this.resolveAccess(sessionId, deviceId, opening).finally(() => {
-      if (this.asking.get(key) === pending) this.asking.delete(key)
-    })
-    this.asking.set(key, pending)
-    return pending
+    let pending = this.asking.get(key)
+    if (!pending) {
+      const controller = new AbortController()
+      const result = this.resolveAccess(
+        sessionId,
+        deviceId,
+        opening,
+        mentioned,
+        controller.signal,
+        selected,
+      ).finally(() => {
+        if (this.asking.get(key) === pending) this.asking.delete(key)
+      })
+      pending = { result, controller, waiters: 0 }
+      this.asking.set(key, pending)
+    }
+    pending.waiters += 1
+    if (!signal) return pending.result
+    const cancel = () => {
+      pending.waiters -= 1
+      if (pending.waiters === 0 && this.asking.get(key) === pending) this.cancelAccess(key)
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    return raceAbort(pending.result, signal).finally(() =>
+      signal.removeEventListener('abort', cancel),
+    )
   }
 
   private async resolveAccess(
     sessionId: string,
     deviceId: string,
     opening: boolean,
+    mentioned: boolean,
+    signal: AbortSignal,
+    selected?: DeviceInfo,
   ): Promise<CallToolResult | null> {
-    const listed = await this.forward({ kind: 'list', sessionId })
-    const devices =
-      'result' in listed ? ((listed.result.value as { devices?: DeviceInfo[] })?.devices ?? []) : []
-    const device = devices.find((entry) => entry.id === deviceId)
+    let device = selected
+    if (!device) {
+      const listed = await this.forward({ kind: 'list', sessionId })
+      if (signal.aborted) return failure('stopped', 'Device access was revoked.')
+      if ('result' in listed) {
+        device = parseListValue(listed.result.value).devices?.find((entry) => entry.id === deviceId)
+      }
+    }
     if (!device) {
       return failure('not_found', 'No such device on this host. Call device_list for the ids.')
     }
-    if (opening && device.kind !== 'physical' && device.sessionId !== sessionId) {
+    if (
+      device.leaseId &&
+      (device.sessionId === sessionId || device.desktop) &&
+      this.allowed.get(sessionId)?.get(deviceId) === device.leaseId
+    )
+      return null
+    const leaseId = device.desktop ? device.leaseId : null
+    if (mentioned || this.deps.alwaysAllowed(deviceId)) {
+      return this.allow(sessionId, deviceId, leaseId)
+    }
+    if (
+      opening &&
+      !device.desktop &&
+      device.kind !== 'physical' &&
+      device.sessionId !== sessionId
+    ) {
       return this.allow(sessionId, deviceId)
     }
     if (
@@ -704,11 +1048,12 @@ export class DeviceTools {
       (device.kind !== 'physical' && this.deps.fullAccess?.(sessionId))
     ) {
       this.deps.used?.(sessionId, device.name)
-      return this.allow(sessionId, deviceId)
+      return this.allow(sessionId, deviceId, leaseId)
     }
-    const answer = await this.deps.ask(sessionId, deviceId, device.name)
+    const answer = await this.deps.ask(sessionId, deviceId, device.name, signal)
+    if (signal.aborted) return failure('stopped', 'Device access was revoked.')
     if (answer === 'always') this.deps.allowAlways(deviceId)
-    if (answer === 'session' || answer === 'always') return this.allow(sessionId, deviceId)
+    if (answer === 'session' || answer === 'always') return this.allow(sessionId, deviceId, leaseId)
     return failure(
       'not_allowed',
       answer === 'timeout'
@@ -717,20 +1062,20 @@ export class DeviceTools {
     )
   }
 
-  private allow(sessionId: string, deviceId: string): null {
-    let set = this.allowed.get(sessionId)
-    if (!set) this.allowed.set(sessionId, (set = new Set()))
-    set.add(deviceId)
+  private allow(sessionId: string, deviceId: string, leaseId: string | null = null): null {
+    let grants = this.allowed.get(sessionId)
+    if (!grants) this.allowed.set(sessionId, (grants = new Map()))
+    grants.set(deviceId, leaseId)
     return null
   }
 
-  private async listDevices(sessionId: string): Promise<CallToolResult> {
+  private async listDevices(sessionId: string, plugin: boolean): Promise<CallToolResult> {
     let answer = await this.forward({ kind: 'list', sessionId })
     if ('error' in answer) return this.answer(answer)
     const inspectHolder = this.deps.inspectHolder
-    if (!inspectHolder) return this.answer(answer)
     let { devices, watchedIds } = parseListValue(answer.result.value)
-    if (!devices) return this.answer(answer)
+    if (plugin && devices) return pluginDeviceList(devices)
+    if (!devices || !inspectHolder) return this.answer(answer)
     const endedIds = new Set<string>()
     for (const device of devices) {
       if (!device.sessionId || device.sessionId === sessionId) continue
@@ -758,7 +1103,9 @@ export class DeviceTools {
           ? ', open in this session'
           : device.sessionId
             ? formatListHolder(inspectHolder(device.sessionId), watchedIds.has(device.id))
-            : ''
+            : device.desktop
+              ? ', open on this computer'
+              : ''
       const problems = device.problems.length ? `, needs: ${device.problems.join(', ')}` : ''
       return `- ${device.id}: ${device.name} (${device.platform} ${device.kind}${device.osVersion ? ` ${device.osVersion}` : ''}, ${device.state}${held}${problems})`
     })
@@ -769,8 +1116,53 @@ export class DeviceTools {
     sessionId: string,
     agentName: string,
     deviceId: string,
+    plugin: boolean,
   ): Promise<CallToolResult> {
-    const first = await this.forward({ kind: 'open', sessionId, agentName, deviceId })
+    const grants = this.allowed.get(sessionId)
+    const leaseId = grants?.get(deviceId)
+    const open = async (reclaimFrom?: DeviceLeaseReclaim) => {
+      const answer = await this.forward({
+        kind: 'open',
+        sessionId,
+        agentName,
+        deviceId,
+        ...(leaseId ? { leaseId } : {}),
+        ...(reclaimFrom ? { reclaimFrom } : {}),
+      })
+      if ('result' in answer) {
+        const device = (answer.result.value as { device?: DeviceInfo } | undefined)?.device
+        // Access can be withdrawn while the emulator is booting.
+        if (grants !== this.allowed.get(sessionId) || grants?.get(deviceId) !== leaseId)
+          return answer
+        if (device?.desktop && device.leaseId) {
+          this.allow(sessionId, device.id, device.leaseId)
+          return answer
+        }
+        // The AVD moves to an Android serial on boot. Another AVD can reuse that serial later.
+        if (
+          deviceId.startsWith('avd:') &&
+          grants?.has(deviceId) &&
+          device?.kind === 'emulator' &&
+          device.sessionId === sessionId &&
+          device.id.startsWith('android:') &&
+          device.leaseId
+        ) {
+          grants.set(device.id, device.leaseId)
+        }
+      }
+      return answer
+    }
+    const first = await open()
+    // A management plugin can prepare its own AVD but cannot take one from a session.
+    if (plugin) {
+      if ('error' in first) return this.answer(first)
+      const device = (first.result.value as { device?: DeviceInfo } | undefined)?.device
+      if (device?.sessionId !== sessionId || !device.leaseId) return this.answer(first)
+      return {
+        ...this.answer(first),
+        structuredContent: { deviceId: device.id, leaseId: device.leaseId },
+      }
+    }
     if ('result' in first || first.error.code !== 'busy') return this.answer(first)
     const busy = parseBusyMeta(first.error.data)
     if (!busy.sessionId) return this.answer(first)
@@ -787,13 +1179,7 @@ export class DeviceTools {
         ? 'idle_virtual'
         : null
     if (reclaimReason && holder) {
-      const retry = await this.forward({
-        kind: 'open',
-        sessionId,
-        agentName,
-        deviceId,
-        reclaimFrom: { sessionId: holder.sessionId, reason: reclaimReason },
-      })
+      const retry = await open({ sessionId: holder.sessionId, reason: reclaimReason })
       if ('result' in retry) {
         const value = retry.result.value as
           { reclaimedFrom?: unknown; reclaimReason?: unknown } | undefined
@@ -827,20 +1213,29 @@ export class DeviceTools {
   }
 
   private forward(call: DeviceCall): Promise<DeviceCallAnswer> {
-    return new Promise((resolve) => {
+    const timeout =
+      call.kind === 'action' && call.action.type === 'sequence'
+        ? Math.max(0, call.action.deadline - Date.now()) + 4_000
+        : DEVICE_CALL_TIMEOUT_MS + 5_000
+    return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () => resolve({ error: { code: 'failed', message: 'The device did not answer in time.' } }),
-        DEVICE_CALL_TIMEOUT_MS + 5_000,
+        timeout,
       )
-      void this.deps.call(call).then((answer) => {
-        clearTimeout(timer)
-        resolve(answer)
-      })
+      void this.deps
+        .call(call)
+        .then(resolve, reject)
+        .finally(() => clearTimeout(timer))
     })
   }
 
   private answer(answer: DeviceCallAnswer): CallToolResult {
-    if ('error' in answer) return failure(answer.error.code, answer.error.message)
+    const progress = answer.progress ? { ...answer.progress } : undefined
+    if ('error' in answer) {
+      const error = failure(answer.error.code, answer.error.message, progress)
+      if (answer.error.screen) error.content.push({ type: 'text', text: answer.error.screen })
+      return error
+    }
     const content: CallToolResult['content'] = [{ type: 'text', text: answer.result.text }]
     if (answer.result.image) {
       const sniffed = imageType(Buffer.from(answer.result.image.trimStart().slice(0, 24), 'base64'))
@@ -850,7 +1245,7 @@ export class DeviceTools {
           : (answer.result.imageMimeType ?? 'image/png')
       content.push({ type: 'image', data: answer.result.image, mimeType })
     }
-    return { content }
+    return progress ? { content, structuredContent: progress } : { content }
   }
 }
 

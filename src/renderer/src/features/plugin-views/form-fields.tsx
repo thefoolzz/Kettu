@@ -1,6 +1,7 @@
-import { useId, useState } from 'react'
+import { useContext, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PluginFormField } from '@shared/plugin-views'
+import { Button } from '@renderer/components/ui/button'
 import { Checkbox } from '@renderer/components/ui/checkbox'
 import { Input } from '@renderer/components/ui/input'
 import {
@@ -13,7 +14,74 @@ import {
 } from '@renderer/components/ui/select'
 import { Switch } from '@renderer/components/ui/switch'
 import { Textarea } from '@renderer/components/ui/textarea'
+import { DeviceViewContext } from './device-context'
 import { readNumber, type FormState } from './form-state'
+
+function FilePath({
+  field,
+  form,
+  labelledBy,
+  describedBy,
+}: {
+  field: Extract<PluginFormField, { type: 'text' }>
+  form: FormState
+  labelledBy: string
+  describedBy: string | undefined
+}) {
+  const { t } = useTranslation('plugin-views')
+  const canPick = useContext(DeviceViewContext) !== null && window.kettu.client === 'desktop'
+  const [picking, setPicking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const errorId = useId()
+  const fill = (path: string) => {
+    // A truncated path could name a different file, including when pasted into the field.
+    if (path.length > field.maxLength || /[\r\n]/.test(path)) {
+      form.set(field.key, '')
+      setError(t('form.pathLimit', { number: field.maxLength }))
+      return
+    }
+    setError(null)
+    form.set(field.key, path)
+  }
+  const choose = async () => {
+    setPicking(true)
+    try {
+      const path = await window.kettu.dialogs.choosePath('file')
+      if (path !== null) fill(path)
+    } catch {
+      setError(t('form.chooseFailed'))
+    } finally {
+      setPicking(false)
+    }
+  }
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-2">
+        <Input
+          aria-labelledby={labelledBy}
+          aria-describedby={error ? errorId : describedBy}
+          aria-invalid={error ? true : undefined}
+          aria-required={field.required || undefined}
+          value={String(form.values[field.key] ?? '')}
+          placeholder={field.placeholder}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(event) => fill(event.target.value)}
+        />
+        {canPick && (
+          <Button type="button" variant="outline" disabled={picking} onClick={() => void choose()}>
+            {t('form.chooseFile')}
+          </Button>
+        )}
+      </div>
+      {error && (
+        <small id={errorId} className="kpv-field__error" role="alert">
+          {error}
+        </small>
+      )}
+    </>
+  )
+}
 
 function FieldControl({
   field,
@@ -211,7 +279,11 @@ function FieldRow({ field, form }: { field: PluginFormField; form: FormState }) 
   return (
     <div className="kpv-field" data-block="">
       {label}
-      <FieldControl field={field} form={form} labelledBy={labelId} describedBy={noteId} />
+      {field.type === 'text' && field.pickFile && !field.lines ? (
+        <FilePath field={field} form={form} labelledBy={labelId} describedBy={noteId} />
+      ) : (
+        <FieldControl field={field} form={form} labelledBy={labelId} describedBy={noteId} />
+      )}
     </div>
   )
 }

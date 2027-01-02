@@ -5379,8 +5379,9 @@ export class SessionManager {
     deviceId: string,
     deviceName: string,
     waitMs: number,
+    signal?: AbortSignal,
   ): Promise<DeviceAccessAnswer> {
-    return this.requestCards.deviceAccessAsked(sessionId, deviceId, deviceName, waitMs)
+    return this.requestCards.deviceAccessAsked(sessionId, deviceId, deviceName, waitMs, signal)
   }
 
   /**
@@ -27923,6 +27924,14 @@ export class SessionManager {
           !existing.channel
         )
       })
+    // A draft has no session id until a new or prepared session receives its first message.
+    if (isRealUserPrompt && !hadRealUserMessage) {
+      for (const item of content) {
+        if (item.type === 'ref' && item.ref.kind === 'device') {
+          this.deps.shareDevice?.(live.id, item.ref.deviceId)
+        }
+      }
+    }
     // An agent's own commands may change its permissions in ways Kettu does not see.
     if (
       isRealUserPrompt &&
@@ -35754,6 +35763,7 @@ export class SessionManager {
       if (!live.thread.session.subagent?.canCancel) {
         throw new HostError('restricted', t('session.subagent.noCancel'))
       }
+      this.deps.turnStopped?.(live.id, 'devices')
       this.clearPermissions(live, 'cancelled')
       await live.connection?.cancel(live.record.acpSessionId).catch((error: unknown) => {
         throw agentError(error)
@@ -35776,6 +35786,7 @@ export class SessionManager {
         this.clearPermissions(live, 'cancelled', true)
       }
       if (live.agentTurn && live.connection && live.record.acpSessionId) {
+        this.deps.turnStopped?.(live.id, 'devices')
         await live.connection.cancel(live.record.acpSessionId).catch((error: unknown) => {
           throw agentError(error)
         })
@@ -35801,7 +35812,7 @@ export class SessionManager {
     }
     turn.cancelRequested = true
     this.idleReports.cancelWaitingReport(live.id)
-    this.deps.turnStopped?.(live.id)
+    this.deps.turnStopped?.(live.id, 'turn')
     const cancelTrace: TurnCancelTrace = {
       requestedAt: performance.now(),
       dispatchedAt: null,
@@ -43095,6 +43106,7 @@ export class SessionManager {
     // Invalidate any in-flight report microtasks and drop already-queued completion reports for
     // stopped sessions so a late report cannot wake the caller after `stop_session`.
     for (const id of stoppedSessionIds) {
+      this.deps.turnStopped?.(id, 'devices')
       this.reportStopEpoch.set(id, (this.reportStopEpoch.get(id) ?? 0) + 1)
       this.idleReports.clearForStop(id)
     }

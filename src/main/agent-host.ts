@@ -44,6 +44,8 @@ import type {
 } from '@shared/config-sync-bridge'
 import {
   HOLD_TASKS_AFTER,
+  readAndroidSdk,
+  type AndroidSdkChoice,
   type ArtifactBrief,
   type ArtifactContentResult,
   type ArtifactEmbeddedDiagramsResult,
@@ -215,8 +217,8 @@ export interface AgentHostDeps {
   onPluginThemes?(): void
   /** The recalls of malicious plugins, for the native ones this process runs. */
   onPluginRecalls?(list: PluginRecallList): void
-  /** 已启用插件的同步后端列表或动态权限快照变化时通知主进程。 */
-  onPluginStateChanged?(): void
+  /** Refreshes plugin permissions, sync backends and the local device host's SDK choice. */
+  onPluginStateChanged?(androidSdk: AndroidSdkChoice | null): void
   /** 插件被禁用或卸载时通知主进程关闭其归属的全部活跃端口隧道。 */
   onPluginTunnelsClose?(pluginId: string): void
   /** 处理插件发起的远程数据原语调用（`remote.*`）。 */
@@ -833,6 +835,11 @@ export class AgentHost {
 
   accountModels() {
     return BUNDLED_CLAUDE ? (this.platformModels?.models() ?? []) : []
+  }
+
+  dictationTranscriber() {
+    if (process.platform !== 'win32' && process.platform !== 'linux') return null
+    return this.platformModels?.dictationTranscriber() ?? null
   }
 
   /** Records Kettu account ownership onto an unowned local artifact once published to Kettu. */
@@ -1455,7 +1462,7 @@ export class AgentHost {
         }
         this.pluginPermissions = nextPermissions
         this.pluginTitles = nextTitles
-        this.deps.onPluginStateChanged?.()
+        this.deps.onPluginStateChanged?.(readAndroidSdk(message.androidSdk, process.platform))
         break
       }
       case 'host:sync-backend-result': {
@@ -2221,7 +2228,7 @@ export class AgentHost {
     this.pluginSyncBackends = []
     this.pluginPermissions = {}
     this.pluginTitles = {}
-    if (hadPluginState) this.deps.onPluginStateChanged?.()
+    if (hadPluginState) this.deps.onPluginStateChanged?.(null)
     this.grants.failAll()
     for (const resolve of this.contentRequests.values()) resolve({ kind: 'failed' })
     this.contentRequests.clear()

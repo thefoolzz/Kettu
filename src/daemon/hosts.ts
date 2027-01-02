@@ -38,9 +38,10 @@ import {
 } from '@shared/terminal-agent'
 import { statfs } from 'node:fs/promises'
 import path from 'node:path'
-import { HOLD_TASKS_AFTER } from '@shared/host-control'
+import { HOLD_TASKS_AFTER, readAndroidSdk } from '@shared/host-control'
 import type {
   AdminAnswer,
+  AndroidSdkChoice,
   BusySession,
   BusyTerminal,
   DirectStatus,
@@ -285,6 +286,7 @@ export class Hosts {
   private pluginPermissions: Record<string, string[]> = {}
   private pluginTitles: Record<string, string> = {}
   private pluginSyncBackends: PluginSyncBackendInfo[] = []
+  private androidSdk: AndroidSdkChoice | null = null
   private readonly syncSnapshotRequests = new Map<
     number,
     (snapshot: HostSyncSnapshot | null) => void
@@ -446,6 +448,7 @@ export class Hosts {
           nodeRuntime: { command: process.execPath, env: {} },
           dataDir: options.dataPath,
           resourcesPath: null,
+          androidSdk: this.androidSdk,
           allowDevices: true,
           socketPath: socketPath ?? undefined,
           ...(endedSessionIds.length > 0 ? { endedSessionIds } : {}),
@@ -2608,6 +2611,7 @@ export class Hosts {
         break
       }
       case 'host:plugin-state':
+        this.setAndroidSdk(readAndroidSdk(message.androidSdk, process.platform))
         this.pluginSyncBackends = Array.isArray(message.syncBackends)
           ? message.syncBackends.filter(
               (item): item is PluginSyncBackendInfo =>
@@ -3127,9 +3131,16 @@ export class Hosts {
     }
   }
 
+  private setAndroidSdk(choice: AndroidSdkChoice | null): void {
+    if (choice?.path === this.androidSdk?.path && choice?.real === this.androidSdk?.real) return
+    this.androidSdk = choice
+    this.deviceHost.post({ type: 'device-host:android-sdk', androidSdk: choice })
+  }
+
   private agentExited(clean: boolean): void {
     // The plugins it woke are gone with it; its next process asks again.
     this.pluginHost.setWanted(false)
+    this.setAndroidSdk(null)
     this.wantsHostBridgeEvents = false
     this.wantsBotRemoteEvents = false
     // Drop in-flight sub-host call waiters belonging to the exited agent host so late replies or

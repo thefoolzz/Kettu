@@ -134,6 +134,18 @@ describe('the slots of a manifest', () => {
     expect(() => read(entry, false, { ...OWN, permissions: [] })).toThrow('sessions.summary')
   })
 
+  it('only gives device ids to views with device control permission', () => {
+    const when = { at: ['connected', 'device'] }
+    const entry = [{ ...page, slot: 'devices.action', when }]
+    const own = { ...OWN, permissions: ['devices.control'] }
+    expect(() => read(entry)).toThrow('devices.control')
+    expect(read(entry, true).slots).toEqual([])
+    const accepted = read(entry, false, own).slots
+    expect(accepted[0]).toMatchObject({ slot: 'devices.action', view: 'board', when })
+    expect(read([{ ...entry[0], when: { at: ['later'] } }], true, own).slots).toEqual([])
+    expect(read(accepted, true, own).slots).toEqual(accepted)
+  })
+
   it('takes a kind of notification only with the permission to show one', () => {
     const entry = [{ slot: 'notice.kind', id: 'a', title: 'A', view: 'board', of: 'b' }]
     const own = { ...OWN, permissions: ['system.notify'] }

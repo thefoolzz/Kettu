@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PLUGIN_PAGE_LIMITS } from '@shared/plugin-page'
 import { parsePage, parseTableAsks } from './page-data'
-import { ViewDataError } from './view-data'
+import { parseViewContent, ViewDataError } from './view-data'
 
 function page(blocks: unknown, rest: object = {}) {
   const left: string[] = []
@@ -107,6 +107,43 @@ describe('a page a plugin answers', () => {
       expect(image(src).images, src).toEqual([])
     }
     expect(image('javascript:alert(1)').left[0]).toContain('must be a https:// address')
+  })
+
+  it('allows only an explicit virtual phone action to request a launch in Devices', () => {
+    const start = { id: 'start', label: 'Start', openDevice: 'avd:Pixel_Test.01' }
+    const buttons = (action: object) => ({ type: 'buttons', actions: [action] })
+    const { blocks, left } = page([
+      buttons(start),
+      buttons({ ...start, openDevice: 'android:emulator-5554' }),
+      buttons({ ...start, openDevice: 'avd:../phone' }),
+      buttons({ ...start, openDevice: 42 }),
+      buttons({ ...start, open: { view: 'main' } }),
+      buttons({ ...start, destructive: true }),
+      { type: 'form', fields: [{ type: 'text', key: 'name', label: 'Name' }], submit: start },
+    ])
+    expect(blocks).toMatchObject([buttons(start)])
+    expect(left).toHaveLength(6)
+  })
+
+  it('accepts a file picker flag only on single-line text fields in a page', () => {
+    const field = { type: 'text', key: 'path', label: 'Path', pickFile: true }
+    const form = { type: 'form', fields: [field], submit: { id: 'go', label: 'Go' } }
+    const { blocks, left } = page([
+      form,
+      { ...form, fields: [{ ...field, lines: 2 }] },
+      { ...form, fields: [{ ...field, type: 'secret' }] },
+      { ...form, fields: [{ ...field, pickFile: '/tmp/file' }] },
+      { ...form, fields: [{ ...field, maxLength: 5, value: '/file.txt' }] },
+    ])
+    expect(blocks[0]).toMatchObject({ fields: [{ pickFile: true }] })
+    expect(blocks[1]).not.toHaveProperty('fields.0.pickFile')
+    expect(blocks[2]).not.toHaveProperty('fields.0.pickFile')
+    expect(left).toEqual([
+      'blocks[3].fields[0].pickFile must be true or false',
+      'blocks[4].fields[0].value must be a single line of at most 5 characters',
+    ])
+    const standalone = parseViewContent('form', form, { views: new Set() })
+    expect(standalone).not.toHaveProperty('fields.0.pickFile')
   })
 
   it('asks for an id where paging needs one, and for one block each', () => {

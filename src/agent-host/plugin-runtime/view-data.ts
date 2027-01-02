@@ -187,6 +187,16 @@ export function parseAction(value: unknown, path: string, check: ViewCheck): Plu
     const params = parseParams(open.params, `${path}.open.params`)
     action.open = Object.keys(params).length > 0 ? { view, params } : { view }
   }
+  if (o.openDevice !== undefined && o.openDevice !== null) {
+    if (
+      typeof o.openDevice !== 'string' ||
+      !/^avd:[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(o.openDevice)
+    )
+      return bad(path + '.openDevice', 'must be a virtual phone id from device_list')
+    if (action.open || action.destructive || action.confirm)
+      return bad(path, 'cannot combine a device launch with another action')
+    action.openDevice = o.openDevice
+  }
   return action
 }
 
@@ -466,6 +476,11 @@ function parseField(
     const lines = optionalNumber(o, 'lines', path, 1)
     if (lines !== undefined && lines >= 2) {
       field.lines = Math.min(LIMITS.textLines, Math.floor(lines))
+    } else if (inPage && optionalFlag(o, 'pickFile', path)) {
+      if (typeof o.value === 'string' && (o.value.length > max || /[\r\n]/.test(o.value))) {
+        return bad(`${path}.value`, `must be a single line of at most ${max} characters`)
+      }
+      field.pickFile = true
     }
     return field
   }
@@ -493,6 +508,7 @@ export function parseFormParts(
   )
   if (fields.length === 0) return bad(at(path, 'fields'), 'must have a field')
   const submit = parseAction(o.submit, at(path, 'submit'), check)
+  if (submit.openDevice) return bad(at(path, 'submit'), 'cannot launch a device')
   if (submit.open) {
     return bad(at(path, 'submit'), 'cannot open a view, since it sends the values')
   }

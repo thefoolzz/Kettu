@@ -162,6 +162,7 @@ import type {
   RemoteDesktopBinaryViewerOpenParams,
   RemoteDesktopRemoteMethod,
 } from './remote-desktop'
+import type { DictationApi, DictationEvent, DictationInvokes } from './dictation'
 import type * as gitMenu from './git-menu'
 import type * as screens from './screen-window'
 import type * as unread from './unread-files'
@@ -462,6 +463,7 @@ export interface IpcInvokeContract
     unread.UnreadFilesInvokes,
     SharingPageInvokes,
     CrashInvokes,
+    DictationInvokes,
     MediaFileInvokes,
     VideoInvokes,
     MediaInvokes,
@@ -1167,6 +1169,7 @@ export type IpcInvokeResult<C extends IpcInvokeChannel> = IpcInvokeContract[C]['
 
 /** Events main sends to the renderer, keyed by channel name. */
 export interface IpcEventContract extends screens.ScreenWindowEvents, unread.UnreadFilesEvents {
+  'dictation:update': DictationEvent
   'settings:changed': SettingsFile
   'themes:changed': ThemesState
   'power:changed': PowerState
@@ -1387,6 +1390,7 @@ export interface KettuApi
     drop: (id: string, files: File[]) => Promise<import('./video-api').VideoSource[]>
   }
   publishing?: MediaPublishingApi
+  dictation?: DictationApi
   /** The system of the device the page runs on, which picks the shortcuts' modifier. */
   platform: Platform
   /** The desktop app's window, or the web client in a browser, which has no main process. */

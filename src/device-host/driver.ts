@@ -24,6 +24,8 @@ export interface DeviceDriver {
   /** Asks the encoder for a keyframe, for a client that joined or fell behind. */
   requestKeyframe(): void
   screenshot(): Promise<Uint8Array>
+  /** The coordinate space of native input when it differs from the encoded picture. */
+  nativeSize?(): Promise<{ width: number; height: number } | null>
   /** The device's own frame, where the driver knows one. */
   frame?(): Promise<DeviceFrame | null>
   /** Turns the device so its stream reports the turn; true once it has. */

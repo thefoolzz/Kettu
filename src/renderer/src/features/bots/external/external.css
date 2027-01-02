@@ -128,9 +128,6 @@
 
 /* ---------- Writing to the account ---------- */
 
-.kxb-composer[data-text-only] .ui-ccc__icon-btn {
-  display: none;
-}
 .kxb-traymark {
   display: inline-grid;
   place-items: center;

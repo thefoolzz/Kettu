@@ -135,6 +135,31 @@
     "discardRecording": "放弃录音",
     "useRecording": "使用录音"
   },
+  "dictation": {
+    "starting": "正在准备麦克风…",
+    "reading": "正在读取录音…",
+    "listening": "正在听…",
+    "ready": "录音已就绪",
+    "transcribing": "正在转写…",
+    "local": "语音在这台 Mac 上离线识别。",
+    "cloud": "发送给 DeepSeek 转写，按音频时长从账户余额扣费。",
+    "transcribe": "转写并插入",
+    "choose": "选择录音…",
+    "recordAgain": "重新录音",
+    "limits": "录音最长 {{seconds}} 秒，文件最大 {{size}} MiB。",
+    "error": {
+      "denied": "请在系统设置中允许 Kettu 使用麦克风。",
+      "noDevice": "未检测到麦克风。请连接麦克风或选择已有录音。",
+      "micBusy": "麦克风暂时不可用。请关闭占用麦克风的应用，或选择已有录音。",
+      "unavailable": "本地语音识别不可用。请检查 Mac 的听写语言和语言包。",
+      "noAccount": "请登录已开通语音转写的 Kettu 账户。",
+      "balance": "账户余额不足，无法转写录音。",
+      "noSpeech": "录音中没有识别到语音。",
+      "busy": "另一个录音正在进行中。",
+      "invalidFile": "请选择本机支持的音频文件。",
+      "failed": "语音输入失败，请重试。"
+    }
+  },
   "switchAgent": {
     "menu": "换智能体…",
     "betweenTurns": "在两轮之间才能换",

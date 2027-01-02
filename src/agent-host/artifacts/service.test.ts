@@ -88,6 +88,7 @@ describe('the servers a session attaches with', () => {
       // Uploading local files always asks the user in Kettu's own mandatory security card.
       'browser_upload_file',
       'device_list',
+      'device_list_scripts',
       'device_snapshot',
       'device_screenshot',
       'device_logs',
@@ -213,6 +214,10 @@ describe('the servers a session attaches with', () => {
       'browser_resize',
       'device_open',
       'device_close',
+      'device_sequence',
+      'device_save_script',
+      'device_run_script',
+      'device_delete_script',
       'device_tap',
       'device_fill',
       'device_type',
@@ -649,11 +654,13 @@ describe('the device tools of a host', () => {
   async function withDevices(
     found?: () => boolean,
     call = async () => ({ result: { text: '' } }),
+    filter?: BuiltinMcpFilter,
   ): Promise<ArtifactService> {
     const deps = {
       log: () => {},
       plan: {},
       sessions: {},
+      builtinFilter: () => filter,
       devices: {
         call,
         ...(found ? { found } : {}),
@@ -671,6 +678,84 @@ describe('the device tools of a host', () => {
     const result = await answer(service, 'tools/call', { name: 'device_list', arguments: {} })
     expect(call).not.toHaveBeenCalled()
     expect(result.error?.message).toContain('not available')
+  })
+
+  it('respects disabled tools inside device sequences, including the final screen read', async () => {
+    const call = vi.fn(async () => ({ result: { text: '' } }))
+    const filter = { disabledTools: [] as string[] }
+    const service = await withDevices(() => true, call, filter)
+    const steps = [
+      { type: 'launch', app: 'com.android.settings' },
+      { type: 'tap', label: 'Search' },
+      { type: 'fill', id: 'android:id/search_src_text', text: 'Battery' },
+      { type: 'type', text: ' usage' },
+      { type: 'scroll', direction: 'down' },
+      { type: 'button', button: 'back' },
+    ]
+    for (const name of [
+      'device_launch_app',
+      'device_tap',
+      'device_fill',
+      'device_type',
+      'device_scroll',
+      'device_press_button',
+      'device_snapshot',
+    ]) {
+      filter.disabledTools = [name]
+      const result = await rpc<CallToolResult>(service, 'tools/call', {
+        name: 'device_sequence',
+        arguments: { deviceId: 'android:test', steps },
+      })
+      expect(result.structuredContent).toMatchObject({ code: 'disabled' })
+      expect(texts(result)).toContain(name)
+    }
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('only offers a sequence with an available action and the required screen reader', async () => {
+    const filter = { disabledTools: [] as string[] }
+    const service = await withDevices(() => true, undefined, filter)
+    const actions = [
+      'device_launch_app',
+      'device_tap',
+      'device_fill',
+      'device_type',
+      'device_scroll',
+      'device_press_button',
+    ]
+    for (const [disabled, offered] of [
+      [['device_snapshot'], false],
+      [['device_sequence'], false],
+      [actions, false],
+      [actions.slice(1), true],
+      [[], true],
+    ] as const) {
+      filter.disabledTools = [...disabled]
+      const { tools } = await rpc<{ tools: Tool[] }>(service, 'tools/list', {})
+      for (const list of [tools, service.toolsForPlugins(), service.externalTools()]) {
+        expect(list.some((tool) => tool.name === 'device_sequence')).toBe(offered)
+      }
+      expect(service.guideFlags.disabledTools?.includes('device_sequence') ?? false).toBe(!offered)
+      expect(tools.some((tool) => tool.name === 'device_run_script')).toBe(offered)
+      expect(service.guideFlags.disabledTools?.includes('device_run_script') ?? false).toBe(
+        !offered,
+      )
+    }
+  })
+
+  it('exposes reusable phone scripts only to session agents', async () => {
+    const service = await withDevices(() => true)
+    const { tools } = await rpc<{ tools: Tool[] }>(service, 'tools/list', {})
+    const external = service.externalTools().map((tool) => tool.name)
+    for (const name of [
+      'device_list_scripts',
+      'device_save_script',
+      'device_run_script',
+      'device_delete_script',
+    ]) {
+      expect(tools.some((tool) => tool.name === name)).toBe(true)
+      expect(external).not.toContain(name)
+    }
   })
 
   it('are listed while device tools are found or not yet known, and left out otherwise', async () => {

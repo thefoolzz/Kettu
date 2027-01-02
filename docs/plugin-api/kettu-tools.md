@@ -207,6 +207,7 @@ Tabs, terminals, simulators, control of the desktop and SSH connections the scri
 | `device_rotate`                 | `devices.control`     |                 |
 | `device_screenshot`             | `devices.control`     |                 |
 | `device_scroll`                 | `devices.control`     |                 |
+| `device_sequence`               | `devices.control`     |                 |
 | `device_set_appearance`         | `devices.control`     |                 |
 | `device_set_location`           | `devices.control`     |                 |
 | `device_set_permission`         | `devices.control`     |                 |
@@ -310,6 +311,10 @@ Tabs, terminals, simulators, control of the desktop and SSH connections the scri
 | `browser_ask_user`           | it only does something for the agent of a session, in its own turn or conversation |
 | `check_plugin`               | a plugin does not change what plugins may do                                       |
 | `create_plugin`              | a plugin does not change what plugins may do                                       |
+| `device_delete_script`       | it only does something for the agent of a session, in its own turn or conversation |
+| `device_list_scripts`        | it only does something for the agent of a session, in its own turn or conversation |
+| `device_run_script`          | it only does something for the agent of a session, in its own turn or conversation |
+| `device_save_script`         | it only does something for the agent of a session, in its own turn or conversation |
 | `escalate_work_request`      | it only does something for the agent of a session, in its own turn or conversation |
 | `generate_image`             | it only does something for the agent of a session, in its own turn or conversation |
 | `get_media_capabilities`     | it only does something for the agent of a session, in its own turn or conversation |

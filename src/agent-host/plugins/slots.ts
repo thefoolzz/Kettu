@@ -5,6 +5,7 @@
 import { networkDomain } from '@shared/plugin-permissions'
 import {
   isPluginSlot,
+  PLUGIN_DEVICE_PLACES,
   PLUGIN_MENU_PLACES,
   PLUGIN_SLOT_ENTRY_ID,
   PLUGIN_SLOT_LIMITS,
@@ -60,6 +61,7 @@ function conditionValue(slot: PluginSlotId, name: string, value: string): string
 
 /** The values of a condition this Kettu knows all of, which a later one may add to. */
 const KNOWN_VALUES: Partial<Record<string, readonly string[]>> = {
+  at: PLUGIN_DEVICE_PLACES,
   in: PLUGIN_MENU_PLACES,
   of: ['conversation', 'artifact'],
 }
@@ -178,6 +180,9 @@ function parseEntry(
   }
   if (holds === 'notice' && !own.permissions.includes('system.notify')) {
     throw refusal(t('plugins.slotNotice', { entry: id, permission: 'system.notify' }))
+  }
+  if (slot === 'devices.action' && !own.permissions.includes('devices.control')) {
+    throw refusal(t('plugins.slotPermission', { entry: id, permission: 'devices.control' }))
   }
   const when = conditions(raw.when, `${at}.when`, slot, id, own, warnings)
   if (when === null) return { id, decl: null }

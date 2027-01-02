@@ -563,8 +563,8 @@ export function serviceInstructions(
     ...(browserOn ? [browserLine()] : []),
     ...(devicesOn
       ? [
-          'Devices: the device_* tools run and check a phone app on iOS simulators, Android emulators ' +
-            `and connected phones.${topicSuffix('devices')}`,
+          'Use device_* directly on one or more phones. Generate or save scripts only on explicit request.' +
+            topicSuffix('devices'),
         ]
       : []),
     ...(terminalOn ? [terminalLine()] : []),

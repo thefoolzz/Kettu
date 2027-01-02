@@ -229,6 +229,7 @@ import { builtinCommands } from './builtin-commands'
 import { PromptBox } from './prompt-box'
 import { PromptStashControl } from './prompt-stash-menu'
 import { usePromptStash } from './use-prompt-stash'
+import { VoiceInput } from './voice-input'
 import { ComposerCacheRow, ComposerNotices } from './cache-notice'
 import { ContinueButton, QueueButton, SendButton } from './send-button'
 import { runGoalStopAction } from './goal-actions'
@@ -3441,6 +3442,7 @@ function ComposerInner({
           !side && (
             <>
               <ComposerSlot box={box} />
+              <VoiceInput box={box} />
               {!starting && (
                 <PromptStashControl
                   scopeKey={stash.scopeKey}

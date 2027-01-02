@@ -771,8 +771,8 @@ export interface SessionManagerDeps {
   terminalsOpen?(sessionId: string): Promise<boolean>
   /** Whether an SSH card of the session has an outcome that has not reached it yet. */
   sshOutcomeOwed?(sessionId: string): boolean
-  /** The user, or what acts for them, stopped the session's running turn. */
-  turnStopped?(sessionId: string): void
+  /** Stop device sequences before adapter cancellation, even for a caller without its own turn. */
+  turnStopped?(sessionId: string, scope: 'turn' | 'devices'): void
   /** 该本地会话是否正处于运行中的工作流步骤（阻止 idle in view 误释放引发失步）。 */
   workflowStepActive?(sessionId: string): boolean
   /** Resolves Bot `FromSession` metadata for attributing prompts inside its work sessions. */
@@ -827,6 +827,7 @@ export interface SessionManagerDeps {
   showingPorts?(sessionId: string): readonly string[]
   /** Notifies the host whenever a real user submits a prompt to a session (not `{ kettu: true }`). */
   onUserPrompt?(sessionId: string): void
+  shareDevice?(sessionId: string, deviceId: string): void
   /** Notifies BotManager when a local `bot_work` session emits turn activity or background-wait state changes. */
   onBotWorkActivity?(sessionId: string, kind: 'activity' | 'state'): void
   /** What a workflow step hears of its session; set once the task engine exists. */

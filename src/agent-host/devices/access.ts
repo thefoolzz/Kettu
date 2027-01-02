@@ -1,6 +1,7 @@
-// The mobile devices the user always lets agents use, kept on the host in `state/device-access.json`.
+// Device mentions belong to a session. Only permanent approvals go in `state/device-access.json`.
 
 import path from 'node:path'
+import type { UserContent } from '@shared/thread'
 import { JsonFile, type LogFn } from '../storage'
 
 export interface DeviceAccessFile {
@@ -11,6 +12,37 @@ export interface DeviceAccessFile {
 
 const DEVICE_ID = /^(ios-sim|ios|android|avd):[\w.:\-@]+$/
 const MAX_DEVICES = 500
+
+/** A mention authorizes one lookup. DeviceTools binds that grant to the current attachment. */
+export class DeviceMentions {
+  private readonly bySession = new Map<string, Set<string>>()
+
+  add(sessionId: string, deviceId: string): void {
+    let ids = this.bySession.get(sessionId)
+    if (!ids) {
+      ids = new Set()
+      this.bySession.set(sessionId, ids)
+    }
+    ids.add(deviceId)
+  }
+
+  addFromContent(sessionId: string, content: readonly UserContent[]): void {
+    for (const item of content) {
+      if (item.type === 'ref' && item.ref.kind === 'device') this.add(sessionId, item.ref.deviceId)
+    }
+  }
+
+  take(sessionId: string, deviceId: string): boolean {
+    const ids = this.bySession.get(sessionId)
+    if (!ids?.delete(deviceId)) return false
+    if (ids.size === 0) this.bySession.delete(sessionId)
+    return true
+  }
+
+  forget(sessionId: string): void {
+    this.bySession.delete(sessionId)
+  }
+}
 
 export function parseDeviceAccessFile(data: Record<string, unknown>): DeviceAccessFile | string {
   if (!Array.isArray(data.allowed)) return '"allowed" must be a list'
