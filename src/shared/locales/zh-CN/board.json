@@ -36,7 +36,8 @@
     "rollupAttention_other": "{{count}} 告警",
     "rollupBacklog_other": "{{count}} 待办",
     "rollupSettled_other": "{{count}} 已结束",
-    "rollupArtifacts_other": "{{count}} 个产物"
+    "rollupArtifacts_other": "{{count}} 个产物",
+    "toFront": "分区移到最前"
   },
   "project": {
     "local": "本机",
@@ -59,6 +60,7 @@
     "gitChanges_other": "{{count}} 个未提交修改",
     "contextDetail": "{{percent}}%（{{used}} / {{cap}}）",
     "contextAutoCompact": "{{size}} 后自动压缩",
+    "contextModelTotal": "模型总计 {{size}}",
     "openGit": "打开 Git",
     "openTerminal": "打开终端",
     "copyPath": "复制路径",

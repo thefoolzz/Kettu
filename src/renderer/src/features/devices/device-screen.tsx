@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type KeyboardEvent,
@@ -24,19 +25,23 @@ import {
   type DeviceStreamState,
 } from '@shared/device-pane-state'
 import { createImeCompositionGuard, isImeComposingKeyEvent } from '@shared/ime-guard'
+import type { TabWindowShape } from '@shared/tab-window'
 import { closeVideoDecoder, teardownVideoStream } from '@shared/video-decoder'
 import { RefreshIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@renderer/components/affect/button'
+import { AnimatePresence } from 'motion/react'
 import { HeldBubble } from '@renderer/components/control/held-bubble'
+import { SurfaceLight } from '@renderer/components/control/surface-light'
 import { useHeldBubble } from '@renderer/components/control/use-held-bubble'
 import { toast } from '@renderer/components/ui/toast'
 import { PaneIcon, PaneSpinner } from '@renderer/features/shell/panel-button'
-import { createShellResizeDeferrer } from '@renderer/features/shell/shell-resize'
+import { SHEET_INSIDE_RADIUS } from '@renderer/features/shell/sheet'
 import { errorCode, errorMessage } from '@renderer/lib/host'
 import { i18n } from '@renderer/lib/i18n'
 import { onDeviceEvent, setDeviceStream } from '@renderer/stores/devices'
 import { shareCanvas } from './device-capture'
 import { DeviceFrame, type DeviceAgentActs } from './device-frame'
+import { shownSize } from './device-layout'
 
 /** Keys that are not text: sent by their code, the rest arrives as text through the field. */
 const KEY_CODES = new Set([
@@ -60,6 +65,8 @@ const FRAME_US = 16_667
 /** Without hardware decoding, as on a page opened over plain http, a picture this often. */
 const STILL_EVERY_MS = 1_000
 const NO_ROOM = { width: 0, height: 0 }
+/** The corners of a window's sheet over the hardware buttons, which the light follows. */
+const OWN_RADIUS = `${SHEET_INSIDE_RADIUS} ${SHEET_INSIDE_RADIUS} 0 0`
 
 function canDecodeVideo(): boolean {
   return typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined'
@@ -100,6 +107,7 @@ export function DeviceScreen({
   readOnly = false,
   onHeld,
   onTakeOver,
+  onShape,
 }: {
   device: DeviceInfo
   /** The desktop or session that holds the device and can request frames and input. */
@@ -112,6 +120,11 @@ export function DeviceScreen({
   /** Input the turn held back, for the pill to bob. */
   onHeld: () => void
   onTakeOver: () => void
+  /**
+   * In a window of its own, whose edge an agent's light goes along: hears the proportions the
+   * window keeps, once the device shows and each time it turns.
+   */
+  onShape?: (shape: TabWindowShape) => void
 }) {
   const { t } = useTranslation('devices')
   const { t: tc } = useTranslation('control')
@@ -200,16 +213,11 @@ export function DeviceScreen({
       if (width > 0 && height > 0) setRoom({ width, height })
     }
     measure()
-    const resizeDefer = createShellResizeDeferrer(element, measure)
     const observer = new ResizeObserver(() => {
-      if (resizeDefer.defer()) return
       measure()
     })
     observer.observe(element)
-    return () => {
-      resizeDefer.dispose()
-      observer.disconnect()
-    }
+    return () => observer.disconnect()
   }, [])
 
   useEffect(() => {
@@ -634,12 +642,38 @@ export function DeviceScreen({
     setTimeout(() => setTaps((all) => all.filter((tap) => tap.id !== id)), 700)
   }
 
+  const own = onShape !== undefined
+  const acting = control?.kind === 'agent' && control.acting
   const agent: DeviceAgentActs | null = control
-    ? { light: control.kind === 'agent' && control.acting, act: acts.count, at: acts.at }
+    ? { light: acting && !own, act: acts.count, at: acts.at }
     : null
+
+  const report = useEffectEvent((shape: TabWindowShape) => onShape?.(shape))
+  const shown = shownSize(frame ?? null, picture, orientation)
+  const shaped = own && ready && drawn
+  const beside = shaped ? Math.round(window.innerWidth - room.width) : 0
+  const above = shaped ? Math.round(window.innerHeight - room.height) : 0
+  useEffect(() => {
+    if (!shaped) return
+    report({
+      width: shown.width,
+      height: shown.height,
+      around: { width: beside, height: above },
+    })
+  }, [shaped, shown.width, shown.height, beside, above])
 
   return (
     <div className="kp-device-screen">
+      <AnimatePresence>
+        {own && room && acting && (
+          <SurfaceLight
+            key="light"
+            act={acts.count}
+            at={acts.at && { x: acts.at.x * room.width, y: acts.at.y * room.height }}
+            radius={OWN_RADIUS}
+          />
+        )}
+      </AnimatePresence>
       <div ref={box} className="kp-device-screen__room">
         <DeviceFrame
           className={ready ? undefined : 'invisible'}

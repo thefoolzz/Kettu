@@ -17,6 +17,14 @@ export function systemOf(device: DeviceInfo): string {
   return device.osVersion ? os + ' ' + device.osVersion : os
 }
 
+/** What becomes of the device itself once the session disconnects it. */
+export function disconnectHint(t: TFunction<'devices'>, device: DeviceInfo): string {
+  if (device.bootedByHost && !device.desktop) return t('more.disconnectShutsDown')
+  return device.kind === 'physical'
+    ? t('more.disconnectStaysConnected')
+    : t('more.disconnectStaysOn')
+}
+
 export function isRunning(device: DeviceInfo): boolean {
   return device.problems.length === 0 && (device.state === 'booted' || device.state === 'connected')
 }

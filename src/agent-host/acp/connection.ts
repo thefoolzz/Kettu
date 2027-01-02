@@ -161,6 +161,7 @@ import {
 } from './agy-clean'
 import {
   AgyReplayCompactionState,
+  AgyRunningCompacts,
   compactsAgy,
   createAgyCompactionOutput,
   pendingCompactionUsagePatches,
@@ -227,6 +228,7 @@ import {
   type OmpMode,
   type OmpPolicyDecision,
 } from './omp-access'
+import { removeUnpromptedOmpSession } from '../omp/hidden-session'
 import {
   appendOmpModelChange,
   findOmpSessionFile,
@@ -396,6 +398,7 @@ import {
 } from './hidden-permission'
 import {
   CODEBUDDY_NO_PERSIST_FLAG,
+  closesHidden,
   DELETE_AGAIN_MS,
   hiddenRemoval,
   offersSessionFlag,
@@ -1179,7 +1182,7 @@ export class AcpConnection implements AgentConnection {
   /** Trailing inline warning notice observed during the current agy prompt (`id` is null while suppressed for auto-retry). */
   private readonly agyTurnNotice = new Map<string, { id: string | null; message: string }>()
   /** agy sessions whose current prompt or steered segment is a `/compact` awaiting completion. */
-  private readonly agyPendingCompact = new Set<string>()
+  private readonly agyPendingCompact = new AgyRunningCompacts(this.targets)
   /** Replayed `/compact` tracking during `session/load` for Antigravity. */
   private readonly agyReplayCompaction = new AgyReplayCompactionState()
   /** Active per-turn transient 404 retry budget and backoff timer for each agy session. */
@@ -1316,6 +1319,14 @@ export class AcpConnection implements AgentConnection {
         // The same for managed Auto, which keeps to these settings whatever agy's version.
         let autoAsks = agyAsks
 
+        const evalPlatform = this.hooks.platform ?? (process.platform as Platform)
+        const evalShell: 'posix' | 'powershell' =
+          evalPlatform === 'win32'
+            ? shellKindForPath(readWindowsEnv(this.hooks.env ?? {}, 'SHELL'), 'win32') === 'posix'
+              ? 'posix'
+              : 'powershell'
+            : 'posix'
+
         if (this.agy) {
           await this.readAgyConfigServers()
           agyMcp = resolveAgyMcpIdentity(asked, this.agyKnownMcpServers(ctx.params.sessionId))
@@ -1333,13 +1344,6 @@ export class AcpConnection implements AgentConnection {
           const userAskRules = autoMode
             ? await this.agyUserAskRules.read(this.hooks.home)
             : undefined
-          const evalPlatform = this.hooks.platform ?? (process.platform as Platform)
-          const evalShell: 'posix' | 'powershell' =
-            evalPlatform === 'win32'
-              ? shellKindForPath(readWindowsEnv(this.hooks.env ?? {}, 'SHELL'), 'win32') === 'posix'
-                ? 'posix'
-                : 'powershell'
-              : 'posix'
           const rulesWin = askRulesWin(this.version)
           if (!fullAccess && (autoMode || rulesWin)) {
             const asks = mustAsk(asked, await this.agyAskPolicies.read(), {
@@ -1526,6 +1530,7 @@ export class AcpConnection implements AgentConnection {
               toolEntryId: entryId,
               output,
               options,
+              ...(evalShell === 'powershell' ? { shell: evalShell } : {}),
               ...(mcpTool !== undefined ? { mcpTool } : {}),
               ...(riskDecision
                 ? {
@@ -3452,9 +3457,8 @@ export class AcpConnection implements AgentConnection {
               if (!target) return
               if (waiting) {
                 this.flushAgySuggestionBoundary(sessionId, target, true)
-                if (this.agyPendingCompact.delete(sessionId) && compactsAgy(this.version)) {
-                  this.showCompaction(sessionId)
-                }
+                // What became of one that was stopped shows only once its prompt ends.
+                if (!this.cancelTraces.has(sessionId)) this.agyPendingCompact.end(sessionId)
               }
               const commands = this.agyCommands.get(sessionId)
               if (commands) {
@@ -4757,7 +4761,7 @@ export class AcpConnection implements AgentConnection {
       state.hadReplyText = false
       const isCompact = sentCompact(prompt)
       state.isCompact = isCompact
-      if (isCompact) this.agyPendingCompact.add(sessionId)
+      if (isCompact && compactsAgy(this.version)) this.agyPendingCompact.start(sessionId)
       else this.agyPendingCompact.delete(sessionId)
       if (this.agyAcpUsageSupported && isAgyUsagePrompt(prompt)) {
         this.agyPromptUsageCapture.set(sessionId, [])
@@ -4789,7 +4793,6 @@ export class AcpConnection implements AgentConnection {
     let chunked: TokenTotals | null = null
     let called: TokenTotals | null = null
     let failed = false
-    let ranCompact = false
     let capturedUsageText: string | null = null
     let pendingSwitch = false
     let totalTokens: TokenTotals | null = null
@@ -4802,6 +4805,7 @@ export class AcpConnection implements AgentConnection {
       state.stripper.reset()
       state.messageId = null
       state.pendingMarker = null
+      this.agyPendingCompact.end(sessionId, 'failed') // What goes out next is another prompt.
     }
     try {
       for (;;) {
@@ -4956,6 +4960,7 @@ export class AcpConnection implements AgentConnection {
               this.targets.get(sessionId),
               'end',
             )
+            this.agyPendingCompact.end(sessionId)
           } else {
             this.finishAgySuggestion(sessionId, this.targets.get(sessionId), 'abort')
           }
@@ -4973,7 +4978,10 @@ export class AcpConnection implements AgentConnection {
       throw error
     } finally {
       if (this.prompting.get(sessionId) === promptToken) {
-        ranCompact = this.agyPendingCompact.delete(sessionId)
+        // The host ends the divider of one that was stopped.
+        const end = answer?.response.stopReason ?? (this.cancelTraces.has(sessionId) && 'cancelled')
+        if (end === 'cancelled') this.agyPendingCompact.delete(sessionId)
+        else this.agyPendingCompact.end(sessionId, 'failed')
         const usageChunks = this.agyPromptUsageCapture.get(sessionId)
         this.agyPromptUsageCapture.delete(sessionId)
         if (usageChunks && usageChunks.length > 0) capturedUsageText = usageChunks.join('')
@@ -5018,9 +5026,6 @@ export class AcpConnection implements AgentConnection {
     this.agyMetrics?.onPromptEnd(sessionId, result.stopReason)
     this.acpMetrics?.onPromptEnd(sessionId, result.stopReason, result.tokens)
     if (planning && result.stopReason === 'end_turn') await this.showPlan(sessionId)
-    if (this.agy && result.stopReason === 'end_turn' && compactsAgy(this.version)) {
-      if (ranCompact) this.showCompaction(sessionId)
-    }
     if (this.agy && result.stopReason === 'end_turn' && capturedUsageText) {
       const observedAt = Date.now()
       const parsed = parseAntigravityAcpUsage(capturedUsageText, observedAt)
@@ -6016,6 +6021,7 @@ export class AcpConnection implements AgentConnection {
       this.flushAgySuggestionBoundary(sessionId, this.targets.get(sessionId), false)
       const before = this.agyWait?.generationOf(sessionId)
       const outcome = await chain.steer(() => this.sendPrompt(sessionId, prompt))
+      if (this.isClosed || this.chains.get(sessionId) !== chain) return outcome // Its turn ended.
       this.flushAgySuggestionBoundary(sessionId, this.targets.get(sessionId), false)
       if (outcome === 'injected') {
         this.agyTurnNotice.delete(sessionId)
@@ -6025,12 +6031,10 @@ export class AcpConnection implements AgentConnection {
         this.agyStreamRetry?.onActivity(sessionId)
         const state = this.agySuggestions.get(sessionId)
         if (isCompact) {
-          this.agyPendingCompact.add(sessionId)
+          if (compactsAgy(this.version)) this.agyPendingCompact.start(sessionId, true)
           if (state) state.isCompact = true
         } else {
-          if (this.agyPendingCompact.delete(sessionId) && compactsAgy(this.version)) {
-            this.showCompaction(sessionId)
-          }
+          this.agyPendingCompact.end(sessionId)
           if (state) state.isCompact = false
         }
       }
@@ -6144,7 +6148,6 @@ export class AcpConnection implements AgentConnection {
     if (collector) collector.cancelled = true
     const startedAt = performance.now()
     if (this.agy) {
-      this.agyPendingCompact.delete(sessionId)
       this.agyNotFoundRetry.get(sessionId)?.cancel()
       this.finishAgySuggestion(sessionId, this.targets.get(sessionId), 'abort')
     }
@@ -7999,8 +8002,11 @@ export class AcpConnection implements AgentConnection {
       }
       return
     }
-    if (removal === 'close' || removal === 'close-unprompted' || removal === 'close-and-clean') {
+    if (closesHidden(removal)) {
       await this.closeSession(sessionId).catch(failed)
+      if (removal === 'close-unprompted-file') {
+        await removeUnpromptedOmpSession(sessionId, this.hooks).catch(failed)
+      }
       return
     }
     await this.deleteSession(sessionId).catch(failed)

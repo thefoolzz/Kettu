@@ -543,9 +543,9 @@ export function Inspector({
                   >
                     <span className="kv-example" data-effect={motion}>
                       {poster && !text ? (
-                        <img src={poster} alt="" draggable={false} />
+                        <img className="kv-example-content" src={poster} alt="" draggable={false} />
                       ) : (
-                        <span className="truncate">
+                        <span className="kv-example-content truncate">
                           {(c.scene?.title || c.text)?.slice(0, 4) || 'Aa'}
                         </span>
                       )}

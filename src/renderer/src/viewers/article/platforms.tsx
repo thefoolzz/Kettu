@@ -72,7 +72,7 @@ function ReelRail({ author }: { author?: string }) {
       <div className="post-profile">
         <Avatar author={author} />
         {author && (
-          <span>
+          <span className="post-profile-add">
             <Glyph icon={Add01Icon} size={15} />
           </span>
         )}

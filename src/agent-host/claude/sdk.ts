@@ -47,6 +47,8 @@ export interface ToolPermissionContext {
   blockedPath?: string
   /** The CLI would not offer to remember the answer. */
   suppressAlwaysAllowRule?: boolean
+  /** Auto mode could not check the call, so only the user may allow it: no plugin or saved answer. */
+  autoModeUnchecked?: boolean
 }
 
 export type PermissionResult =
@@ -238,6 +240,8 @@ export interface QueryOptions {
   spawnClaudeCodeProcess: (options: SpawnOptions) => ChildProcess
   abortController?: AbortController
   includePartialMessages?: boolean
+  /** Sends the `hook_*` messages of every hook, not just those of SessionStart and Setup. */
+  includeHookEvents?: boolean
   forwardSubagentText?: boolean
   perTaskStopAffordance?: boolean
   /** The level the session starts at, until its flag settings name another. */
@@ -256,6 +260,8 @@ export interface QueryOptions {
   permissionMode?: PermissionMode
   allowDangerouslySkipPermissions?: boolean
   canUseTool?: CanUseTool
+  /** Asks where auto mode's check does not run, such as behind a gateway, instead of refusing. */
+  askWhenAutoModeCannotCheck?: boolean
   /** Without it the SDK declines every MCP server's request that no hook answers. */
   onElicitation?: OnElicitation
   /** Callbacks Claude Code runs on its hook events, even with `disableAllHooks`. */
@@ -385,6 +391,7 @@ export interface ResultMessage {
   is_error: boolean
   result?: string
   errors?: string[]
+  permission_denials?: { tool_name: string; tool_use_id: string; auto_mode_unchecked?: string }[]
   stop_reason: string | null
   terminal_reason?: string
   user_message_uuid?: string

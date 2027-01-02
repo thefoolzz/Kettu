@@ -12,7 +12,8 @@ export interface ViewerRequest {
   /** The composer draft whose images follow the thread's. */
   draft: string | null
   item: ViewerItem
-  items?: ViewerItem[]
+  /** A standalone gallery in display order, including the item to open. */
+  items?: readonly ViewerItem[]
   multiple?: boolean
   reference?: ViewerItem
   references?: (ViewerItem & { role: import('@shared/picture-jobs').ReferenceRole })[]

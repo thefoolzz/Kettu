@@ -98,13 +98,13 @@
   height: var(--kv-gap);
   min-height: var(--kv-gap);
 }
-.kv-divider > div {
+.kv-divider > div:where(.kettu-grip) {
   width: calc(var(--spacing) * 0.5);
   background: var(--text-tertiary);
   opacity: 0.45;
 }
-.kv-divider:hover > div,
-.kv-divider[data-separator='active'] > div {
+.kv-divider:hover > div:where(.kettu-grip),
+.kv-divider[data-separator='active'] > div:where(.kettu-grip) {
   opacity: 1;
   background: var(--video-accent);
 }
@@ -335,25 +335,25 @@
 .kv-preset[aria-pressed='true'] .kv-example {
   box-shadow: 0 0 0 calc(2 * var(--hairline)) var(--video-accent);
 }
-.kv-preset:is(:hover, :focus-visible) .kv-example > * {
+.kv-preset:is(:hover, :focus-visible) .kv-example > :where(.kv-example-content) {
   animation-duration: calc(var(--duration-slow) * 4);
   animation-fill-mode: both;
   animation-timing-function: var(--ease-standard);
 }
-.kv-preset:is(:hover, :focus-visible) [data-effect='push'] > * {
+.kv-preset:is(:hover, :focus-visible) [data-effect='push'] > :where(.kv-example-content) {
   animation-name: kv-push;
 }
-.kv-preset:is(:hover, :focus-visible) [data-effect='pull'] > * {
+.kv-preset:is(:hover, :focus-visible) [data-effect='pull'] > :where(.kv-example-content) {
   animation-name: kv-push;
   animation-direction: reverse;
 }
-.kv-preset:is(:hover, :focus-visible) [data-effect='fade'] > * {
+.kv-preset:is(:hover, :focus-visible) [data-effect='fade'] > :where(.kv-example-content) {
   animation-name: kv-fade;
 }
-.kv-preset:is(:hover, :focus-visible) [data-effect='rise'] > * {
+.kv-preset:is(:hover, :focus-visible) [data-effect='rise'] > :where(.kv-example-content) {
   animation-name: kv-rise;
 }
-.kv-preset:is(:hover, :focus-visible) [data-effect='pan'] > * {
+.kv-preset:is(:hover, :focus-visible) [data-effect='pan'] > :where(.kv-example-content) {
   animation-name: kv-pan;
 }
 @keyframes kv-push {
@@ -384,11 +384,14 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .kv-preset .kv-example > * {
+  .kv-preset .kv-example > :where(.kv-example-content) {
     animation: none !important;
   }
 }
-:root:is([data-reduce-motion='always'], [data-motion-none]) .kv-preset .kv-example > * {
+:root:is([data-reduce-motion='always'], [data-motion-none])
+  .kv-preset
+  .kv-example
+  > :where(.kv-example-content) {
   animation: none !important;
 }
 .kv-field {

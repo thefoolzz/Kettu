@@ -14,6 +14,7 @@ import {
   Comment01Icon,
   Download04Icon,
   LeftToRightListDashIcon,
+  LinkSquare02Icon,
   MoreHorizontalIcon,
   PlayIcon,
   Search01Icon,
@@ -43,6 +44,9 @@ import {
 import { ThemePart } from '@renderer/features/theme-components/theme-part'
 import { longAgo } from '@renderer/lib/format'
 import { useNow } from '@renderer/lib/use-now'
+import { useSessionItems, useWindowItems } from '@renderer/features/tab-window/window-items'
+import { PutBackButton, SessionHeading } from '@renderer/features/tab-window/window-menu'
+import { ownTab } from '@renderer/lib/window-role'
 import type { ViewerMode } from '@renderer/stores/artifact-viewer'
 import { prefersReducedMotion } from '@renderer/stores/settings'
 import { articleActions, type ArticleActions } from './article-actions'
@@ -133,6 +137,8 @@ export interface BarProps {
   onPresent: (() => void) | null
   /** Shows it in the main area's viewer, from the side panel only. */
   onOpenMain: (() => void) | null
+  /** Moves it to a window of its own; null in that window and where there are none. */
+  onOwnWindow: (() => void) | null
   share: {
     id: string
     title: string
@@ -179,7 +185,7 @@ export function ViewerBar(props: BarProps) {
 function Bar(props: BarProps) {
   const { where, kind, title, switcher, onBack, place, version, historyOpen, onVersion } = props
   const { presence, onChat, onPresent, onOpenMain, share, exporting, menu } = props
-  const { t } = useTranslation(['artifacts', 'common'])
+  const { t } = useTranslation(['artifacts', 'common', 'shell'])
   const { tier, tight: narrow, leftCard, foldedZoom, barSave, videoActionsTarget } = useShell()
   const actions = useSlotActions('artifact.action', props.slot)
   const now = useNow()
@@ -344,6 +350,15 @@ function Bar(props: BarProps) {
     ...(onOpenMain
       ? [{ label: t('viewer.openInMain'), icon: SquareArrowExpand01Icon, onSelect: onOpenMain }]
       : []),
+    ...(props.onOwnWindow
+      ? [
+          {
+            label: t('shell:tabWindow.open'),
+            icon: LinkSquare02Icon,
+            onSelect: props.onOwnWindow,
+          },
+        ]
+      : []),
   ]
 
   const said: Array<readonly [RulerKey, string | null | undefined]> = [
@@ -416,13 +431,21 @@ function Bar(props: BarProps) {
     onPresent: tight ? onPresent : null,
     zoom: narrow ? foldedZoom : null,
   }
-  const more =
+  const moreMenu =
     moreProps &&
     (tight && exporting ? (
       <MoreWithExport {...moreProps} exporting={exporting} />
     ) : (
       <MoreMenu {...moreProps} exports={null} />
     ))
+  const more = ownTab() ? (
+    <>
+      {moreMenu}
+      <PutBackButton className="avs-btn" />
+    </>
+  ) : (
+    moreMenu
+  )
   const faces =
     presence && entries.length > 0 ? (
       <PresenceFaces
@@ -825,8 +848,13 @@ function MoreMenu({
   exports,
 }: MoreProps & { exports: MenuItem[] | null }) {
   const { t } = useTranslation('artifacts')
-  const items = useArtifactMenu(menu.target, menu.options)
+  const own = ownTab()
+  const inSession = own?.sessionId ? true : menu.options.inSession
+  const items = useArtifactMenu(menu.target, { ...menu.options, inSession })
+  const session = useSessionItems()
+  const window = useWindowItems()
   const lead: MenuItem[] = [
+    ...(own?.sessionId ? session : []),
     ...(who ? [who] : []),
     ...(onPresent ? [{ label: t('viewer.present'), icon: PlayIcon, onSelect: onPresent }] : []),
     ...(exports && exports.length > 0
@@ -834,7 +862,10 @@ function MoreMenu({
       : []),
     ...(zoom ? [{ label: zoom.label, icon: Search01Icon, submenu: zoom.items }] : []),
   ]
-  const groups = [lead, extra, items].filter((group) => group.length > 0)
+  const ends = items.filter((item) => item.danger)
+  const groups = (
+    own ? [lead, extra, items.filter((item) => !item.danger), window, ends] : [lead, extra, items]
+  ).filter((group) => group.length > 0)
   const all = groups.flatMap((group, i) =>
     i === 0 ? group : [{ ...group[0]!, divider: true }, ...group.slice(1)],
   )
@@ -842,6 +873,7 @@ function MoreMenu({
     <Dropdown
       align="end"
       className="k-av-more"
+      header={own ? <SessionHeading /> : undefined}
       items={all}
       trigger={({ open, toggle }) => (
         <Tooltip>

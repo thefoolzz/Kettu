@@ -3,6 +3,7 @@ import { useStableCallback } from '@renderer/features/session/composer/use-stabl
 import { isPending } from '@shared/artifact-comments'
 import { setViewerState } from '@renderer/stores/artifact-viewer'
 import { viewerToolContent } from '../comment-surface-context'
+import { openedBeside } from '../own-window'
 import { useComments } from '../use-comments'
 import { useArtifactAgentWork, useCommentBatches } from '../use-agent-work'
 import { invokeCanvasRevealHandler } from '../comment-stash'
@@ -130,7 +131,7 @@ export function useViewerDiscussion({
     page: state.page,
     opened: state.opened,
     controls,
-    beside: panel?.projectPath ? { panel: panel.panel, projectPath: panel.projectPath } : null,
+    beside: openedBeside(panel),
     content,
     area,
     root: frame,

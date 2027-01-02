@@ -9,6 +9,7 @@ import type {
   HostTargetProject,
   RemoteSessionSummary,
 } from '@shared/host-dispatch'
+import { effectiveContextWindow } from '@shared/context'
 import { WORKTREE_DEFAULT_REPO_LIMIT } from '@shared/git'
 import { hostStateText } from '@shared/host-reach'
 import { isReadOnlyModeValue } from '@shared/permission-modes'
@@ -30,7 +31,7 @@ import { WORKING, toolStatus } from './status'
 export function contextUsageOf(usage: SessionUsage | null | undefined): SessionContextUsage | null {
   if (!usage || usage.pending || !Number.isFinite(usage.used)) return null
   const used = Math.max(0, Math.round(usage.used))
-  const size = Number.isFinite(usage.size) ? Math.max(0, Math.round(usage.size)) : 0
+  const size = Math.round(effectiveContextWindow(usage))
   if (size > 0) return { used, size, percent: Math.min(100, Math.round((used / size) * 100)) }
   if (used > 0) return { used, size: null, percent: null }
   return null
@@ -272,12 +273,15 @@ export function modelsText(models: readonly ListAgentModel[]): string {
     )
   return models
     .map((model) => {
+      const name = model.name.replace(/\s+/g, ' ').trim()
+      const label =
+        name && name.toLowerCase() !== model.id.toLowerCase() ? `${model.id} (${name})` : model.id
       const details: string[] = []
       if (model.efforts) details.push(model.efforts.join(', '))
       if (hasVaryingTiers && model.service_tiers && model.service_tiers.length > 0) {
         details.push(`tiers: ${model.service_tiers.map((tier) => tier.id).join(', ')}`)
       }
-      return details.length > 0 ? `${model.id} [${details.join('; ')}]` : model.id
+      return details.length > 0 ? `${label} [${details.join('; ')}]` : label
     })
     .join(', ')
 }

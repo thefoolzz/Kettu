@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import type {
+  DeviceButton,
   DeviceEnvironment,
   DeviceEvent,
   DeviceInfo,
@@ -21,11 +22,13 @@ import { isNarrowWindow } from '@renderer/features/shell/narrow'
 import { errorMessage } from '@renderer/lib/host'
 import { i18n } from '@renderer/lib/i18n'
 import { isWeb } from '@renderer/lib/platform'
+import { ownTab } from '@renderer/lib/window-role'
 import { isSummaryBotWorkReadOnly } from '@renderer/stores/bots'
 import { pluginNameOf } from '@renderer/stores/plugin-names'
 import { useProjectsStore } from '@renderer/stores/projects'
 import { hostOfSession, useSessionsStore } from '@renderer/stores/sessions'
 import { isSurfaceKind } from '@renderer/stores/surface-tabs'
+import { awayTabs } from '@renderer/stores/tab-windows'
 import {
   addSideTab,
   closeSidePanel,
@@ -162,19 +165,39 @@ export async function loadDevices(): Promise<void> {
   }
 }
 
-export function inDevicePane(device: DeviceInfo, panel: string): boolean {
-  return device.sessionId === panel || (!isWeb && !!device.desktop)
+export function inDevicePane(device: DeviceInfo, panel: string, readOnly = false): boolean {
+  return device.sessionId === panel || (!readOnly && !isWeb && !!device.desktop)
 }
 
 /** Shared virtual phones and the session's own devices in inventory order. */
-export function devicesOf(devices: DeviceInfo[], panel: string): DeviceInfo[] {
-  return devices.filter((device) => inDevicePane(device, panel))
+export function devicesOf(devices: DeviceInfo[], panel: string, readOnly = false): DeviceInfo[] {
+  return devices.filter((device) => inDevicePane(device, panel, readOnly))
+}
+
+/** Pop-out windows belong to a session even when the desktop owns the device. */
+export function deviceOwner(device: DeviceInfo, panel: string): string {
+  return device.desktop ? DESKTOP_DEVICES : panel
 }
 
 function openOwner(panel: string, id: string): string {
   if (isWeb) return panel
   const device = useDevicesStore.getState().devices.find((item) => item.id === id)
   return id.startsWith('avd:') || (device && device.kind !== 'physical') ? DESKTOP_DEVICES : panel
+}
+
+/** A shared phone can be selected in several grids. Each keeps its remaining screens in place. */
+export function leaveAwayDevices(): void {
+  const { devices, selected } = useDevicesStore.getState()
+  const away = new Set(awayTabs('devices'))
+  if (!away.size) return
+  for (const [panel, id] of Object.entries(selected)) {
+    if (!away.has(id)) continue
+    const readOnly = isSummaryBotWorkReadOnly(useSessionsStore.getState().byId[panel])
+    const next = devices.find(
+      (device) => inDevicePane(device, panel, readOnly) && !away.has(device.id),
+    )
+    if (next) selectDevice(panel, next.id)
+  }
 }
 
 export async function openDevice(sessionId: string, deviceId: string): Promise<void> {
@@ -257,6 +280,13 @@ export function controlDevice(
     .catch((error: unknown) => toast(errorMessage(error)))
 }
 
+/** Presses a hardware button of the device. */
+export function pressDeviceButton(sessionId: string, deviceId: string, button: DeviceButton): void {
+  void window.kettu.devices
+    .request('devices.input', { deviceId, sessionId, input: { type: 'button', button } })
+    .catch((error: unknown) => toast(errorMessage(error)))
+}
+
 /** Shuts a simulator or emulator down; its tab stays, to start it again. */
 export async function shutDownDevice(sessionId: string, deviceId: string): Promise<void> {
   try {
@@ -329,7 +359,7 @@ export function onDeviceEvent(deviceId: string | null, listener: DeviceListener)
 export function initDevices(): void {
   // Carry a visible grid between local conversations when the next side panel is free.
   // A closed panel stays closed and the device host keeps the phones running either way.
-  if (!isWeb) {
+  if (!isWeb && !ownTab()) {
     useViewStore.subscribe((view, previous) => {
       if (
         view.layout === previous.layout ||
@@ -361,10 +391,12 @@ export function initDevices(): void {
   // From main, so a window that never opened the pane still hears it; a web page hears it from
   // the device host itself.
   const opened = ({ sessionId, deviceId }: { sessionId: string; deviceId: string }): void => {
-    if (!useSessionsStore.getState().byId[sessionId]) return
+    // The window of a tab stays on that tab, and a device in one of its own shows there.
+    if (ownTab() || !useSessionsStore.getState().byId[sessionId]) return
+    void loadDevices()
+    if (awayTabs('devices').includes(deviceId)) return
     selectDevice(sessionId, deviceId)
     addSideTab(sessionId, 'devices')
-    void loadDevices()
     const view = useViewStore.getState()
     const shown = view.sidePane[sessionId]
     const folded = !isWeb && view.sideLast[sessionId] === 'devices'

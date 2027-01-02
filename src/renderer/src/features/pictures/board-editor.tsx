@@ -112,7 +112,7 @@ export default function BoardEditor({
   beside: boolean
   spaceHeld: boolean
 }) {
-  const [items, setItems] = useState(request.items!)
+  const [items, setItems] = useState(() => request.items?.slice() ?? [request.item])
   const [original, setOriginal] = useState<HTMLImageElement | null>(null)
   const [overlay, setOverlay] = useState<HTMLDivElement | null>(null)
   const item = items[index]!

@@ -13,9 +13,12 @@ import {
 } from 'react'
 import {
   Comment01Icon,
+  Folder01Icon,
   Globe02Icon,
   LockPasswordIcon,
   MoreHorizontalIcon,
+  PinIcon,
+  PinOffIcon,
   RotateLeft01Icon,
   Tick02Icon,
 } from '@hugeicons/core-free-icons'
@@ -31,6 +34,8 @@ import { Button } from '@renderer/components/affect/button'
 import { AgentMark } from '@renderer/components/agents/agent-mark'
 import { DropdownMenu, DropdownMenuContent } from '@renderer/components/ui/dropdown-menu'
 import { toast } from '@renderer/components/ui/toast'
+import { AwayNote } from '@renderer/features/shell/away-tab'
+import { ArtifactViewer } from '@renderer/features/shell/parts'
 import { useDark } from '@renderer/hooks/use-dark'
 import { Tooltip, TooltipContent } from '@renderer/components/ui/tooltip'
 import { longAgo } from '@renderer/lib/format'
@@ -39,6 +44,7 @@ import { isMod } from '@renderer/lib/platform'
 import { useNow } from '@renderer/lib/use-now'
 import { restoreArtifact, type ArtifactStanding } from '@renderer/stores/artifacts'
 import { useWritingPlace } from '@renderer/stores/artifact-writing'
+import { useInTabWindow } from '@renderer/stores/tab-windows'
 import { useChanges } from '@renderer/features/session/entries/artifact-changes'
 import { TurnDots } from '@renderer/features/session/turn-dots'
 import { buttonAction, buttonData } from '@renderer/features/theme-components/data'
@@ -56,7 +62,6 @@ import { artifactTarget } from './actions/target'
 import { useArtifactMenu, type MenuOptions, type MenuTarget } from './menu-entries'
 import { artifactKind, daysLeft, matchAt, type ArtifactKind } from './model'
 import { ThumbnailSkeleton } from './artifact-loading'
-import { preloadViewer } from './lazy'
 import { KindSketch } from './sketch'
 import { usePartThumbnail, useThumbnail, type Thumbnail } from './thumbnails'
 import { useInView } from './use-in-view'
@@ -146,9 +151,16 @@ export const ArtifactCard = memo(function ArtifactCard({
   onOpen: (at?: OpenAt) => void
   menu: Omit<MenuOptions, 'onShare'>
   /**
-   * 产物列表页专用字段：是否为网格的 Tab 焦点锚点、延迟提示内容（支持惰性工厂避免静止期创建 JSX）及搜索高亮词。
+   * 产物列表页专用字段：是否为网格的 Tab 焦点锚点、延迟提示内容（支持惰性工厂避免静止期创建 JSX）、搜索高亮词、
+   * 所在文件夹的名字，以及置顶按钮（`marked`：静止时也带置顶标记）。
    */
-  page?: { tabbable: boolean; tip: ReactNode | (() => ReactNode); query?: string }
+  page?: {
+    tabbable: boolean
+    tip: ReactNode | (() => ReactNode)
+    query?: string
+    folder?: string | null
+    pin?: { on: boolean; marked: boolean; toggle: () => void }
+  }
   /** On the Artifacts page: multi-select state and toggle handler (also handles Cmd/Ctrl & Shift clicks). */
   selection?: {
     active: boolean
@@ -170,6 +182,7 @@ export const ArtifactCard = memo(function ArtifactCard({
   const kind = summary ? artifactKind(summary) : null
   const live = standing === 'live'
   const access = useAccess(id)
+  const inWindow = useInTabWindow('artifact', id)
   const writing = current && live && (summary?.editing.length ?? 0) > 0
   // Where the agent writes now, as its host tells; else as far as its last version tells, the
   // first place that version changed.
@@ -243,7 +256,7 @@ export const ArtifactCard = memo(function ArtifactCard({
   const metaKey = tile
     ? writing
       ? `w:${place ?? ''}`
-      : `${agent ?? ''}|${kindName ?? ''}|${outlineCount}|${seenFrom ?? ''}:${summary.version}|${at ?? ''}|${host ?? ''}|${access ?? ''}|${replies ?? ''}`
+      : `${agent ?? ''}|${kindName ?? ''}|${outlineCount}|${seenFrom ?? ''}:${summary.version}|${at ?? ''}|${host ?? ''}|${access ?? ''}|${replies ?? ''}|${page?.folder ?? ''}`
     : undefined
   const metaFit = useMetaFit(metaKey)
 
@@ -376,6 +389,7 @@ export const ArtifactCard = memo(function ArtifactCard({
   // What the element that opens the card does beside a press, whoever draws it.
   const gestures = {
     'data-artifact-card': form === 'tile' ? id : undefined,
+    'data-opens': page && opens && !selecting ? ('artifact' as const) : undefined,
     'aria-pressed': selecting ? isSelected : pressed,
     onContextMenu: hasMenu
       ? (event: MouseEvent) => {
@@ -387,7 +401,6 @@ export const ArtifactCard = memo(function ArtifactCard({
     onPointerEnter: tip
       ? (event: PointerEvent<HTMLElement>) => {
           if (event.pointerType === 'touch') return
-          if (opens && !selecting) preloadViewer()
           scheduleTip()
         }
       : undefined,
@@ -396,7 +409,7 @@ export const ArtifactCard = memo(function ArtifactCard({
     onFocus: tip
       ? (event: FocusEvent<HTMLElement>) => {
           if (event.currentTarget.matches(':focus-visible')) {
-            if (opens && !selecting) preloadViewer()
+            if (opens && !selecting) void ArtifactViewer.readAhead()
             scheduleTip()
           }
         }
@@ -435,6 +448,12 @@ export const ArtifactCard = memo(function ArtifactCard({
             {unseen && <i className="k-art__dot" role="img" aria-label={t('card.unseen')} />}
             {page?.query ? <Marked text={title} query={page.query} /> : title}
           </b>
+          {inWindow && <AwayNote className="k-art__window" />}
+          {page?.pin?.marked && (
+            <span className="k-art__pinned" role="img" aria-label={t('card.pinned')}>
+              <Icon icon={PinIcon} size={12} />
+            </span>
+          )}
         </span>
         {tile ? (
           <span ref={metaFit} className="ui-as-meta k-art__meta" data-tile="">
@@ -448,7 +467,7 @@ export const ArtifactCard = memo(function ArtifactCard({
                 <span className="k-art__kind" title={articleLabel(summary, true)}>
                   {kindName}
                 </span>
-                {outline && (
+                {outline && !page?.folder && (
                   <span className="k-art__count">
                     {`· ${t(outline.kind === 'slides' ? 'card.slides' : 'card.pages', {
                       count: outline.kind === 'slides' ? outline.slides : outline.pages.length,
@@ -463,7 +482,13 @@ export const ArtifactCard = memo(function ArtifactCard({
                   }`}
                 </span>
                 {time && <span className="k-art__time">· {time}</span>}
-                {host && <span className="k-art__host">{`· ${host}`}</span>}
+                {host && !page?.folder && <span className="k-art__host">{`· ${host}`}</span>}
+                {page?.folder && (
+                  <span className="k-art__folder">
+                    <Icon icon={Folder01Icon} size={12} />
+                    <span>{page.folder}</span>
+                  </span>
+                )}
                 {access && (
                   <span
                     className="k-art__shared"
@@ -566,6 +591,19 @@ export const ArtifactCard = memo(function ArtifactCard({
       onShare={() => setSharing(true)}
     />
   )
+  const pin = page?.pin
+  const pinButton = pin && live && (
+    <button
+      type="button"
+      tabIndex={-1}
+      className="k-art__more-btn"
+      aria-label={t(pin.on ? 'menu.unpin' : 'menu.pin')}
+      title={t(pin.on ? 'menu.unpin' : 'menu.pin')}
+      onClick={pin.toggle}
+    >
+      <Icon icon={pin.on ? PinOffIcon : PinIcon} size={14} />
+    </button>
+  )
   const restore = () =>
     void restoreArtifact(id).catch((error: unknown) =>
       toast(errorMessage(error), undefined, { tone: 'warning' }),
@@ -578,6 +616,7 @@ export const ArtifactCard = memo(function ArtifactCard({
       className="k-art"
       data-kind={kind ?? undefined}
       data-form={form}
+      data-on-page={page ? '' : undefined}
       data-open={pressed || undefined}
       data-held={held || undefined}
       data-gone={live ? undefined : standing}
@@ -602,7 +641,10 @@ export const ArtifactCard = memo(function ArtifactCard({
       )}
       {hasMenu && (
         // 位于标题右侧、卡片按钮之外，保持卡片自身的 Tab 焦点序独立；仅点击展开时才计算菜单项与挂载浮层。
-        <span className="k-art__more">{moreMenu}</span>
+        <span className="k-art__more" data-page={page ? '' : undefined}>
+          {pinButton}
+          {moreMenu}
+        </span>
       )}
       {share}
     </div>
@@ -686,6 +728,7 @@ export const ArtifactCard = memo(function ArtifactCard({
           dots: writing ? <TurnDots phase="working" /> : null,
           menu: hasMenu ? (
             <>
+              {pinButton}
               {moreMenu}
               {share}
             </>
@@ -803,6 +846,7 @@ function CardContextMenu({
           target={target}
           {...menu}
           onShare={shares && canShare ? onShare : undefined}
+          onClose={onClose}
         />
       </DropdownMenuContent>
     </DropdownMenu>

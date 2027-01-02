@@ -13,12 +13,14 @@ import type { VideoResource } from '@shared/video/catalog'
 import { onAppEvent } from '@renderer/app/events'
 import { toast } from '@renderer/components/ui/toast'
 import { readJson, writeJson } from '@renderer/lib/storage'
+import { ownTab } from '@renderer/lib/window-role'
 import { setViewerState } from '@renderer/stores/artifact-viewer'
 import { setPaneSelection } from '@renderer/stores/artifacts'
+import { composeInSession } from '@renderer/stores/tab-session'
 import { artifactShown, shownPanel, useViewStore } from '@renderer/stores/view'
 import { useSessionsStore } from '@renderer/stores/sessions'
 import { toAttachedArtifact } from '@renderer/features/session/composer/artifact-attachments'
-import { openArtifactInChat } from '../../send-targets'
+import { editInNewSession, openArtifactInChat } from '../../send-targets'
 import type { TemplateAction } from '../reference'
 import type { Library, View } from '../workbench'
 import type { DocumentHistory, Snapshot } from './project-history'
@@ -362,6 +364,13 @@ export function useVideoSelection({
     if (saved?.doc !== doc) {
       warn(t('templateUpdated'))
       return
+    }
+    // A detached tab can send the artifact to its session. Live selections belong to the pane.
+    const tab = ownTab()
+    if (tab?.kind === 'artifact' && tab.id === id) {
+      if (composeInSession(null)) return window.kettu.tabWindows?.showSession()
+      if (!summary) return warn(t('openFailed'))
+      return editInNewSession(summary.project, toAttachedArtifact(summary))
     }
     // Saving can finish after a tab or conversation switch.
     const current = useViewStore.getState()

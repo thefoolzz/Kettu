@@ -15,6 +15,7 @@ import { AgentFollowLayer } from '../agent-follow'
 import type { AgentFollow } from '../agent-follow-model'
 import { canvasWriterMarks, documentWriterMarks } from '../writer-marks'
 import { handOffPageErrors, handOffRepair } from '../page-error-handoff'
+import { openedBeside } from '../own-window'
 import type { SheetAgent } from '../page-sheet'
 import { useDocByline } from '../use-doc-byline'
 import {
@@ -63,7 +64,7 @@ export function useViewerAgents(
   const chatSession = useSessionsStore((s) => (sessionId ? (s.byId[sessionId] ?? null) : null))
 
   // A web page asks, and hands its errors to, the session it sits beside, or else the chat's.
-  const besideSession = useSessionsStore((s) => (panel ? (s.byId[panel.panel] ?? null) : null))
+  const besideSession = useSessionsStore((s) => s.byId[openedBeside(panel)?.panel ?? ''] ?? null)
   const target = besideSession ?? chatSession
   const sheetAgent = useMemo<SheetAgent | null>(() => {
     if (!target || !summary || !shown) return null

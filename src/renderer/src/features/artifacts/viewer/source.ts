@@ -4,6 +4,7 @@ import { isPictureBoard } from '@shared/picture-board'
 import { exitCompareMode } from '@shared/artifact-compare'
 import { hintArtifactHost } from '@renderer/lib/host'
 import { hostOfPath } from '@renderer/lib/host-paths'
+import { ownTab } from '@renderer/lib/window-role'
 import { setViewerState, useViewerState, type ViewerMode } from '@renderer/stores/artifact-viewer'
 import { useDeckSlide } from '@renderer/stores/artifact-deck'
 import { isNewSessionPanel, newSessionPanelHost, MAIN_ARTIFACT_PANEL } from '@renderer/stores/view'
@@ -107,8 +108,9 @@ export function useViewerSource(place: ViewerPlace) {
     () => availableModes(supportedModes, atHead, offline),
     [supportedModes, atHead, offline],
   )
-  // The library previews a video even when its editing tab is still open.
-  const requested = kind === 'video' && !panel ? 'view' : state.mode
+  // A library preview opens the video editor beside its chat. A detached tab edits in place.
+  const inLibrary = !panel && !ownTab()
+  const requested = kind === 'video' && inLibrary ? 'view' : state.mode
   const mode: ViewerMode = modes.includes(requested)
     ? requested
     : offline && requested === 'edit' && modes.includes('comment')
@@ -121,6 +123,7 @@ export function useViewerSource(place: ViewerPlace) {
   return {
     id,
     where: place.where,
+    inLibrary,
     panel,
     viewerPanel,
     onHost,

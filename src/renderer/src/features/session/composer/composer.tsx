@@ -1,10 +1,11 @@
-import { lazySoon } from '@renderer/components/lazy-part'
+import { lazyPart } from '@renderer/components/lazy-part'
 import { PartBoundary } from '@renderer/components/part-boundary'
 import {
   memo,
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -103,7 +104,6 @@ import {
   useSessionsStore,
 } from '@renderer/stores/sessions'
 import { beginArchivedSend } from '../send-with-switch'
-import { taskFrom, useTasksStore } from '@renderer/stores/tasks'
 import { useSuggestionsStore } from '@renderer/stores/workflow-suggestions'
 import {
   AgentModelPicker,
@@ -132,6 +132,7 @@ import { isSwarmBoardCommand } from '@renderer/features/swarm/swarm-model'
 import { useSwarmModel, type SwarmModelLabel } from '@renderer/features/swarm/use-swarm-model'
 import { SwarmWorkerModelControl } from '@renderer/features/swarm/swarm-worker-bar'
 import { useSwarmContext } from '@renderer/features/swarm/use-swarm'
+import { useStartedTask } from '@renderer/features/tasks/workflow-leave-out'
 import { Glyph } from '@renderer/features/shell/glyph'
 import { canOpenNewSide, openNewSide } from '@renderer/features/side-window/side-actions'
 import { withSideComposer, type SideComposer } from '@renderer/features/side-window/side-lazy'
@@ -144,6 +145,7 @@ import {
   reportQueueError,
   type QueueError,
 } from '../queue-stack-state'
+import { OpeningFoot } from '../session-states'
 import { useSessionView } from '../use-thread'
 import {
   commentsOf,
@@ -155,6 +157,7 @@ import { commentsMessage } from '../entries/reply-quote'
 import { CommentList } from './comment-list'
 import { awaitsAnswer, endedOnRejection } from '../turn-phase'
 import { useArrivalFocus } from './arrival-focus'
+import { AttachOnMessage } from './attach-on-message'
 import {
   attachmentContent,
   attachmentsBlock,
@@ -193,12 +196,13 @@ import {
 } from './expand-prompt'
 import { mentionSurfacesOf } from './mention-surfaces'
 import { FoldedOptions, OptionMenus } from './control-row'
-import { useModeControl } from './mode-control'
+import { useModeControl, type ModeControlProps } from './mode-control'
 import { ModeSwitchStrip } from './mode-switch-strip'
 import { composerExtraSelectOptions, isSelect, onCycleKeys } from './options'
 import { clearArrived, dismissPendingSend, draftSend, keepDraftSend, runsWith } from './draft-send'
 import { hasMessage } from './drafts'
 import { HistoryHeader } from './history-header'
+import { holdForBots } from './hold-for-bots'
 import { RewoundHeader } from './rewound-header'
 import { dialStops, type SelectOption } from './levels'
 import { nameOfModel, shownChoice } from './model-list'
@@ -222,6 +226,7 @@ import {
 import { nextChoice } from './modes'
 import { HeldStrip } from './held-strip'
 import { Notice } from './notice'
+import { useOpeningSession, useSendOnOpen } from './opening-session'
 import { OutOfCreditStrip } from './out-of-credit-strip'
 import { useAddMenu } from './add-menu'
 import { COMPOSER_EDITOR_SIZE } from './box-height'
@@ -230,7 +235,8 @@ import { PromptBox } from './prompt-box'
 import { PromptStashControl } from './prompt-stash-menu'
 import { usePromptStash } from './use-prompt-stash'
 import { VoiceInput } from './voice-input'
-import { ComposerCacheRow, ComposerNotices } from './cache-notice'
+import { ComposerNotices } from './cache-notice'
+import { ComposerCacheRow } from './cache-row'
 import { ContinueButton, QueueButton, SendButton } from './send-button'
 import { runGoalStopAction } from './goal-actions'
 import { ComposerStopControl, GoalComposerBar } from './goal-bar'
@@ -244,7 +250,7 @@ import { useSharedAccount } from './use-shared-account'
 import { pickScopeKey, type Select } from './use-pick'
 import { useBlockedEnter } from './use-blocked-enter'
 import { useSideChatCommands, useSlashCommands } from './use-slash-commands'
-import { BoxReads, useBoxText, usePromptBox, type BoxText, type Taken } from './use-prompt-box'
+import { BoxReads, useBoxText, usePromptBox, type Taken } from './use-prompt-box'
 import { useProviderDown } from './use-provider-down'
 import { useSessionFolder } from '@renderer/lib/session-folder'
 import { firstWaiting, pressWaitingCard } from '../waiting-card'
@@ -261,28 +267,16 @@ import { useAgentNewestLimits, useComposerProviderLimits } from './use-agent-pla
 import { useStableCallback } from './use-stable-callback'
 import type { InputHistoryPosition } from './use-input-history'
 
-const CrossHostDelegateDialog = lazySoon(() =>
+const CrossHostDelegateDialog = lazyPart(() =>
   import('./cross-host-delegate-dialog').then((module) => ({
     default: module.CrossHostDelegateDialog,
   })),
 )
 
-const ATTACH_AGAIN_MS = 60_000
-const attachAsked = new Map<string, number>()
 const NO_CONFIG: ConfigOption[] = []
-
-/**
- * Asks the host to attach a session whose agent was let go, as the user starts writing to it, so
- * the message need not wait for the agent to start. The host does it only for an agent that gains
- * from it, and lets the agent go again when no message follows.
- */
-function attachWhileTyping(sessionId: string): void {
-  const now = Date.now()
-  if (now - (attachAsked.get(sessionId) ?? -Infinity) < ATTACH_AGAIN_MS) return
-  attachAsked.set(sessionId, now)
-  // The send attaches it all the same, and says what failed.
-  host('sessions.attachEarly', { sessionId }).catch(() => {})
-}
+const NO_MODES: ModeControlProps = { approvalModes: [] }
+// Longer than the fade of the controls that come with the session, which has ended by then.
+const ARRIVED_MS = 600
 
 export interface ComposerProps {
   sessionId: string
@@ -437,28 +431,6 @@ const SwarmWorkerModelSlot = memo(function SwarmWorkerModelSlot({
     />
   )
 })
-
-/** Attaches a closed session as a message is started, not as it opens with a draft in it. */
-function AttachOnMessage({
-  box,
-  read,
-  attaches,
-  sessionId,
-}: {
-  box: { source: BoxText }
-  read: (text: string) => boolean
-  attaches: boolean
-  sessionId: string
-}) {
-  const holds = useBoxText(box, read)
-  const held = useRef(holds)
-  useEffect(() => {
-    const began = holds && !held.current
-    held.current = holds
-    if (began && attaches) attachWhileTyping(sessionId)
-  }, [holds, attaches, sessionId])
-  return null
-}
 
 const NO_PROVIDERS: readonly ModelProvider[] = []
 
@@ -722,7 +694,8 @@ function CrossHostDelegateModal({
  * The session's composer on affectUI's Chat Composer: the white card with **+**, the permission
  * mode, the model menu and Send over the text, and the gray tray under it: the host, the project
  * and the branch, then the prompt cache and the context. With `mustSwitch`, its agent can no
- * longer go on, so a message goes only once another agent is picked.
+ * longer go on, so a message goes only once another agent is picked. Before the session is read it
+ * takes text already, and its controls come with the session.
  */
 export const Composer = memo(function Composer(props: ComposerProps) {
   const { sessionId } = props
@@ -733,6 +706,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
       if (!sess) return null
       const lastEntryId = state.order.at(-1)
       return {
+        opening: null,
         id: sess.id,
         origin: sess.origin,
         agentId: sess.agentId,
@@ -757,8 +731,10 @@ export const Composer = memo(function Composer(props: ComposerProps) {
       }
     }),
   )
-  if (!session) return null
-  return <SideAwareComposerInner {...props} session={session} />
+  const opening = useOpeningSession(session ? null : sessionId)
+  const shown = session ?? opening
+  if (!shown) return null
+  return <SideAwareComposerInner {...props} session={shown} />
 })
 
 const SideAwareComposerInner = withSideComposer(ComposerInner)
@@ -782,6 +758,7 @@ function ComposerInner({
   const { t: tBots } = useTranslation('bots')
   const toolsTheme = useThemeComponent('composer.tools')
   const sessionId = session.id
+  const opening = session.opening !== null
   const isBotMain = session.origin === 'bot_main'
   const isSwarmWorker = Boolean(swarmWorker)
   const workerModel = useSwarmModel(
@@ -795,8 +772,6 @@ function ComposerInner({
   const ownBot = useBotsStore((s) =>
     isBotMain && session.bot ? s.byId[session.bot.botId] : undefined,
   )
-  // A task this conversation started still runs; what is said here goes to this agent alone.
-  const taskRunning = useTasksStore((s) => taskFrom(s.summaries, sessionId)?.status === 'running')
   // Workflow suggestion card the user clicked Edit on, while it is still waiting for an answer.
   const editingEntry = useSuggestionsStore((s) => s.editing[sessionId] ?? null)
   const editingCard = useSuggestionsStore((s) =>
@@ -812,13 +787,14 @@ function ComposerInner({
   // Another agent picked to take the session over with the next message, shown as its own.
   const rawPending = useAgentSwitchStore((s) => s.pending[sessionId] ?? null)
   const pendingSatisfied =
-    rawPending !== null && isPendingSwitchSatisfied(rawPending, session, mustSwitch)
+    rawPending !== null && !opening && isPendingSwitchSatisfied(rawPending, session, mustSwitch)
   const pending = pendingSatisfied ? null : rawPending
   useEffect(() => {
     if (pendingSatisfied) reconcilePendingSwitch(sessionId, session, mustSwitch)
   }, [pendingSatisfied, sessionId, session, mustSwitch])
   // Every agent here is one of the host the session is on.
   const hostId = hostOfSession(session)
+  const startedTask = useStartedTask(sessionId, hostId)
   const pendingEntry = useAgentOptionsStore((s) =>
     pending ? optionsOn(s, hostId)[pending.agentId] : undefined,
   )
@@ -921,8 +897,8 @@ function ComposerInner({
   const rolesEnabled = !isBotMain && !isSwarmWorker && session.origin !== 'task'
   const roles = useKettuRoles(hostId)
   useEffect(() => {
-    if (rolesEnabled) void loadKettuRoles(hostId)
-  }, [hostId, rolesEnabled])
+    if (rolesEnabled && !opening) void loadKettuRoles(hostId)
+  }, [hostId, rolesEnabled, opening])
   const currentRole = session.role ?? null
   const effectiveRoleRef =
     pending?.role !== undefined ? (pending.role?.ref ?? null) : (currentRole?.name ?? null)
@@ -1141,6 +1117,7 @@ function ComposerInner({
       : null,
   )
   const attaches =
+    !opening &&
     !archivedRestore &&
     status === 'closed' &&
     !isSwarmWorker &&
@@ -1470,7 +1447,7 @@ function ComposerInner({
     scopeKey: optionScopeKey,
     agentId: pending?.agentId ?? session.agentId,
   })
-  const modeControl = side?.mode ?? ownModeControl
+  const modeControl = opening ? NO_MODES : (side?.mode ?? ownModeControl)
 
   // A session shown, started or done with its turn focuses its composer, in the pane in focus
   // only, when the focus is nowhere in use, as after New session's composer gave way to it.
@@ -1480,8 +1457,23 @@ function ComposerInner({
   useEffect(() => {
     // A phone raises its keyboard only when the box is tapped.
     if (!focused || starting || phone) return
-    if (takesFocus()) box.editor.current?.focus()
-  }, [starting, ready, focused, box.editor, phone, takesFocus])
+    if (takesFocus(opening)) box.editor.current?.focus()
+  }, [starting, ready, focused, opening, box.editor, phone, takesFocus])
+
+  // What was not known while the session opened fades in where it belongs, once.
+  const wasOpening = useRef(opening)
+  useLayoutEffect(() => {
+    const el = root.current
+    const arrived = wasOpening.current && !opening
+    wasOpening.current = opening
+    if (!arrived || !el) return
+    el.dataset.arrived = ''
+    const timer = window.setTimeout(() => delete el.dataset.arrived, ARRIVED_MS)
+    return () => {
+      window.clearTimeout(timer)
+      delete el.dataset.arrived
+    }
+  }, [opening])
 
   // Clicking Edit on a workflow card brings the composer into view, focuses it and pulses its ring.
   const editingNonce = editingSuggestion?.nonce ?? 0
@@ -1519,7 +1511,7 @@ function ComposerInner({
       homes: botsState.homes,
       preferredHostId: hostId,
     })
-    if (!target) return false
+    if (!target) return holdForBots(sessionId, box.source)
     if (attachmentsBlock(attachments, raw)) return false
     const readyAttachments = attachments.filter(
       (item) => item.status === 'ready' && item.attachment !== null,
@@ -1766,7 +1758,11 @@ function ComposerInner({
     count: 0,
   })
   const submittingSend = sendingFor.sessionId === sessionId && sendingFor.count > 0
-  useLastProviderChoice(sessionId, session, optimisticProvider !== undefined || submittingSend)
+  useLastProviderChoice(
+    sessionId,
+    opening ? null : session,
+    optimisticProvider !== undefined || submittingSend,
+  )
   const trackSendStart = (): (() => void) => {
     const sid = sessionId
     setSendingFor((prev) =>
@@ -2563,13 +2559,15 @@ function ComposerInner({
     ? t(pendingSwitchBlock.key, pendingSwitchBlock.params)
     : null
   const unsendable =
-    mustSwitch && !pending
-      ? tSession('newSession.chooseAgentFirst')
-      : starting
-        ? t('prompt.waitForStart', { agent: agentName })
-        : withdrawn
-          ? t('controls.chooseModel')
-          : (pendingSwitchBlockedReason ?? blocked?.message ?? null)
+    session.opening === 'failed'
+      ? tSession('view.couldntOpen')
+      : mustSwitch && !pending
+        ? tSession('newSession.chooseAgentFirst')
+        : starting
+          ? t('prompt.waitForStart', { agent: agentName })
+          : withdrawn
+            ? t('controls.chooseModel')
+            : (pendingSwitchBlockedReason ?? blocked?.message ?? null)
   const blockedEnter = useBlockedEnter({
     reason: unsendable,
     waiting: unsendable !== null && unsendable === blocked?.message && blocked.adding,
@@ -2577,6 +2575,36 @@ function ComposerInner({
     attachments,
     send: () => send(live()),
   })
+  /** What a send key does with the message; while a turn runs, `secondary` is the other way. */
+  const submit = (now: ReturnType<typeof live>, secondary: boolean) => {
+    if (openSwarmBoardLocally()) return
+    if (activeDelegate) {
+      if (now.canDelegateSend) delegateNow()
+      else if (now.holds) blockedEnter.enter()
+      return
+    }
+    if (askBeside()) return
+    if (activeRunning && steering && secondary) {
+      if (providerSwitch?.mode === 'handoff') showStagedHandoffBlocked(providerSwitch)
+      else if (now.canQueue) queue(!effectiveSteerDefault && !hasPendingModelSwitch)
+      else if (now.holds) blockedEnter.enter()
+      return
+    }
+    if (now.canSend || now.canQueue) send(now)
+    else if (now.holds) blockedEnter.enter()
+  }
+  const onOpen = useSendOnOpen({
+    opening: session.opening,
+    source: box.source,
+    attachments,
+    send: (secondary) => submit(live(), secondary),
+  })
+  /** Send while the session opens: the message waits for it in the box. */
+  const sendOnOpen = (secondary: boolean) => {
+    if (!live().holds) return
+    if (session.opening === 'failed') blockedEnter.enter()
+    else onOpen.hold(secondary)
+  }
 
   const continueTurn = () => {
     if (!stopped || continuing) return
@@ -2592,8 +2620,8 @@ function ComposerInner({
   // A turn started, or the ending changed: its Continue is over.
   const stoppedKey = stopped?.key ?? null
   useEffect(() => {
-    if (stoppedKey === null) endContinue(sessionId)
-  }, [sessionId, stoppedKey])
+    if (stoppedKey === null && !opening) endContinue(sessionId)
+  }, [sessionId, stoppedKey, opening])
 
   const cancel = () => {
     resetStopSessionArm()
@@ -2624,7 +2652,8 @@ function ComposerInner({
   const paneId = usePane()?.paneId ?? null
   const sendFromReply = useEffectEvent(() => {
     const now = live()
-    if (now.canDelegateSend || now.canSend || now.canQueue) send(now)
+    if (opening) sendOnOpen(false)
+    else if (now.canDelegateSend || now.canSend || now.canQueue) send(now)
   })
   useEffect(
     () =>
@@ -2646,6 +2675,8 @@ function ComposerInner({
   }, [effort, effortReported])
   // Shift+Tab steps through the permission modes and Alt+E through the effort levels.
   const cycle = (category: 'mode' | 'thought_level') => {
+    // Not known yet, and the keys are not to leave the box instead.
+    if (opening) return true
     if (category === 'mode') {
       if (!mode) return false
       return modeControl.onApprovalCycle ? modeControl.onApprovalCycle() : true
@@ -2753,40 +2784,12 @@ function ComposerInner({
       sendKey === 'enter' ? !event.shiftKey && !isMod(event) : isMod(event) && !event.shiftKey
     const secondary =
       sendKey === 'enter' ? isMod(event) && !event.shiftKey : isMod(event) && event.shiftKey
-    if (image.active && (primary || secondary)) {
-      event.preventDefault()
-      if (!event.repeat) void image.send()
-      return
-    }
-    if ((primary || secondary) && openSwarmBoardLocally()) {
-      event.preventDefault()
-      return
-    }
-    if (activeDelegate) {
-      if (!primary && !secondary) return
-      event.preventDefault()
-      if (now.canDelegateSend) delegateNow()
-      else if (now.holds) blockedEnter.enter()
-      return
-    }
-    if ((primary || secondary) && askBeside()) {
-      event.preventDefault()
-      return
-    }
-    if (activeRunning && steering && secondary) {
-      event.preventDefault()
-      if (providerSwitch?.mode === 'handoff') {
-        showStagedHandoffBlocked(providerSwitch)
-        return
-      }
-      if (now.canQueue) queue(!effectiveSteerDefault && !hasPendingModelSwitch)
-      else if (now.holds) blockedEnter.enter()
-      return
-    }
     if (!primary && !secondary) return
     event.preventDefault()
-    if (now.canSend || now.canQueue) send(now)
-    else if (now.holds) blockedEnter.enter()
+    if (image.active) {
+      if (!event.repeat) void image.send()
+    } else if (opening) sendOnOpen(secondary)
+    else submit(now, secondary)
   }
 
   const runningPlaceholder = useRunningComposerPlaceholder(
@@ -2849,7 +2852,7 @@ function ComposerInner({
     hasSide: Boolean(side),
     sideRunningLine: side ? side.runningLine : null,
     runningPlaceholder,
-    taskRunning,
+    startedTask,
     idleLine,
   })
   const placeholder =
@@ -2878,6 +2881,17 @@ function ComposerInner({
   // message is; while idle-waiting on background work, the composer matches the idle Send button.
   const sendControlFor = (holds: boolean) => {
     if (image.active) return image.control(holds)
+    if (opening) {
+      return (
+        <SendButton
+          key="send"
+          disabled={!holds || session.opening === 'failed'}
+          waits={onOpen.held}
+          label={t('prompt.send')}
+          onClick={() => sendOnOpen(false)}
+        />
+      )
+    }
     const { canDelegateSend, canSend, canQueue } = can(holds, blocked)
     const sendDisabledReason =
       blocked && holds ? blocked.message : !isSwarmBoardDraft ? pendingSwitchBlockedReason : null
@@ -3019,7 +3033,9 @@ function ComposerInner({
   const retryHolds = useBoxText(box, (text) => box.pendingSendState !== null && holdsMessage(text))
   const retryAbility = can(retryHolds, blocked)
   const canRetrySendUnsure =
-    !box.disabled && (retryAbility.canSend || retryAbility.canQueue || isSwarmBoardDraft)
+    !opening &&
+    !box.disabled &&
+    (retryAbility.canSend || retryAbility.canQueue || isSwarmBoardDraft)
 
   const stableKeyDown = useStableCallback(onKeyDown)
   const stablePickModel = useStableCallback(handlePickModel)
@@ -3347,7 +3363,13 @@ function ComposerInner({
       data-editing-workflow={editingSuggestion ? '' : undefined}
     >
       <ThemeRegionBackground region="composer" />
-      <AttachOnMessage box={box} read={holdsMessage} attaches={attaches} sessionId={sessionId} />
+      <AttachOnMessage
+        box={box}
+        read={holdsMessage}
+        attaches={attaches}
+        opening={opening}
+        sessionId={sessionId}
+      />
       <ComposerNotices
         sharedAccount={sharedAccount.notice}
         sessionId={sessionId}
@@ -3388,6 +3410,7 @@ function ComposerInner({
             hostId={hostId}
             agentName={agentName}
             commands={commands}
+            commandsNote={opening ? 'loading' : null}
             placeholder={image.active ? (image.placeholder ?? idleLine) : placeholder}
             suggestion={image.active ? null : suggestion}
             label={
@@ -3408,13 +3431,14 @@ function ComposerInner({
           />
         }
         onFieldFocus={box.focus}
-        addSections={add.sections}
+        addSections={opening ? [] : add.sections}
         onAttach={add.onAttach}
         addDisabled={add.disabled}
         addRequest={box.addRequest}
         {...modeControl}
         start={
           !starting &&
+          !opening &&
           !side && (
             <>
               <OptionMenus
@@ -3431,6 +3455,7 @@ function ComposerInner({
           )
         }
         extra={
+          !opening &&
           !side && (
             <>
               <ComposerSlot box={box} />
@@ -3460,6 +3485,7 @@ function ComposerInner({
         }
         modelSlot={
           !starting &&
+          !opening &&
           (swarmWorker ? (
             <SwarmWorkerModelSlot
               sessionId={sessionId}
@@ -3529,7 +3555,20 @@ function ComposerInner({
           useRecording: t('controls.useRecording'),
         }}
         top={topTray}
-        foot={side ? side.renderError(shownError) : footTray}
+        foot={
+          side ? (
+            side.renderError(shownError)
+          ) : opening ? (
+            <OpeningFoot
+              agentId={session.agentId}
+              hostId={hostId}
+              failed={session.opening === 'failed'}
+              error={shownError}
+            />
+          ) : (
+            footTray
+          )
+        }
       />
       <SwitchConfirm
         work={switchWork}

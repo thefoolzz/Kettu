@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import type { DeviceInfo } from '@shared/device-host'
+import { tabWindowKey } from '@shared/tab-window'
 import { isExternalStarter } from '@shared/external-mcp'
 import { isWorkingSessionStatus } from '@shared/bots'
 import { Badge } from '@renderer/components/ui/badge'
@@ -60,6 +61,30 @@ function Holder({ sessionId }: { sessionId: string }) {
         {statusLabel}
       </Badge>
     </>
+  )
+}
+
+/** Keep the phone in the grid without opening a second stream while it has its own window. */
+export function AwayDevice({ device }: { device: DeviceInfo }) {
+  const { t } = useTranslation('shell')
+  const key = tabWindowKey({ kind: 'devices', id: device.id })
+  return (
+    <div className="kp-stage kp-device-standby">
+      <div className="kp-device-standby__body">
+        <PaneIcon icon={markOf(device)} size={24} className="text-tertiary" />
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={t('tabWindow.mark', { name: device.name })}
+          onClick={() => window.kettu.tabWindows?.show(key)}
+        >
+          {t('tabWindow.show')}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => window.kettu.tabWindows?.putBack(key)}>
+          {t('tabWindow.putBack')}
+        </Button>
+      </div>
+    </div>
   )
 }
 

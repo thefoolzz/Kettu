@@ -16,6 +16,7 @@ import {
 } from '@renderer/stores/view'
 import { useArtifactShares } from '../artifact-host'
 import { viewerActions } from '../actions/target'
+import { toOwnWindow } from '../own-window'
 import { errorCount } from '../page-error-handoff'
 import { usePageErrors } from '../page-errors'
 import { useAuthor } from '../use-versions'
@@ -84,7 +85,7 @@ export function ViewerToolbar({
   const rightKey = right?.key
   const shares = useArtifactShares(id, summary?.type)
   const webErrors = usePageErrors(webPage && url ? url.slice(0, -1) : null)
-  const switcher = useSwitcher(summary, surface === 'main')
+  const switcher = useSwitcher(summary, source.inLibrary)
   const panelSessionId = panel ? panelSession(panel.panel) : null
   const authorOf = useAuthor(id)
   const unseenBy = walk?.unseen
@@ -182,6 +183,7 @@ export function ViewerToolbar({
         : null,
     onPresent: present,
     onOpenMain: panel ? () => openArtifact(id) : null,
+    onOwnWindow: states.gone ? null : toOwnWindow(summary, panel),
     share,
     exporting: exporting && { ...exporting, onDownloadPng },
     menu: menuTarget && {

@@ -27,7 +27,6 @@ import { startFrameDrag, previewFrameDrag, previewMarquee, clearDragVisuals } fr
 import { AgentCursorStyles, AgentPointer } from '@renderer/components/affect/agent-cursors'
 import { Button } from '@renderer/components/affect/button'
 import { AgentMark } from '@renderer/components/agents/agent-mark'
-import { createShellResizeDeferrer } from '@renderer/features/shell/shell-resize'
 import { useHostHas } from '@renderer/lib/host-features'
 import { cameraGlide, openGlide, viewerCard } from '@renderer/lib/motion'
 import { slideClear } from './card-room'
@@ -675,19 +674,12 @@ export const CanvasEditor = memo(function CanvasEditor({
     }
     // The first paint must already use the saved camera or the fitted frame size.
     if (!fitted.current) syncSize(el.clientWidth, el.clientHeight)
-    const resizeDefer = createShellResizeDeferrer(el, () => {
-      syncSize(el.clientWidth, el.clientHeight)
-    })
     const observer = new ResizeObserver(([entry]) => {
-      if (resizeDefer.defer()) return
       if (!entry) return
       syncSize(entry.contentRect.width, entry.contentRect.height)
     })
     observer.observe(el)
-    return () => {
-      resizeDefer.dispose()
-      observer.disconnect()
-    }
+    return () => observer.disconnect()
   }, [refit, place, restore])
 
   useLayoutEffect(() => {

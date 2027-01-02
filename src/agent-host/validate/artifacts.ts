@@ -17,6 +17,7 @@ import {
 } from '@shared/artifact-comments'
 import { artifactPathProblem, isHtmlPath } from '@shared/artifact-files'
 import { DOCUMENT_ENTRY } from '@shared/artifact-document-anchors'
+import { parseDocQuoteRange } from '@shared/artifact-runtime/document-sheet'
 import { SNIPPET_CHARS } from '@shared/artifact-runtime/page-messages'
 import { ARTIFACT_ID, longer } from '@shared/artifacts'
 import { isDiagramId } from '@shared/diagram/format'
@@ -222,6 +223,10 @@ export function commentAnchor(value: unknown): CommentAnchor {
   if (typeof o.text !== 'string' || longer(o.text, SNIPPET_CHARS)) {
     throw invalidParams(`anchor.text must be text of at most ${SNIPPET_CHARS} characters`)
   }
+  const quoteRange = parseDocQuoteRange(o.quoteRange)
+  if (o.quoteRange !== undefined && (!quoteRange || !o.quote || o.path !== DOCUMENT_ENTRY)) {
+    throw invalidParams('anchor.quoteRange must be a non-empty range for a document quote')
+  }
   return {
     version: version(o, 'version'),
     path: anchorPath(o),
@@ -234,6 +239,7 @@ export function commentAnchor(value: unknown): CommentAnchor {
     ...(o.point === undefined ? {} : { point: anchorPoint(o.point) }),
     ...(o.area === undefined ? {} : { area: anchorArea(o.area) }),
     ...(o.quote === undefined ? {} : { quote: anchorQuote(o.quote) }),
+    ...(quoteRange && { quoteRange }),
     missing: false,
   }
 }

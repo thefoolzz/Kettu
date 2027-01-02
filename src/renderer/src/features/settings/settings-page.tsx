@@ -1,5 +1,14 @@
+import '@renderer/styles/affect/settings-appearance.css'
+import '@renderer/styles/affect/settings-shortcuts.css'
+import '@renderer/styles/affect/settings-remote.css'
+import '@renderer/styles/affect/settings-harnesses.css'
+import '@renderer/styles/affect/settings-ssh.css'
+import '@renderer/styles/affect/settings-archived.css'
+import '@renderer/styles/affect/settings-model-line.css'
+import '@renderer/styles/sync-settings.css'
 import {
   Fragment,
+  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -17,6 +26,8 @@ import {
 import { useTranslation } from 'react-i18next'
 import { popupOpen } from '@renderer/app/shortcuts'
 import { AgentMarkHost } from '@renderer/components/agents/agent-mark-host'
+import { useReadyValue } from '@renderer/components/lazy-part'
+import { PartBoundary } from '@renderer/components/part-boundary'
 import { Icon } from '@renderer/components/affect/app-shell'
 import { css as modelsCss } from '@renderer/components/affect/settings-models'
 import { css as prefsCss } from '@renderer/components/affect/settings-preferences'
@@ -56,6 +67,7 @@ import {
   type SettingsSection,
 } from '@renderer/stores/view'
 import { guardSettingsNavigation } from '@renderer/stores/unsaved-guard'
+import { ArchivedSection } from './archived-section-def'
 import { SetButton, Skel } from './controls'
 import { HostPicker } from './host-picker'
 import { HOST_SECTIONS } from './host-sections'
@@ -163,6 +175,10 @@ function useShownHost(): string | null {
   return shown
 }
 
+function creatorParent(section: SettingsPart) {
+  return isWeb ? undefined : CREATOR_PARENT[section as SettingsSection]
+}
+
 function SettingsLayout({
   all,
   scope,
@@ -233,16 +249,28 @@ function SettingsLayout({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the rows' words gain their English names
   }, [searching, needle, sections, hasEnglish])
   const shown = useViewStore((s) => s.settings.section)
-  const requestedItem = useViewStore((s) => s.settings.item)
   const target = !isWeb && shown === 'updates' ? 'about' : shown
-  const page = sections.find((s) => s.id === target) ?? sections[0]!
-  const active = page.id
-  const item = shown === active ? requestedItem : null
-  const parent = isWeb ? undefined : CREATOR_PARENT[active as SettingsSection]
-  const selected = parent ?? active
+  const active = sections.find((s) => s.id === target)?.id ?? sections[0]!.id
+  const selected = creatorParent(active) ?? active
+  const item = useViewStore((s) => (s.settings.section === active ? s.settings.item : null))
+  // Keep sidebar selection immediate while deferring heavy section mounts so clicks paint first.
+  const deferredActive = useDeferredValue(active)
+  const deferredItem = useDeferredValue(item)
+  const deferredView = useMemo(
+    () => ({ active: deferredActive, item: deferredItem }),
+    [deferredActive, deferredItem],
+  )
+  const readyView = useReadyValue(
+    deferredView,
+    deferredActive === 'storage' && deferredItem === 'archived' ? ArchivedSection : null,
+  )
+  const readyActive = readyView.active
+  const readyItem = readyView.item
   const phone = usePhoneWindow()
   // A phone shows one screen at a time: the list, the search over it with its results, or a page.
   const phoneView = searching ? 'results' : shown ? 'page' : 'list'
+  const page = sections.find((s) => s.id === readyActive) ?? sections[0]!
+  const parent = creatorParent(page.id)
   const hostPage = HOST_SECTIONS.has(page.id)
   // Another host's values show once it sent them, never the defaults in their place.
   const waiting = scope.useSettingsStore((s) => !s.loaded) && hostPage && scope.hostId !== null
@@ -254,9 +282,9 @@ function SettingsLayout({
   useSettingsNavGlide(navList, !phone && !themedNav)
   const [jump, setJump] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
-  const lastItem = useRef(item)
+  const lastItem = useRef(readyItem)
   // What the page showed when it last moved, so a flashed row's jump ending keeps its place.
-  const lastShown = useRef({ active, item, searching })
+  const lastShown = useRef({ active: readyActive, item: readyItem, searching })
 
   // Opening a section from elsewhere, such as the app menu, leaves the results behind.
   const [seen, setSeen] = useState(active)
@@ -379,7 +407,10 @@ function SettingsLayout({
     // Redirect legacy Browser / Permissions site & always-allow rows into Always allow sub-pages.
     if (
       (active === 'browser' || (active === 'permissions' && item === null)) &&
-      (asked === 'allowed-sites' || asked === 'remembered-sites')
+      (asked === 'allowed-sites' ||
+        asked === 'remembered-sites' ||
+        asked === 'risky-links' ||
+        asked === 'image-sites')
     ) {
       openSettingsRow('permissions', 'always-allow-sites', asked)
       return
@@ -428,14 +459,15 @@ function SettingsLayout({
   useLayoutEffect(() => {
     const view = scroller.current
     const left = lastItem.current
-    lastItem.current = item
+    lastItem.current = readyItem
     const shown = lastShown.current
-    const moved = shown.active !== active || shown.item !== item || shown.searching !== searching
-    lastShown.current = { active, item, searching }
+    const moved =
+      shown.active !== readyActive || shown.item !== readyItem || shown.searching !== searching
+    lastShown.current = { active: readyActive, item: readyItem, searching }
     if (!view) return
     const row = jump ? view.querySelector<HTMLElement>(`[data-setting-row="${jump}"]`) : null
     const found =
-      left && !item && !searching
+      left && !readyItem && !searching
         ? view.querySelector<HTMLElement>(`[data-item-row="${left}"]`)
         : null
     if (row) {
@@ -451,7 +483,7 @@ function SettingsLayout({
     } else if (moved && !jump) {
       view.scrollTop = 0
     }
-  }, [active, item, searching, jump, scope.hostId, waiting, page])
+  }, [readyActive, readyItem, searching, jump, scope.hostId, waiting, page])
 
   useEffect(() => {
     if (!flash) return
@@ -463,7 +495,7 @@ function SettingsLayout({
     if (searching) return
     const activeNav = navList.current?.querySelector<HTMLElement>('[aria-current="page"]')
     activeNav?.scrollIntoView({ block: 'nearest' })
-  }, [page.id, searching])
+  }, [selected, searching])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -580,7 +612,7 @@ function SettingsLayout({
                 back above its title the bar takes the place of. */}
           <button type="button" onClick={settingsBack} className="k-back">
             <Icon icon={ArrowLeft01Icon} size={16} />
-            {item ? page.title : parent ? t(`sections.${parent}`) : t('page.title')}
+            {readyItem ? page.title : parent ? t(`sections.${parent}`) : t('page.title')}
           </button>
           <button
             type="button"
@@ -600,45 +632,48 @@ function SettingsLayout({
           <AgentMarkHost.Provider value={hostPage ? scope.hostId : null}>
             <div
               key={
-                (item ? `${page.id}/${item}` : page.id) + (hostPage ? `@${scope.hostId ?? ''}` : '')
+                (readyItem ? `${page.id}/${readyItem}` : page.id) +
+                (hostPage ? `@${scope.hostId ?? ''}` : '')
               }
               className="ui-as-page ui-sg ui-ss ui-sm ui-spf kettu-settings__body"
-              data-section={!searching && !item ? page.id : undefined}
+              data-section={!searching && !readyItem ? page.id : undefined}
             >
               {searching && <SearchResults query={needle} hits={hits} count={hitCount} onGo={go} />}
               {/* Keep the active settings page/editor mounted during search so unsaved drafts survive typing. */}
               <div hidden={searching}>
-                {parent && !phone && !item && (
+                {parent && !phone && !readyItem && (
                   <button type="button" onClick={settingsBack} className="k-back">
                     <Icon icon={ArrowLeft01Icon} size={16} />
                     {t(`sections.${parent}`)}
                   </button>
                 )}
-                {item && page.itemPage ? (
-                  waiting ? (
-                    <SettingsSkeleton />
-                  ) : unread !== null ? (
-                    <SettingsUnread hostId={scope.hostId!} error={unread} />
-                  ) : (
-                    page.itemPage(item)
-                  )
-                ) : (
-                  <section aria-labelledby={`settings-${page.id}`}>
-                    {page.hero ?? (
-                      <PageHeader id={`settings-${page.id}`} title={page.title}>
-                        {page.description}
-                      </PageHeader>
-                    )}
-                    {waiting ? (
+                <PartBoundary fallback={<SettingsSkeleton />}>
+                  {readyItem && page.itemPage ? (
+                    waiting ? (
                       <SettingsSkeleton />
                     ) : unread !== null ? (
                       <SettingsUnread hostId={scope.hostId!} error={unread} />
                     ) : (
-                      <SectionBody section={page} />
-                    )}
-                    {!waiting && unread === null && page.footer}
-                  </section>
-                )}
+                      page.itemPage(readyItem)
+                    )
+                  ) : (
+                    <section aria-labelledby={`settings-${page.id}`}>
+                      {page.hero ?? (
+                        <PageHeader id={`settings-${page.id}`} title={page.title}>
+                          {page.description}
+                        </PageHeader>
+                      )}
+                      {waiting ? (
+                        <SettingsSkeleton />
+                      ) : unread !== null ? (
+                        <SettingsUnread hostId={scope.hostId!} error={unread} />
+                      ) : (
+                        <SectionBody section={page} />
+                      )}
+                      {!waiting && unread === null && page.footer}
+                    </section>
+                  )}
+                </PartBoundary>
               </div>
             </div>
           </AgentMarkHost.Provider>

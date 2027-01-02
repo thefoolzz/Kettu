@@ -42,6 +42,19 @@ vi.stubEnv('ELECTRON_RENDERER_URL', 'http://localhost:5173')
 
 const {
   absolutePath,
+  canReloadWindow,
+  chooseProgramDialogOptions,
+  isTrusted,
+  mayUse,
+  notificationSoundPresetArg,
+  optionalNotificationSoundScenarioArg,
+  registerTrayIpc,
+  registerWindowReloadIpc,
+  unsavedGuardNames,
+  whenSettled,
+} = await import('./ipc')
+const { openSessionBrowserLink } = await import('./browser/ipc')
+const {
   browserDevToolsMode,
   browserCertErrorId,
   browserDialogId,
@@ -49,19 +62,8 @@ const {
   browserFindOptions,
   browserFindText,
   browserTabId,
-  canReloadWindow,
-  chooseProgramDialogOptions,
-  isTrusted,
   isValidBrowserSessionId,
-  mayUse,
-  notificationSoundPresetArg,
-  optionalNotificationSoundScenarioArg,
-  openSessionBrowserLink,
-  registerTrayIpc,
-  registerWindowReloadIpc,
-  unsavedGuardNames,
-  whenSettled,
-} = await import('./ipc')
+} = await import('./browser/ipc-args')
 const { openSshConfigFile, registerSshVaultIpc, sshAgentDeps } = await import('./ssh-vault-ipc')
 const { isRevoked, watchSubframes } = await import('./subframes')
 const { createDevToolsWindow, markOverlay, markPanel, reloadMainWindow } = await import('./window')

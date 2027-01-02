@@ -5,6 +5,7 @@ import { create } from 'zustand'
 import { PLUGIN_ID } from '@shared/plugins'
 import { PLUGIN_VIEW_ID, type PluginViewParams } from '@shared/plugin-views'
 import type { AgentId } from '@shared/thread'
+import { offersPane } from '@renderer/features/shell/developer-tools'
 
 /**
  * What the side panel shows: the kind of its row's selected tab, or `surfaces`, the blank tab,
@@ -136,6 +137,36 @@ const SINGLE_TABS: readonly SidePane[] = [
 
 export function isSingleTab(pane: SidePane | null | undefined): pane is SingleTab {
   return !!pane && SINGLE_TABS.includes(pane)
+}
+
+export function savedSingleTabs(
+  saved: Record<string, SingleTab[]> | undefined,
+  sideOrder: Record<string, string[]>,
+  sideLast: Record<string, SidePane>,
+  sidePane: Record<string, SidePane>,
+) {
+  const sideTabs: Record<string, SingleTab[]> = {}
+  for (const [panel, tabs] of Object.entries(saved ?? {})) {
+    if (!Array.isArray(tabs)) continue
+    const kept = tabs.filter((tab) => isSingleTab(tab) && offersPane(tab))
+    if (kept.length > 0) sideTabs[panel] = [...new Set(kept)]
+  }
+  // Several legacy device tabs now share one pane, in the first one's position.
+  for (const [panel, order] of Object.entries(sideOrder)) {
+    if (!order.some((key) => key.startsWith('devices:') && key !== 'devices:')) continue
+    sideOrder[panel] = [
+      ...new Set(order.map((key) => (key.startsWith('devices:') ? 'devices:' : key))),
+    ]
+    if (!sideTabs[panel]?.includes('devices')) {
+      sideTabs[panel] = [...(sideTabs[panel] ?? []), 'devices']
+    }
+  }
+  for (const [panel, pane] of [...Object.entries(sideLast), ...Object.entries(sidePane)]) {
+    if (isSingleTab(pane) && !sideTabs[panel]?.includes(pane)) {
+      sideTabs[panel] = [...(sideTabs[panel] ?? []), pane]
+    }
+  }
+  return sideTabs
 }
 
 const SURFACE_PANES: readonly SidePane[] = ['terminal', 'browser', 'surfaces']

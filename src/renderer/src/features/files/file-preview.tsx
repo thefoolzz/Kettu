@@ -1,5 +1,6 @@
 import { BoundedMap } from '@renderer/lib/bounded-map'
 import {
+  use,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -16,13 +17,11 @@ import {
   Cancel01Icon,
   Comment01Icon,
   Download01Icon,
+  DrawingModeIcon,
   FileNotFoundIcon,
   FloppyDiskIcon,
-  FolderOpenIcon,
   GitCompareIcon,
-  Link01Icon,
   MessageAdd01Icon,
-  MoreHorizontalIcon,
   RotateClockwiseIcon,
 } from '@hugeicons/core-free-icons'
 import type { TFunction } from 'i18next'
@@ -36,7 +35,6 @@ import {
   isMarkdownPath,
   isMarkdownRendered,
   resolveOpenFileTarget,
-  type ResolvedOpenFileTarget,
 } from '@shared/files'
 import type { ChangeStatus } from '@shared/git'
 import { selectMarkdownFileTarget, type ResolvedMarkdownFileLink } from '@shared/markdown-file-link'
@@ -61,13 +59,6 @@ import {
 } from '@shared/media'
 import { Skeleton } from '@renderer/components/ui/skeleton'
 import { MarkdownTocTrigger } from '@renderer/components/markdown-toc'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@renderer/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
 import { emitAppEvent } from '@renderer/app/events'
 import {
   PaneContext,
@@ -75,25 +66,22 @@ import {
   PaneIcon,
   PanelButton,
 } from '@renderer/features/shell/panel-button'
+import { PaneTitleContext } from '@renderer/features/shell/pane-title'
 import { openComputerSettings } from '@renderer/features/settings/host-sections'
-import { createShellResizeDeferrer } from '@renderer/features/shell/shell-resize'
+import {
+  FILES_NARROW,
+  FILES_TIGHT,
+  useNarrowerThan,
+} from '@renderer/features/tab-window/title-room'
 import { usePreviewChoice } from '@renderer/features/slots/preview-choice'
 import { FileSlot, PreviewChoiceMenu } from '@renderer/features/slots/preview-slot'
 import { useHostsStore } from '@renderer/stores/hosts'
-import {
-  canDownloadFromProject,
-  downloadHostFile,
-  downloadProjectFile,
-  transferHostIdOf,
-} from '@renderer/stores/transfers'
-import { DrawingModeIcon } from '@hugeicons/core-free-icons'
-import { openViewer } from '@renderer/stores/viewer'
+import { canDownloadFromProject } from '@renderer/stores/transfers'
 import { panelSession } from '@renderer/stores/view'
+import { openViewer } from '@renderer/stores/viewer'
 import { useWebHostStore } from '@renderer/stores/web-host'
 import { bytes, clock } from '@renderer/lib/format'
-import { errorMessage } from '@renderer/lib/host'
 import { hostOfPath } from '@renderer/lib/host-paths'
-import { i18n } from '@renderer/lib/i18n'
 import { fileManagerName, formatShortcut, isMod, isWeb } from '@renderer/lib/platform'
 import { cn } from '@renderer/lib/utils'
 import { playerFailure } from '@renderer/features/session/media/failure'
@@ -145,20 +133,20 @@ import { PathCopy, PreviewEditToggle } from './file-header'
 import { FileCommentPop, type AnchorBox } from './file-comment-pop'
 import { clampRectToBounds, type AnchorRect } from './file-note-model'
 import { isHtmlFile, previewHtml, useHtmlPreview } from './html-preview'
-import { EncodingPassedOver, EncodingSubmenu } from './encoding-menu'
+import { EncodingPassedOver } from './encoding-menu'
+import { FileMore } from './file-more'
+import { downloadOpenFileTarget, revealFile } from './file-tools'
 import { fileQuote, linesPassage, selectedPassage, type FilePassage } from './file-quote'
 import { mentionPaths, quoteInComposer, useComposerTarget } from './mention-lines'
 import type { PassageAt } from './passage-actions'
 import { askAboutPassage, usePassageComment } from './passage-send'
-import { resolveFilePath } from './file-location'
 import { rootFileDisplayPath } from './multi-root'
-import { copyPaths } from './operations'
 import { nameOf } from './paths'
 import { PreviewSelectionToolbar } from './preview-selection-toolbar'
 import type { DocumentFailure } from './document-failure'
-import { toLocalDesktopPath, useIsLocallyOpenablePath } from './wsl-local'
+import { useIsLocallyOpenablePath } from './wsl-local'
 
-const CodeEditor = lazyPart(() => import('./code-editor'))
+const CodeEditor = lazyPart(() => import('./load-code-editor').then((m) => m.loadCodeEditor()))
 const PdfStage = lazyPart(() => import('./pdf-viewer'))
 const WordStage = lazyPart(() => import('./word-viewer'))
 const SheetStage = lazyPart(() => import('./sheet-viewer'))
@@ -233,7 +221,6 @@ export function FilePreview({
   }
   const office = officeFormatOf(relPath)
   const preview = usePreviewChoice(fileRoot, relPath, file)
-  const local = useIsLocallyOpenablePath(fileRoot)
   const remoteDownloadable = canDownloadFromProject(fileRoot)
   const triggerDownload = (): void => downloadOpenFileTarget(fileTarget)
   const sessionId = panelSession(panel)
@@ -519,13 +506,17 @@ export function FilePreview({
       at,
     })
   }
-  // With a passage selected, only that passage goes, not the whole file.
-  const canReference =
-    (!!composerTarget || (floatingChat.active && !!floatingChat.sessionId)) && !file.agent
+  const titled = use(PaneTitleContext) !== null
+  const fold = useNarrowerThan(FILES_NARROW) && titled
+  const tight = useNarrowerThan(FILES_TIGHT) && titled
+  // With a passage selected, only that passage goes, not the whole file. A window of the files' own
+  // stands beside the session's composer, which then takes it rather than the chat in the preview.
+  const toChat = floatingChatOpen && !titled
+  const canReference = (!!composerTarget || toChat) && !file.agent
   const mention = (): void => {
     if (!canReference) return
     const passage = passageIn(root.current, projectPath, file, source)
-    if (floatingChat.active && floatingChat.sessionId) {
+    if (toChat) {
       attachPassageToFloatingChat(passage, false)
       return
     }
@@ -552,6 +543,29 @@ export function FilePreview({
     contentKind: file.content?.kind,
     selected,
   })
+  const svg = isSvgFile(relPath) && !!file.content
+  const asSource = markdown ? !rendered(file, source) : svgSource
+  const mode = markdown || svg ? (asSource ? 'edit' : 'preview') : null
+  const chooseMode = (next: 'preview' | 'edit'): void => {
+    if (!markdown) {
+      showSvgSource(next === 'edit')
+      return
+    }
+    const captured = modeAnchorCaptureRef.current?.() ?? null
+    setPendingModeAnchor(captured ? { viewKey: activeViewKey, mode: next, anchor: captured } : null)
+    if (next === 'edit') useFilesStore.setState({ markdownSource: true })
+    else showMarkdownRendered(projectPath, file.path)
+  }
+  const tocTrigger = hasMarkdownToc && (
+    <MarkdownTocTrigger
+      open={tocOpen}
+      count={tocHeadings.length}
+      variant="bar"
+      controlsId={tocPanelId}
+      onToggle={() => setTocOpen(!tocOpen)}
+    />
+  )
+  const edited = fold && file.dirty && !file.saving
   return (
     <div
       ref={root}
@@ -574,8 +588,9 @@ export function FilePreview({
       <PaneContext
         tools={
           <>
-            {file.saving && <span className="kp-doc__status">{t('preview.saving')}</span>}
-            {file.dirty && !file.saving && (
+            {titled && tocTrigger}
+            {file.saving && !fold && <span className="kp-doc__status">{t('preview.saving')}</span>}
+            {file.dirty && !file.saving && !fold && (
               <>
                 <PanelButton
                   label={t('preview.revert')}
@@ -629,29 +644,8 @@ export function FilePreview({
                 </PanelButton>
               )}
             {picture && <ZoomControls zoom={picture.zoom} controls={picture.controls} size="xs" />}
-            {markdown && (
-              <PreviewEditToggle
-                value={rendered(file, source) ? 'preview' : 'edit'}
-                onChange={(next) => {
-                  const captured = modeAnchorCaptureRef.current?.() ?? null
-                  setPendingModeAnchor(
-                    captured ? { viewKey: activeViewKey, mode: next, anchor: captured } : null,
-                  )
-                  if (next === 'edit') {
-                    useFilesStore.setState({ markdownSource: true })
-                  } else {
-                    showMarkdownRendered(projectPath, file.path)
-                  }
-                }}
-              />
-            )}
-            {isSvgFile(relPath) && file.content && (
-              <PreviewEditToggle
-                value={svgSource ? 'edit' : 'preview'}
-                onChange={(next) => showSvgSource(next === 'edit')}
-              />
-            )}
-            {page && sessionId && (
+            {mode && !fold && <PreviewEditToggle value={mode} onChange={chooseMode} />}
+            {page && sessionId && !fold && (
               <PanelButton
                 label={t('htmlPreview.inKettu')}
                 onClick={() => void previewHtml(sessionId, relPath)}
@@ -660,11 +654,15 @@ export function FilePreview({
               </PanelButton>
             )}
             {onShowDiff && (
-              <PanelButton label={t('preview.showChanges')} onClick={onShowDiff}>
+              <PanelButton
+                label={t('preview.showChanges')}
+                pressed={titled ? false : undefined}
+                onClick={onShowDiff}
+              >
                 <PaneIcon icon={GitCompareIcon} />
               </PanelButton>
             )}
-            {headerNote.mounted && (
+            {headerNote.mounted && !titled && (
               <PanelButton
                 label={
                   headerNote.unavailable ? t('preview.addNoteSelectHint') : t('preview.addNote')
@@ -675,81 +673,45 @@ export function FilePreview({
                 <PaneIcon icon={Comment01Icon} />
               </PanelButton>
             )}
-            {canReference && (
+            {canReference && !tight && (
               <PanelButton label={referenceLabel} onClick={mention}>
                 <PaneIcon icon={MessageAdd01Icon} />
               </PanelButton>
             )}
-            {remoteDownloadable && (
+            {remoteDownloadable && !titled && (
               <PanelButton label={t('transfer.download')} onClick={triggerDownload}>
                 <PaneIcon icon={Download01Icon} />
               </PanelButton>
             )}
-            <DropdownMenu>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <DropdownMenuTrigger
-                      render={
-                        <button
-                          type="button"
-                          aria-label={t('panel.more')}
-                          className="kp-tool app-region-no-drag"
-                        />
-                      }
-                    />
-                  }
-                >
-                  <PaneIcon icon={MoreHorizontalIcon} />
-                </TooltipTrigger>
-                <TooltipContent>{t('panel.more')}</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end" className="w-56">
-                {remoteDownloadable && (
-                  <DropdownMenuItem onClick={triggerDownload}>
-                    <PaneIcon icon={Download01Icon} size={16} />
-                    {t('transfer.download')}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem onClick={() => copyPaths(fileRoot, [relPath], false)}>
-                  <PaneIcon icon={Link01Icon} size={16} />
-                  {t('tree.copyPath')}
-                </DropdownMenuItem>
-                {!file.agent && (
-                  <DropdownMenuItem onClick={() => copyPaths(fileRoot, [relPath], true)}>
-                    <PaneIcon icon={Link01Icon} size={16} />
-                    {t('tree.copyRelativePath')}
-                  </DropdownMenuItem>
-                )}
-                {local && (
-                  <DropdownMenuItem onClick={() => revealFile(fileRoot, relPath)}>
-                    <PaneIcon icon={FolderOpenIcon} size={16} />
-                    {t('preview.showIn', { name: fileManagerName() })}
-                  </DropdownMenuItem>
-                )}
-                {encoding && (
-                  <EncodingSubmenu
-                    target={encodingTarget}
-                    shown={encoding}
-                    // The edits are of the text as it was read.
-                    disabled={file.dirty || file.saving}
-                    onChosen={() => readAgain(projectPath, file.path)}
-                  />
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <FileMore
+              panel={panel}
+              target={fileTarget}
+              encoding={
+                encoding && {
+                  target: encodingTarget,
+                  shown: encoding,
+                  // The edits are of the text as it was read.
+                  disabled: file.dirty || file.saving,
+                  onChosen: () => readAgain(projectPath, file.path),
+                }
+              }
+              folded={{
+                modes: mode && fold ? { value: mode, onChange: chooseMode } : null,
+                save: edited ? () => void saveFile(projectPath, file.path) : null,
+                revert: edited ? () => discardEdits(projectPath, file.path) : null,
+                inBrowser:
+                  fold && page && sessionId ? () => void previewHtml(sessionId, relPath) : null,
+                reference: tight && canReference ? { label: referenceLabel, run: mention } : null,
+                addNote:
+                  titled && headerNote.mounted && !headerNote.unavailable
+                    ? openSelectionReview
+                    : null,
+              }}
+            />
           </>
         }
       >
-        {hasMarkdownToc && (
-          <MarkdownTocTrigger
-            open={tocOpen}
-            count={tocHeadings.length}
-            variant="bar"
-            controlsId={tocPanelId}
-            onToggle={() => setTocOpen(!tocOpen)}
-          />
-        )}
+        {tocTrigger}
         <PathCopy path={displayPath} />
         {change && <ChangeBadge status={change} />}
       </PaneContext>
@@ -1134,30 +1096,6 @@ function NextStep({
       {file.missing ? t('preview.closeTab') : t('common:actions.retry')}
     </button>
   )
-}
-
-/** Shows the file in the file manager; a failure says why in a toast. */
-function revealFile(projectPath: string, path: string) {
-  const resolved = resolveFilePath(projectPath, path).absolutePath ?? path
-  const target = toLocalDesktopPath(resolved, projectPath)
-  if (!target) {
-    toast(i18n.t('files:preview.openFailed'), undefined, { tone: 'warning' })
-    return
-  }
-  window.kettu.shell
-    .showItem(target)
-    .catch((failure: unknown) => toast(errorMessage(failure), undefined, { tone: 'warning' }))
-}
-
-/** Downloads a resolved open-file target using its workspace root and relative (or agent) path. */
-function downloadOpenFileTarget(target: ResolvedOpenFileTarget): void {
-  if (!canDownloadFromProject(target.root)) return
-  if (target.isAgent) {
-    const hostId = transferHostIdOf(target.root)
-    if (hostId) void downloadHostFile(hostId, target.path)
-    return
-  }
-  void downloadProjectFile(target.root, target.path)
 }
 
 /** The bar goes once answered, and its button with it, so the text takes the focus back. */
@@ -1881,17 +1819,11 @@ function PictureStage({
 
   useEffect(() => {
     if (!element) return
-    const syncStage = () => setStage({ width: element.clientWidth, height: element.clientHeight })
-    const resizeDefer = createShellResizeDeferrer(element, syncStage)
     const observer = new ResizeObserver(([entry]) => {
-      if (resizeDefer.defer()) return
       if (entry) setStage({ width: entry.contentRect.width, height: entry.contentRect.height })
     })
     observer.observe(element)
-    return () => {
-      resizeDefer.dispose()
-      observer.disconnect()
-    }
+    return () => observer.disconnect()
   }, [element])
 
   useEffect(() => {

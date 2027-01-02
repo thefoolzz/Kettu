@@ -33,7 +33,7 @@ import {
   isWeb,
 } from '@renderer/lib/platform'
 import { cn } from '@renderer/lib/utils'
-import { selectDraft, useAttachmentsStore } from '@renderer/stores/attachments'
+import { useAttachmentsStore } from '@renderer/stores/attachments'
 import { useThreadsStore } from '@renderer/stores/threads'
 import {
   closedViewer,
@@ -168,10 +168,13 @@ async function fileSource(
 function ViewerLayer({ request, closing }: { request: ViewerRequest; closing: boolean }) {
   const { t } = useTranslation(['session', 'common'])
   const reduceMotion = useReducedMotionConfig()
+  const standalone = request.items !== undefined
   const thread = useThreadsStore((s) =>
-    !request.items && request.sessionId ? (s.replicas[request.sessionId]?.state ?? null) : null,
+    !standalone && request.sessionId ? s.replicas[request.sessionId]?.state : undefined,
   )
-  const draft = useAttachmentsStore(selectDraft(request.draft ?? ''))
+  const draft = useAttachmentsStore((s) =>
+    !standalone && request.draft ? s.byDraft[request.draft] : undefined,
+  )
   const startedEditing = useViewerStore((s) => s.startedEditing)
   const editing = useViewerStore((s) => s.editing)
   const [overlay, setOverlay] = useState<HTMLDivElement | null>(null)
@@ -182,12 +185,14 @@ function ViewerLayer({ request, closing }: { request: ViewerRequest; closing: bo
   }, [])
   const [revisions, setRevisions] = useState(() => new Map<string, ViewerItem>())
   const all = useMemo(() => {
-    if (request.items) return request.items.map((item) => revisions.get(item.key) ?? item)
-    const items = [
+    const items = request.items ?? [
       ...(thread ? threadItems(thread, request.projectPath) : []),
-      ...(request.draft ? draftItems(request.draft, draft) : []),
+      ...(request.draft && draft ? draftItems(request.draft, draft) : []),
     ]
-    return items.some((item) => item.key === request.item.key) ? items : [...items, request.item]
+    const gallery = items.some((item) => item.key === request.item.key)
+      ? items
+      : [...items, request.item]
+    return revisions.size ? gallery.map((item) => revisions.get(item.key) ?? item) : gallery
   }, [thread, draft, request, revisions])
 
   const [sources, setSources] = useState(() => new Map<string, Source>())

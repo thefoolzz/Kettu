@@ -4,6 +4,7 @@ import { open, realpath } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import type { CustomScheme, Session, WebFrameMain } from 'electron'
 import {
+  isMediaType,
   MEDIA_SCHEME,
   MEDIA_TOKEN,
   mediaUrlToken,
@@ -29,6 +30,20 @@ const MAX_GRANTS = 2_000
  * the renderer its URL over different channels, so the URL can arrive first.
  */
 export const GRANT_WAIT_MS = 1_000
+
+export function isMediaGrant(value: unknown, maxLength: number): value is MediaGrantRecord {
+  if (typeof value !== 'object' || value === null) return false
+  const { token, path, mimeType, sessionId } = value as Record<string, unknown>
+  return (
+    typeof token === 'string' &&
+    MEDIA_TOKEN.test(token) &&
+    typeof path === 'string' &&
+    path.length > 0 &&
+    path.length <= maxLength &&
+    isMediaType(mimeType) &&
+    (sessionId === null || (typeof sessionId === 'string' && sessionId.length <= maxLength))
+  )
+}
 
 /** The grants the host issued this run, oldest first. */
 export class MediaGrants {

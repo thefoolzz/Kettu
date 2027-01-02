@@ -383,7 +383,7 @@ html:has(.article[data-embedded]) {
   color: var(--emphasis);
   font-family: var(--font-display);
 }
-.article-block strong + * {
+.article-block strong + :where(p, ul, ol) {
   margin-top: calc(2 * var(--spacing));
 }
 .article-row:is([data-style='warning'], [data-style='important']) aside {

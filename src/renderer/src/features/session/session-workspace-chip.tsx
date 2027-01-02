@@ -15,7 +15,6 @@ import {
   PlusSignIcon,
 } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
-import type { SessionSummary } from '@shared/agent-host'
 import {
   MAX_PROJECT_SCRIPTS,
   PROJECT_SCRIPT_COMMAND_MAX,
@@ -24,7 +23,6 @@ import {
   type ProjectScript,
   type ProjectScriptIcon,
 } from '@shared/project-scripts'
-import type { SessionView } from '@shared/thread'
 import { Button } from '@renderer/components/ui/button'
 import { Input } from '@renderer/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@renderer/components/ui/popover'
@@ -42,8 +40,10 @@ import {
   upsertProjectScript,
 } from '@renderer/lib/workspace-popover'
 import { useProjectsStore } from '@renderer/stores/projects'
+import type { SteadySummary } from '@renderer/stores/session-nodes'
 import { useHeaderChip } from './header-chip'
 import { runProjectScriptInTerminal, SCRIPT_ICON_GLYPH, scriptFailed } from './project-scripts'
+import type { SessionHead } from './session-head'
 import { useSessionWorkspaceModel, type SessionWorkspaceModel } from './session-header-hooks'
 import { TurnDots } from './turn-dots'
 import { WORKTREE_ICON } from './worktree/worktree-icon'
@@ -66,8 +66,8 @@ export function SessionWorkspaceChip({
   open: controlledOpen,
   onOpenChange,
 }: {
-  summary: SessionSummary
-  session: SessionView | undefined
+  summary: SteadySummary
+  session: SessionHead | undefined
   model?: SessionWorkspaceModel | null
   /** Held by the top bar, whose More menu opens the same popover to manage project scripts. */
   open?: boolean
@@ -162,7 +162,7 @@ export function SessionWorkspacePopover({
   onOpenChange,
   anchor,
 }: {
-  summary: SessionSummary
+  summary: SteadySummary
   model: SessionWorkspaceModel
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -205,7 +205,7 @@ export function SessionWorkspacePopoverContent({
   onClose,
 }: {
   model: SessionWorkspaceModel
-  summary?: SessionSummary
+  summary?: SteadySummary
   showHeader?: boolean
   onClose?: () => void
 }) {

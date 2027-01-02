@@ -16,6 +16,7 @@ import type { Logger } from '../log'
 import type { IdentityCipher } from '../remote-identity'
 import { listenLoopback, type Loopback } from './loopback'
 import {
+  accountLimits,
   AccountNetworkError,
   AccountServiceError,
   DAEMON_CLIENT,
@@ -72,6 +73,12 @@ export const DEFAULT_FLUSH_TIMEOUT_MS = 3_000
 
 // Only an account response without a works field can select the legacy sharing API.
 const UNCHECKED_LIMITS = { workOrigin: null, plan: null, usage: null, points: null }
+
+export interface StoredSignIn {
+  stored: StoredAccount | null
+  /** Its file is there and did not read, which does not mean signed out. */
+  unread: boolean
+}
 
 export interface AccountOptions {
   file: string
@@ -285,16 +292,28 @@ export class Account {
     }
   }
 
-  /** Reads the stored sign-in, without the network or decrypting its token. */
-  static async load(options: AccountOptions): Promise<Account> {
+  /** Reads the stored sign-in. */
+  static async read(file: string, log: Logger): Promise<StoredSignIn> {
     let unread = false
-    const stored = await readAccount(options.file, (message) => options.log.warn(message)).catch(
+    const stored = await readAccount(file, (message) => log.warn(message)).catch(
       (error: unknown) => {
-        options.log.error(`Could not read ${options.file}`, error)
+        log.error(`Could not read ${file}`, error)
         unread = error instanceof UnreadFileError
         return null
       },
     )
+    return { stored, unread }
+  }
+
+  /**
+   * Uses the stored sign-in, `signIn` when it is read already, without the network or decrypting
+   * its token.
+   */
+  static async load({
+    signIn,
+    ...options
+  }: AccountOptions & { signIn?: StoredSignIn }): Promise<Account> {
+    const { stored, unread } = signIn ?? (await Account.read(options.file, options.log))
     const account = new Account(options, stored)
     if (unread) {
       noteUnread(options.file, async () => {
@@ -1079,13 +1098,7 @@ export class Account {
       this.stored = stored
       this.lastPersistedToken = stored.token
       this.clearPendingPersist()
-      this.limits = {
-        ...(me.workOrigin !== undefined && { workOrigin: me.workOrigin }),
-        plan: me.plan,
-        usage: me.usage,
-        points: me.points,
-        ...(me.wallet && { wallet: me.wallet }),
-      }
+      this.limits = accountLimits(me)
       this.relayGroupsCache = parseAccountRelayGroups(me.relayGroups) ?? null
       this.access = { token: tokens.accessToken, expiresAt: tokens.accessExpiresAt }
       if (this.avatar?.url !== stored.profile.avatarUrl) this.avatar = null
@@ -1110,13 +1123,7 @@ export class Account {
     if (!stored) return
     const generation = this.generation
     const { profile, subscription } = stored
-    const limits = {
-      ...(me.workOrigin !== undefined && { workOrigin: me.workOrigin }),
-      plan: me.plan,
-      usage: me.usage,
-      points: me.points,
-      ...(me.wallet && { wallet: me.wallet }),
-    }
+    const limits = accountLimits(me)
     const limitsChanged = JSON.stringify(limits) !== JSON.stringify(this.limits)
     const nextGroups = parseAccountRelayGroups(me.relayGroups)
     const groupsChanged = nextGroups !== undefined && this.setRelayGroups(nextGroups)

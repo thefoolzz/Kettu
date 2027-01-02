@@ -51,6 +51,7 @@ import {
   type DiagramStarter,
 } from '@shared/diagram-embed'
 import type { ValidatorsOf } from './types'
+import { shelfPatch } from '../artifact-shelf'
 import { requestShapes } from './shapes'
 import type { Platform } from '@shared/platform'
 
@@ -200,6 +201,8 @@ export function artifactsValidators(platform: Platform): ValidatorsOf<'artifacts
       return { ...(deleted === undefined ? {} : { deleted }), ...knownTypes(o) }
     },
     'artifacts.hidden': none,
+    'artifacts.shelf': none,
+    'artifacts.changeShelf': (params) => ({ patch: shelfPatch(fields(params).patch) }),
     'artifacts.read': (params) => {
       const o = fields(params)
       return {

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SESSION_DEVICE_LIMIT, type DeviceInfo } from '@shared/device-host'
 import { slotShows } from '@shared/plugin-slots'
@@ -25,15 +25,9 @@ import {
 } from '@renderer/stores/devices'
 import { panelSession } from '@renderer/stores/view'
 import { isRunning } from './device-marks'
+import { DeviceExtensionContext, useDeviceMenuExtensions } from './device-menu'
 
 const SlotBody = lazyPart(() => import('@renderer/features/slots/slot-body'))
-
-interface ExtensionActions {
-  entries: readonly PluginEntry[]
-  show: (entry: PluginEntry, target?: DeviceInfo | 'add') => void
-}
-
-const Actions = createContext<ExtensionActions | null>(null)
 
 /** Keep the dialog mounted while devices join or leave the pane. */
 export function DeviceExtensionProvider({
@@ -155,10 +149,10 @@ export function DeviceExtensionProvider({
     </Dialog>
   )
   return (
-    <Actions value={{ entries, show }}>
+    <DeviceExtensionContext value={{ entries, show }}>
       {children}
       {dialog}
-    </Actions>
+    </DeviceExtensionContext>
   )
 }
 
@@ -172,7 +166,7 @@ export function DeviceExtensions({
   full: boolean
 }) {
   const { t } = useTranslation('devices')
-  const actions = useContext(Actions)
+  const actions = useContext(DeviceExtensionContext)
   if (!actions) return null
   const buttons = actions.entries.filter((entry) =>
     slotShows(entry.source.decl, { at: connected ? 'connected' : 'empty' }),
@@ -195,25 +189,17 @@ export function DeviceExtensions({
 }
 
 export function DeviceMenuExtensions({ device }: { device: DeviceInfo }) {
-  const actions = useContext(Actions)
-  if (device.platform !== 'android' || !actions) return null
-  return actions.entries
-    .filter((entry) => slotShows(entry.source.decl, { at: 'device' }))
-    .map((entry) => (
-      <DropdownMenuItem
-        key={entry.key}
-        disabled={!device.leaseId || !isRunning(device)}
-        onClick={() => actions.show(entry, device)}
-      >
-        <PaneIcon icon={entry.icon} size={16} />
-        {entry.label}
-      </DropdownMenuItem>
-    ))
+  return useDeviceMenuExtensions(device).map((item) => (
+    <DropdownMenuItem key={item.key} disabled={item.disabled} onClick={item.onSelect}>
+      <PaneIcon icon={item.icon} size={16} />
+      {item.label}
+    </DropdownMenuItem>
+  ))
 }
 
 /** Start with the plugin's setup actions when this computer has no devices yet. */
 export function NewDeviceActions() {
-  const actions = useContext(Actions)
+  const actions = useContext(DeviceExtensionContext)
   const entries = actions?.entries.filter((entry) => slotShows(entry.source.decl, { at: 'add' }))
   if (!actions || !entries?.length) return null
   return (

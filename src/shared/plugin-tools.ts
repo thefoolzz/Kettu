@@ -79,6 +79,7 @@ export const PLUGIN_TOOL_GROUPS = {
     ...each(AGENT, [
       'suggest_workflow',
       'revoke_workflow_suggestion',
+      'manage_task',
       'report_step',
       'pick_step_agents',
     ]),

@@ -68,7 +68,7 @@ import type {
 } from './config-sync-bridge'
 import type { PluginRecallList } from './plugin-recalls'
 import type { PluginRemoteAnswer, PluginRemoteCall } from './plugin-remote'
-import { PLUGIN_PATH_SETTING_CHARS } from './plugin-settings'
+import type { AndroidSdkChoice } from './android-sdk'
 import type {
   PluginSyncBackendAnswer,
   PluginSyncBackendCall,
@@ -98,7 +98,8 @@ import type { FollowStepState, LiveQuickOptions } from './remote/push'
 import type { AgentId, HarnessId } from './thread'
 import type { UpdateResumeSession } from './update-resume'
 
-export type { ReportBuildResult }
+export type { ReportBuildResult, AndroidSdkChoice }
+export { readAndroidSdk } from './android-sdk'
 
 export interface BusySession {
   sessionId: string
@@ -127,6 +128,12 @@ export interface BackgroundWork {
 export interface BusyCounts {
   running: number
   waiting: number
+}
+
+/** The memory of the host's process in MB: its JavaScript heap, and all of it. */
+export interface HostMemory {
+  heapMb: number
+  rssMb: number
 }
 
 /**
@@ -197,6 +204,8 @@ export type MainToHost =
       fakeAgentPath: string | null // tools/fake-agent/main.ts in development, or from KETTU_FAKE_AGENT
       threadWorkerPath: string // the thread worker's bundle, which main builds beside the host's
       usageWorkerPath: string // the usage worker's bundle, built the same way
+      // `kettu-core`, which does the usage worker's work in a process of its own; absent for the worker.
+      corePath?: string | null
       // The Antigravity SQLite worker's bundle, built the same way; optional in tests.
       agyWorkerPath?: string
       // The session router's bundle, which a per-session agent's process runs under the user's Node.js.
@@ -235,7 +244,9 @@ export type MainToHost =
     }
   // The port travels in the transfer list. `events` names the only events the port takes, as the
   // menu bar panel's takes its agents and routines alone; without it the port takes every event.
-  | { type: 'host:connect'; windowId: number; events?: readonly string[] }
+  // With `early`, the host still starts: it answers the first requests of a launch, keeps the others
+  // until it has started, and says so on the port.
+  | { type: 'host:connect'; windowId: number; events?: readonly string[]; early?: true }
   // A paired device's session, which may do less than a window. In the desktop app the port
   // travels in the transfer list; under Node.js this is the first message on the socket's port.
   | { type: 'host:connect'; device: PortDevice }
@@ -816,8 +827,10 @@ export type HostToMain =
   // Makes the key store's backup key if it has none; main pushes host:market-keys with it, then answers.
   | { type: 'host:mcp-backup-key'; callId: number }
   | { type: 'host:ready' }
-  /** The answer to main's own `host:alive`. */
-  | { type: 'host:alive' }
+  // It still starts, but has read what a launch asks for first, so the app's windows may connect.
+  | { type: 'host:early' }
+  /** The answer to main's own `host:alive`, with what the process holds. */
+  | ({ type: 'host:alive' } & HostMemory)
   // The harnesses whose user program the host's first start found, in the order to add them: the
   // settings' owner adds their default agents and records the first start as done.
   | { type: 'host:first-start'; harnesses: HarnessId[] }
@@ -1171,28 +1184,6 @@ export type TerminalHostToMain =
   | { type: 'terminal-host:handed-back'; sessionId: string; durationMs: number }
   | { type: 'terminal-host:device-port-closed'; devicePortId: number }
   | { type: 'terminal-host:stopped' }
-
-/** Local to the hosts. The device host rechecks the saved target before using the SDK. */
-export interface AndroidSdkChoice {
-  path: string
-  real: string
-}
-
-export function readAndroidSdk(value: unknown, platform: Platform): AndroidSdkChoice | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const { path, real } = value as Partial<AndroidSdkChoice>
-  const absolute = platform === 'win32' ? /^[A-Za-z]:[\\/]/ : /^\/(?!\/)/
-  const local = (folder: unknown): folder is string =>
-    typeof folder === 'string' &&
-    folder.length <= PLUGIN_PATH_SETTING_CHARS &&
-    absolute.test(folder) &&
-    // eslint-disable-next-line no-control-regex
-    !/[\u0000-\u001f]/.test(folder)
-  if (!local(path) || !local(real)) return null
-  // agent-device adds the tool folders beneath the real SDK root to PATH.
-  if (real.includes(platform === 'win32' ? ';' : ':')) return null
-  return { path, real }
-}
 
 export type MainToDeviceHost =
   | {

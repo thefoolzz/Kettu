@@ -11,6 +11,7 @@ import {
 } from 'react'
 import {
   ArrowExpand01Icon,
+  ArrowUp02Icon,
   CloudUploadIcon,
   DashboardSquare02Icon,
   GitCommitIcon,
@@ -33,7 +34,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui
 import { toast } from '@renderer/components/ui/toast'
 import { subagentRunning, useSubagentDigests } from '@renderer/features/session/subagent/progress'
 import { showDeveloperTools } from '@renderer/features/shell/developer-tools'
+import { useTitleMenu } from '@renderer/features/shell/pane-title'
 import { PaneBody, PaneEmpty, PaneIcon } from '@renderer/features/shell/panel-button'
+import { popOutKind, popOutTab } from '@renderer/features/shell/pop-out'
 import { createShellResizeDeferrer } from '@renderer/features/shell/shell-resize'
 import { SortableList } from '@renderer/features/sidebar/sortable-list'
 import { useOutputs } from '@renderer/features/sidebar/use-outputs'
@@ -69,7 +72,6 @@ import { resolveBoardGitContext } from '@renderer/stores/board-git'
 import {
   BOARD_STALE_MS,
   hostGitOf,
-  loadProjectRepositories,
   loadReference,
   refreshAllProjectRepositories,
   useGitStore,
@@ -78,11 +80,15 @@ import {
 import { useProjectsStore } from '@renderer/stores/projects'
 import { hostOfSession, useSessionsStore } from '@renderer/stores/sessions'
 import { useThreadsStore } from '@renderer/stores/threads'
+import { showRepositories } from '@renderer/stores/turn-repositories'
 import { newSessionPanelPath } from '@renderer/stores/view'
 import { openGitPane } from '@renderer/features/git/pane/open-pane'
 import { branchName } from '@renderer/features/git/popover-keys'
 import { runStep } from '@renderer/features/git/steps'
+import { BOARD_NARROW, useNarrowerThan } from '@renderer/features/tab-window/title-room'
+import { cn } from '@renderer/lib/utils'
 import { ArtifactRow } from './artifact-row'
+import { useTwoColumns } from './board-columns'
 import {
   DRAWER_AUTO_PEEK_MS,
   DRAWER_SECTIONS,
@@ -220,12 +226,13 @@ function useDrawerAutoPeek(
   return { peekOpen, clearPeek }
 }
 
-export type BoardLayoutMode = 'side' | 'floating'
+export type BoardLayoutMode = 'side' | 'floating' | 'window'
 
 /**
  * The session's Board content, shared identically across two shells:
  * - `'side'`: Pinned project card + flat divider-separated sections inside the side panel.
  * - `'floating'`: Transparent outer rail with independent elevated cards beside the thread.
+ * - `'window'`: The same cards filling a window of the board's own, in two columns when it is wide.
  */
 export function BoardContent({
   sessionId,
@@ -343,9 +350,7 @@ export function BoardContent({
   const hostGit = useGitStore((s) => (showDeveloperTools ? hostGitOf(s, hostId) : null))
 
   useEffect(() => {
-    if (gitSummaryKey && shouldLoadGitSummaries) {
-      void loadProjectRepositories(gitSummaryKey).catch(() => {})
-    }
+    if (gitSummaryKey && shouldLoadGitSummaries) return showRepositories(gitSummaryKey)
   }, [gitSummaryKey, shouldLoadGitSummaries])
 
   useEffect(() => {
@@ -1125,6 +1130,22 @@ export function BoardContent({
     if (fullFrom >= 0 && fullTo >= 0) moveBoardSection(fullFrom, fullTo, sectionOrder)
   }
 
+  useTitleMenu(() =>
+    visibleSections.length < 2
+      ? []
+      : [
+          {
+            label: t('section.toFront'),
+            icon: ArrowUp02Icon,
+            divider: true,
+            submenu: visibleSections.slice(1).map((id, at) => ({
+              label: t(`sections.${id}`),
+              onSelect: () => handleMove(at + 1, 0),
+            })),
+          },
+        ],
+  )
+
   const railRef = useRef<HTMLElement>(null)
   const floatScrollRef = useRef<HTMLDivElement>(null)
   const floatStackRef = useRef<HTMLDivElement>(null)
@@ -1143,6 +1164,8 @@ export function BoardContent({
   }, [])
 
   const visibleSectionsKey = visibleSections.join(',')
+  const twoColumns = !useNarrowerThan(BOARD_NARROW) && layout === 'window'
+  useTwoColumns(floatStackRef, twoColumns && !empty, visibleSectionsKey)
   const cardsDrawn = useThemeComponent('board.card') !== null
   const overlayLayoutSig = visibleSections
     .map(
@@ -1319,7 +1342,16 @@ export function BoardContent({
           <div ref={floatScrollRef} className="kb-floating-scroll" onScroll={syncFloatScrollState}>
             <div ref={floatStackRef} className="kb-float-stack">
               {hasProjectCard && (
-                <ProjectCard sessionId={sessionId} summary={summary} projectPath={workFolder} />
+                <ProjectCard
+                  sessionId={sessionId}
+                  summary={summary}
+                  projectPath={workFolder}
+                  onPopOut={
+                    popOutKind({ panel: sessionId, projectPath: workFolder }, 'board', '')
+                      ? () => popOutTab({ panel: sessionId, projectPath: workFolder }, 'board', '')
+                      : undefined
+                  }
+                />
               )}
               {!empty && (
                 <SortableList className="kb-float-sections" onMove={handleMove}>
@@ -1329,6 +1361,39 @@ export function BoardContent({
             </div>
           </div>
         </aside>
+        {logsDialog}
+      </>
+    )
+  }
+
+  if (layout === 'window') {
+    return (
+      <>
+        {plugged.readers}
+        <PaneBody className="kb-floating-rail kb-window" aria-label={t('title')}>
+          <div className="kb-floating-scroll">
+            <div ref={floatStackRef} className="kb-float-stack">
+              {(summary || workFolder) && (
+                <ProjectCard sessionId={sessionId} summary={summary} projectPath={workFolder} />
+              )}
+              {empty ? (
+                <PaneEmpty
+                  icon={<PaneIcon icon={DashboardSquare02Icon} size={20} />}
+                  title={t('empty.title')}
+                  text={t('empty.text')}
+                />
+              ) : (
+                <SortableList
+                  columns={twoColumns}
+                  className={cn('kb-float-sections', twoColumns && 'kb-two-columns')}
+                  onMove={handleMove}
+                >
+                  {visibleSections.map((id, index) => renderSection(id, index))}
+                </SortableList>
+              )}
+            </div>
+          </div>
+        </PaneBody>
         {logsDialog}
       </>
     )
@@ -1371,6 +1436,17 @@ export default function BoardPane({
   projectPath?: string | null
 }) {
   return <BoardContent sessionId={sessionId} projectPath={projectPath} layout="side" />
+}
+
+/** The board in a window of its own. */
+export function BoardWindowPane({
+  sessionId,
+  projectPath,
+}: {
+  sessionId: string
+  projectPath: string | null
+}) {
+  return <BoardContent sessionId={sessionId} projectPath={projectPath} layout="window" />
 }
 
 /** Independent multi-card rail mounted beside or over the thread when `boardPlacement === 'floating'`. */

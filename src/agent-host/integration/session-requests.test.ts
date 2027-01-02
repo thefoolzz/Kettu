@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ALREADY_ANSWERED } from '@shared/agent-host'
 import { DEFAULT_SETTINGS, type HostSettings } from '@shared/settings'
+import type { UserContent } from '@shared/thread'
 import { hostSettings } from '../../main/settings-schema'
-import { startTestHost, type TestHost, type TestPort } from '../testing/harness'
+import { startTestHost, type TestHost, TestPort } from '../testing/harness'
 import { tempFolder } from '../testing/temp'
 
 const hosts: TestHost[] = []
@@ -26,8 +27,25 @@ async function readySession(limitMergeMs?: number): Promise<{ window: TestPort; 
   return { window, id }
 }
 
-it.each(['new', 'prepared'])(
-  'limits a virtual phone mentioned in a draft to its %s session and honors revocation',
+async function mentionInBotChat(window: TestPort, content: UserContent[]) {
+  const { id: botId } = await window.request('bots.create', {
+    name: 'Ops',
+    handle: 'ops',
+    agentId: 'fake-agent',
+    grants: [],
+  })
+  const { chatId } = await window.request('bots.newChat', { botId })
+  const chat = { botId, chatId, language: 'zh-CN' }
+  const { sessionId } = await window.request('bots.sendChat', { ...chat, text: 'Ready' })
+  await window.open(sessionId)
+  await window.untilStatus(sessionId, 'ready')
+  const mention = { ...chat, text: '', content }
+  await window.request('bots.sendChat', mention)
+  return { id: sessionId, mention }
+}
+
+it.each(['new', 'prepared', 'existing Bot'])(
+  'limits a mentioned virtual phone to its %s session and honors revocation',
   async (startKind) => {
     const sdk = await tempFolder('kettu-device-access-')
     const tools = join(sdk, 'platform-tools')
@@ -61,15 +79,22 @@ it.each(['new', 'prepared'])(
       },
     })
     hosts.push(host)
-    const window = host.connect()
+    const window = new TestPort()
+    host.host.connect(window, null, null, 1)
     const start = { agentId: 'fake-agent', projectPath: host.project } as const
     const prepared =
       startKind === 'prepared' ? await window.request('sessions.prepare', start) : null
-    const first = await window.request('sessions.create', {
-      ...start,
-      ...(prepared ? { preparedId: prepared.id } : {}),
-      prompt: [{ type: 'ref', ref: { kind: 'device', deviceId, name: device.name } }],
-    })
+    const prompt: UserContent[] = [
+      { type: 'ref', ref: { kind: 'device', deviceId, name: device.name } },
+    ]
+    const first =
+      startKind === 'existing Bot'
+        ? await mentionInBotChat(window, prompt)
+        : await window.request('sessions.create', {
+            ...start,
+            ...(prepared ? { preparedId: prepared.id } : {}),
+            prompt,
+          })
     if (prepared) expect(first.id).toBe(prepared.id)
     const other = await window.request('sessions.create', start)
     for (const { id } of [first, other]) {
@@ -105,6 +130,11 @@ it.each(['new', 'prepared'])(
     })
     await window.untilStatus(first.id, 'ready')
     await window.request('devices.revokeAccess', { sessionId: first.id, deviceId })
+    if ('mention' in first) {
+      // Repeating the same message from an unnamed port cannot restore the grant.
+      await host.connect().request('bots.sendChat', first.mention)
+      await window.untilStatus(first.id, 'ready')
+    }
     expect(await read(first.id)).toBe('device_access')
   },
 )
@@ -1135,6 +1165,189 @@ it('silences bot_work turn-ended and error attention by default, restores with o
     return summary?.status === 'ready' && summary.lastTurn?.reason === 'failed'
   })
   expect(attentionsFor(mark, workBotMutedErrId).filter((m) => m.kind === 'error')).toEqual([])
+}, 30_000)
+
+it('routes sessions.toolArchive with summary through archiveWithBotWorkSummary + sessions.archive and keeps archiveFromTool policy-guarded (#13808)', async () => {
+  const baseSettings: HostSettings = {
+    locale: 'en',
+    agents: { 'fake-agent': { enabled: true } },
+    addedAgents: DEFAULT_SETTINGS.addedAgents,
+    disabledAgents: DEFAULT_SETTINGS.disabledAgents,
+    proxy: DEFAULT_SETTINGS.proxy,
+    git: DEFAULT_SETTINGS.git,
+    mcp: DEFAULT_SETTINGS.mcp,
+    marketplace: DEFAULT_SETTINGS.marketplace,
+    startModes: DEFAULT_SETTINGS.startModes,
+    idleSessions: DEFAULT_SETTINGS.idleSessions,
+    workflow: DEFAULT_SETTINGS.workflow,
+    startedSessions: DEFAULT_SETTINGS.startedSessions,
+    usage: { fromComputer: false },
+    sessionTitles: true,
+    promptSuggestions: true,
+    continueAfterLimit: true,
+    agentPasswords: false,
+    lightModel: { mode: 'small' },
+    localizeUpstreamTitles: true,
+    sessionTitleConstraints: '',
+    thinkingTranslationModel: { mode: 'follow' },
+    initialSetupDone: true,
+    defaultAgent: null,
+    computerUse: DEFAULT_SETTINGS.computerUse,
+    downloadService: false,
+    autoArchiveFinishedBotWork: false,
+    autoArchiveFinishedSessions: false,
+  }
+  const host = await startTestHost({ settings: baseSettings })
+  hosts.push(host)
+  const window = host.connect()
+  await window.request('projects.add', { path: host.project })
+
+  const { id: userId } = await window.request('sessions.create', {
+    agentId: 'fake-agent',
+    projectPath: host.project,
+  })
+  await window.open(userId)
+  await window.untilStatus(userId, 'ready')
+
+  const bot = await window.request('bots.create', {
+    name: 'Archivist',
+    handle: 'archivist',
+    agentId: 'fake-agent',
+    grants: [{ kind: 'project', hostId: null, path: host.project, level: 'read' }],
+  })
+  const privateWork = await window.request('bots.dispatch', {
+    botId: bot.id,
+    targetHostId: null,
+    projectPath: host.project,
+    title: 'Private work',
+    prompt: 'Check status',
+    agentId: 'fake-agent',
+  })
+  const privateId = privateWork.sessionId!
+  await window.open(privateId)
+  await window.untilStatus(privateId, 'ready')
+
+  const projectWork = await window.request('bots.dispatch', {
+    botId: bot.id,
+    targetHostId: null,
+    projectPath: host.project,
+    title: 'Project work',
+    prompt: 'Check status',
+    agentId: 'fake-agent',
+  })
+  const projectId = projectWork.sessionId!
+  await window.open(projectId)
+  await window.untilStatus(projectId, 'ready')
+  await window.request('sessions.setBotWorkVisibility', {
+    sessionId: projectId,
+    visibility: 'project',
+  })
+
+  const summary = { title: 'Work complete', context: 'Checked status cleanly.' }
+
+  // 1. With autoArchiveFinishedBotWork off, both sessions.toolArchive and direct archiveFromTool refuse.
+  await expect(
+    window.request('sessions.toolArchive', { sessionId: privateId, subSessions: true, summary }),
+  ).rejects.toMatchObject({ code: 'conflict' })
+  await expect(
+    host.host.sessions.archiveFromTool(privateId, true, {
+      autoArchive: { inboxItemId: 'bypass' },
+    }),
+  ).rejects.toMatchObject({ code: 'conflict' })
+  expect((await window.request('agentInbox.list', { status: 'all' })).items).toEqual([])
+  expect(host.host.sessions.summary(privateId).archivedAt).toBeNull()
+
+  // 2. With autoArchiveFinishedBotWork on and autoArchiveFinishedSessions off:
+  await host.host.updateSettings({
+    ...baseSettings,
+    autoArchiveFinishedBotWork: true,
+    autoArchiveFinishedSessions: false,
+  })
+  await expect(
+    host.host.sessions.archiveFromTool(userId, true, { autoArchive: { inboxItemId: 'bypass' } }),
+  ).rejects.toMatchObject({ code: 'conflict' })
+  expect(host.host.sessions.summary(userId).archivedAt).toBeNull()
+
+  await expect(
+    window.request('sessions.toolArchive', { sessionId: projectId, subSessions: true, summary }),
+  ).rejects.toMatchObject({ code: 'conflict' })
+  expect(
+    (await window.request('agentInbox.list', { status: 'all' })).items.filter(
+      (item) => item.sessionId === projectId,
+    ),
+  ).toEqual([])
+  expect(host.host.sessions.summary(projectId).archivedAt).toBeNull()
+
+  const archiveSpy = vi.spyOn(host.host.sessions, 'archive')
+  const archiveFromToolSpy = vi.spyOn(host.host.sessions, 'archiveFromTool')
+  await window.request('sessions.toolArchive', {
+    sessionId: privateId,
+    subSessions: true,
+    summary,
+  })
+  expect(archiveFromToolSpy).not.toHaveBeenCalled()
+  expect(archiveSpy).toHaveBeenCalledWith(privateId, true, {
+    autoArchive: { inboxItemId: expect.any(String) },
+  })
+  const itemsAfterArchive = (
+    await window.request('agentInbox.list', { status: 'all' })
+  ).items.filter((item) => item.sessionId === privateId)
+  expect(itemsAfterArchive).toHaveLength(1)
+  expect(itemsAfterArchive[0]).toMatchObject({
+    title: 'Work complete',
+    context: 'Checked status cleanly.',
+  })
+  expect(host.host.sessions.summary(privateId).archivedAt).not.toBeNull()
+
+  // 3. Retrying sessions.toolArchive on an already-archived session fails without rewriting Inbox.
+  await expect(
+    window.request('sessions.toolArchive', {
+      sessionId: privateId,
+      subSessions: true,
+      summary: { title: 'Retry', context: 'Dup' },
+    }),
+  ).rejects.toMatchObject({ code: 'conflict' })
+  const itemsAfterRetry = (await window.request('agentInbox.list', { status: 'all' })).items.filter(
+    (item) => item.sessionId === privateId,
+  )
+  expect(itemsAfterRetry).toHaveLength(1)
+  expect(itemsAfterRetry[0]).toMatchObject({
+    title: 'Work complete',
+    context: 'Checked status cleanly.',
+  })
+
+  // 4. Pinned bot_private work sessions must also be refused without writing an Inbox summary.
+  const pinnedWork = await window.request('bots.dispatch', {
+    botId: bot.id,
+    targetHostId: null,
+    projectPath: host.project,
+    title: 'Pinned private work',
+    prompt: 'Check status',
+    agentId: 'fake-agent',
+  })
+  const pinnedId = pinnedWork.sessionId!
+  await window.open(pinnedId)
+  await window.untilStatus(pinnedId, 'ready')
+  await window.request('sessions.setBotWorkVisibility', {
+    sessionId: pinnedId,
+    visibility: 'project',
+  })
+  await window.request('sessions.pin', { sessionId: pinnedId, pinned: true })
+  await window.request('sessions.setBotWorkVisibility', {
+    sessionId: pinnedId,
+    visibility: 'bot_private',
+  })
+  await expect(
+    window.request('sessions.toolArchive', { sessionId: pinnedId, subSessions: true, summary }),
+  ).rejects.toMatchObject({ code: 'conflict' })
+  expect(
+    (await window.request('agentInbox.list', { status: 'all' })).items.filter(
+      (item) => item.sessionId === pinnedId,
+    ),
+  ).toEqual([])
+  expect(host.host.sessions.summary(pinnedId).archivedAt).toBeNull()
+  archiveSpy.mockRestore()
+  archiveFromToolSpy.mockRestore()
 }, 30_000)
 
 const WORKFLOW = `format: 1

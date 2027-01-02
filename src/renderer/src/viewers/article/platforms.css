@@ -300,7 +300,7 @@
   border: calc(2 * var(--hairline)) solid var(--media-foreground);
   font-size: var(--text-lg);
 }
-.post-profile > span + span {
+.post-profile > span + span:where(.post-profile-add) {
   position: absolute;
   left: 50%;
   translate: -50% -50%;

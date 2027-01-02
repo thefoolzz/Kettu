@@ -69,12 +69,7 @@ import {
 import type { HostInboxStatus } from '@shared/remote/inbox'
 import type { DiscoveredLoopbackPort, UserForwardsStatus } from '@shared/remote/user-forwards'
 import type { SettingsFile, SettingsPatch } from '@shared/settings'
-import type {
-  SharingConnectResult,
-  SharingOpenResult,
-  SharingResult,
-  SharingStatus,
-} from '@shared/sharing'
+import type { SharingStatus } from '@shared/sharing'
 import type { ThemePackageResult } from '@shared/theme-package'
 import type {
   ThemePackageExportMetadata,
@@ -127,7 +122,9 @@ import { t } from './i18n'
 import type { AgentStatus } from '@shared/agent-host'
 import { createLogger } from './log'
 import { MarketKeysError } from './market-keys'
+import { RemoteStatusPace } from './remote-status-pace'
 import { SshSecretsError } from './ssh-secrets'
+import type { Sharing } from './sharing'
 import type { SettingsStore } from './settings'
 import {
   assertSafeScratchSettingsOnDisk,
@@ -295,30 +292,25 @@ export interface AdminRemote {
 }
 
 /** Publishing artifacts, whose methods check their own arguments. */
-export interface AdminSharing {
-  works?(request: unknown): Promise<import('@shared/cloud-works').WorkResult>
-  status(): SharingStatus
-  refresh(): Promise<SharingStatus>
-  connect(token: unknown, accountId: unknown): Promise<SharingConnectResult>
-  remove(): SharingStatus
-  publish(
-    id: unknown,
-    version: unknown,
-    target: unknown,
-    access: unknown,
-    code?: unknown,
-  ): Promise<SharingResult>
-  update(id: unknown, version: unknown): Promise<SharingResult>
-  setAccess(id: unknown, access: unknown, code?: unknown): Promise<SharingResult>
-  setCode(id: unknown, code: unknown): Promise<SharingResult>
-  newCode(id: unknown): Promise<SharingResult>
-  openLink(id: unknown): Promise<SharingOpenResult>
-  visitors(id: unknown): Promise<number | null>
-  unpublish(id: unknown): Promise<SharingResult>
-  openPage(ref: unknown): Promise<SharingOpenResult>
-  stopPage(ref: unknown): Promise<SharingResult>
-  setAuto(enabled: unknown): SharingResult
-}
+export type AdminSharing = Pick<
+  Sharing,
+  | 'status'
+  | 'refresh'
+  | 'connect'
+  | 'remove'
+  | 'publish'
+  | 'update'
+  | 'setAccess'
+  | 'setCode'
+  | 'newCode'
+  | 'openLink'
+  | 'visitors'
+  | 'unpublish'
+  | 'openPage'
+  | 'stopPage'
+  | 'setAuto'
+> &
+  Partial<Pick<Sharing, 'works'>>
 
 /** The themes folder, as main's and the daemon's theme stores keep it. */
 export interface AdminThemes {
@@ -504,8 +496,9 @@ export class HostAdmin {
   /** Pairing code ids opened remotely, mapped to the owning paired desktop device id. */
   private readonly codes = new Map<number, string>()
   private sentSettings: string
-  private sentRemote: string | null = null
+  private readonly statusPace = new RemoteStatusPace((event, to) => this.deps.send(event, to))
   private sentDiagnostics: string | null = null
+  private sentSync: string | null = null
   /** Paired devices currently connected, tracked so newly connected native clients catch pending discovery requests. */
   private online = new Set<string>()
   /** Themes a device's install showed, which its answer tells it to show. */
@@ -623,10 +616,8 @@ export class HostAdmin {
     ) {
       void this.deps.updates?.refreshConfirmation?.()
     }
-    const sent = JSON.stringify(status)
-    if (sent === this.sentRemote) return
-    this.sentRemote = sent
-    this.deps.send({ type: 'remote.changed', status }, null)
+    // A device that connected since may lack the sync state, so its next report goes out again.
+    if (this.statusPace.changed(status)) this.sentSync = null
   }
 
   /**
@@ -958,6 +949,7 @@ export class HostAdmin {
         return this.deps.marketKeys.setAgentEnv(agentId, variable, value)
       }
       case 'remote.status':
+        this.statusPace.read(deviceId)
         return this.remoteStatusFor(deviceId)
       case 'remote.pair': {
         if (!this.canPairDevice(deviceId)) {
@@ -1054,6 +1046,7 @@ export class HostAdmin {
         remote.retryRelay()
         return null
       case 'remote.measureRelays':
+        this.statusPace.read(deviceId)
         await remote.measureRelays()
         return null
       case 'remote.useOwnRelay': {
@@ -1487,7 +1480,7 @@ export class HostAdmin {
         await this.deps.themes.remove(fields(params).id)
         return null
       case 'themes.path':
-        return this.deps.themes.fileOf(fields(params).id)
+        return this.deps.themes.refresh().then(() => this.deps.themes.fileOf(fields(params).id))
       case 'themes.installMarketplace': {
         const { listingId, update, use } = fields(params)
         return this.answered(
@@ -1992,8 +1985,10 @@ export class HostAdmin {
     }
   }
 
-  /** Broadcasts updated Cloud Sync state to paired owner devices. */
+  /** Broadcasts updated Cloud Sync state to paired owner devices when they do not have it yet. */
   syncChanged(state: ConfigSyncState): void {
-    this.deps.send({ type: 'sync.changed', state }, null)
+    const sent = JSON.stringify(state)
+    if (sent !== this.sentSync) this.deps.send({ type: 'sync.changed', state }, null)
+    this.sentSync = sent
   }
 }

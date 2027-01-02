@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import type { McpServer } from '../connection'
 import type { FlagSettings, McpServerConfig } from './sdk'
 
 /** The folder of the files in Kettu's data, which the host empties as it starts. */
@@ -24,6 +25,28 @@ async function writePrivateJson(dir: string, data: unknown): Promise<string> {
 /** Writes `settings` to a new file in `dir` that only the user can read, and gives its path. */
 export async function writeFlagSettings(dir: string, settings: FlagSettings): Promise<string> {
   return await writePrivateJson(dir, settings)
+}
+
+/** Servers as the SDK's `mcpServers` record, by name. */
+export function claudeServers(servers: readonly McpServer[]): Record<string, McpServerConfig> {
+  return Object.fromEntries(
+    servers.map((server): [string, McpServerConfig] => [
+      server.name,
+      server.type === 'stdio'
+        ? {
+            type: 'stdio',
+            command: server.command,
+            args: [...server.args],
+            env: Object.fromEntries(server.env.map((v) => [v.name, v.value])),
+          }
+        : {
+            type: server.type,
+            url: server.url,
+            ...(server.toolTimeoutMs && { timeout: server.toolTimeoutMs }),
+            headers: Object.fromEntries(server.headers.map((h) => [h.name, h.value])),
+          },
+    ]),
+  )
 }
 
 /** Writes `mcpServers` as a `--mcp-config` file in `dir` that only the user can read. */

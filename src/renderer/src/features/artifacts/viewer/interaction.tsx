@@ -144,7 +144,7 @@ export function useViewerInteraction({
   frame: RefObject<HTMLDivElement | null>
   threads: readonly CommentThread[] | null
 }) {
-  const { id, where, kind, type, latest, mode, modes, state, panel } = source
+  const { id, where, inLibrary, kind, type, latest, mode, modes, state, panel } = source
   const { summary } = source.artifact
   const { followingNow, stopFollow } = follow
   const { rightKey, closeRight, shellRight } = useRightCard(source, sheets, follow, tools)
@@ -153,7 +153,7 @@ export function useViewerInteraction({
   const setMode = useCallback(
     (next: ViewerMode) => {
       if (!modes.includes(next)) return false
-      if (kind === 'video' && where === 'main' && next === 'edit') {
+      if (kind === 'video' && inLibrary && next === 'edit') {
         if (!summary) return false
         guardViewChange(() => {
           void openArtifactInChat(summary, chatSession)
@@ -187,7 +187,7 @@ export function useViewerInteraction({
       }))
       return true
     },
-    [frame, id, tools, modes, kind, where, summary, chatSession],
+    [frame, id, tools, modes, kind, inLibrary, summary, chatSession],
   )
   const toggleHistory = () =>
     setViewerState(id, (s) =>

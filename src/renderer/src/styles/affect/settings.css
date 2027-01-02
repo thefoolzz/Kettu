@@ -146,6 +146,10 @@
   margin: 0 -4px;
   padding: 0 4px;
 }
+/* The list clips at its edges, so row focus rings sit inside, as in the main sidebar. */
+.kettu-settings .kettu-settings__list :is(button, [href], [tabindex]):focus-visible {
+  outline-offset: -2px;
+}
 .kettu-settings .kettu-settings__group {
   display: flex;
   flex-direction: column;
@@ -283,6 +287,10 @@
   max-width: calc(800px * var(--ui-scale));
   margin-left: max(0px, calc((100% - 640px) / 2));
   margin-right: 0;
+}
+/* Model providers: centered wider column so the partner strip and 3×3 cards match the Add dialog. */
+.kettu-settings .kettu-settings__body[data-section='providers'] {
+  max-width: calc(800px * var(--ui-scale));
 }
 .kettu-settings [data-section='harnesses'] .ui-sg-card {
   display: grid;

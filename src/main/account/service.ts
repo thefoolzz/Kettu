@@ -3,7 +3,7 @@
 
 import { createHash, randomBytes } from 'node:crypto'
 import { EMBEDDED_CLAUDE_CLI } from '@shared/bundled-claude'
-import { ACCOUNT_URL } from '@shared/account-api'
+import { ACCOUNT_URL, type Me } from '@shared/account-api'
 import { PUSH_URL, PUSH_URL_ENV, pushUrlFrom } from '@shared/remote/push'
 import { RELAY_URL, RELAY_URL_ENV, relayUrlFrom } from '@shared/remote/relay'
 import type { Logger } from '../log'
@@ -44,6 +44,16 @@ export function serviceUrls(env: NodeJS.ProcessEnv, log: Pick<Logger, 'error'>) 
     log.error(`Using the push gateway at ${pushUrl} instead`, error)
   }
   return { accountBase, relayUrl, pushUrl }
+}
+
+export function accountLimits({ workOrigin, plan, usage, points, wallet }: Me) {
+  return {
+    ...(workOrigin !== undefined && { workOrigin }),
+    plan,
+    usage,
+    points,
+    ...(wallet && { wallet }),
+  }
 }
 
 export interface Pkce {
